@@ -17,7 +17,7 @@ Vulkan DMA-BUF import**.
 
 ## Demo
 
-Watch it in action: https://www.youtube.com/watch?v=6JxNVUvpcjI
+Watch it in action: https://youtu.be/UHsz4dFMzA0
 
 ## Features
 
