@@ -1,13 +1,18 @@
 extends Node
-## Pages Display (écran, résolution, fréquence de la session KMS) et
-## Environment Variables (environnement des applications du jeu).
+## Pages Display (écran, résolution, fréquence de la session KMS ; contenu des
+## écrans secondaires) et Environment Variables (environnement des applications du jeu).
 ##
 ## Module de PauseMenu (nœud enfant « PageSystem »), créé par la façade : l'état partagé vit dans la façade
 ## (`menu`), l'état propre au module vit ici. Logique pure : scripts/system_config.gd.
 
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const SystemConfig := preload("res://scripts/system_config.gd")
+const ScreenConfig := preload("res://scripts/secondary_screen_config.gd")
+const SecondaryScreens := preload("res://scripts/windows/secondary_screens.gd")
 var menu: PauseMenu = null
+## Fenêtres ouvertes pour les écrans secondaires : Callable() -> [{id, app_id, title}]
+## (posé par wayland_room, secondary_screens.gd).
+var open_windows: Callable
 
 # Sorties DRM lues à l'ouverture de la page (WlrCompositor.list_drm_outputs).
 var _outputs: Array = []
@@ -118,8 +123,101 @@ func _show_display() -> void:
 		_apply_display(String(out_opt.get_item_metadata(out_opt.selected)), sz,
 			float(hz_opt.get_item_metadata(hz_opt.selected))))
 
+	_add_secondary_screens()
+
 	menu.container.add_child(menu._make_spacer())
 	menu.container.add_child(menu._make_back_btn())
+
+# ── Écrans secondaires ───────────────────────────────────────────────
+# Fond d'écran + 1 à 4 fenêtres (miroirs non interactifs) sur chaque écran autre
+# que celui du jeu ; appliqué tout de suite (secondary_screens.gd).
+
+func _add_secondary_screens() -> void:
+	var names := SecondaryScreens.secondary_names()
+	if names.is_empty():
+		return
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
+	menu.container.add_child(scroll)
+
+	var open: Array = open_windows.call() if open_windows.is_valid() else []
+	var all := get_secondary_screens()
+	for i in names.size():
+		var screen: String = names[i]
+		var setting := ScreenConfig.screen_setting(all, screen)
+		var sz := DisplayServer.screen_get_size(i + 1)
+		box.add_child(menu._make_row_label("Second screen: %s  (%dx%d)" % [screen, sz.x, sz.y]))
+
+		var layout_opt := _option()
+		for l in ScreenConfig.LAYOUTS:
+			layout_opt.add_item(l["label"])
+			layout_opt.set_item_metadata(layout_opt.item_count - 1, String(l["id"]))
+			if l["id"] == setting["layout"]:
+				layout_opt.selected = layout_opt.item_count - 1
+		layout_opt.item_selected.connect(func(idx: int):
+			setting["layout"] = String(layout_opt.get_item_metadata(idx))
+			_store_screen(screen, setting))
+		box.add_child(layout_opt)
+
+		for slot in setting["windows"].size():
+			box.add_child(_window_slot_option(screen, setting, slot, open))
+
+func _window_slot_option(screen: String, setting: Dictionary, slot: int, open: Array) -> OptionButton:
+	var opt := _option()
+	var saved: Dictionary = setting["windows"][slot]
+	opt.add_item("Window %d: (none)" % (slot + 1))
+	opt.set_item_metadata(0, {})
+	var found := false
+	for w in open:
+		var entry := {"app_id": String(w["app_id"]), "title": String(w["title"])}
+		if entry["app_id"] == "":
+			continue
+		opt.add_item("Window %d: %s" % [slot + 1, _window_label(entry)])
+		opt.set_item_metadata(opt.item_count - 1, entry)
+		if not found and not saved.is_empty() and entry == saved:
+			opt.selected = opt.item_count - 1
+			found = true
+	if not found and not saved.is_empty():
+		# Fenêtre choisie mais pas ouverte (ou titre changé) : gardée, elle
+		# réapparaîtra à l'ouverture de l'app.
+		opt.add_item("Window %d: %s  (not open)" % [slot + 1, _window_label(saved)])
+		opt.set_item_metadata(opt.item_count - 1, saved)
+		opt.selected = opt.item_count - 1
+	opt.item_selected.connect(func(idx: int):
+		setting["windows"][slot] = opt.get_item_metadata(idx)
+		_store_screen(screen, setting))
+	return opt
+
+static func _window_label(w: Dictionary) -> String:
+	var title := String(w.get("title", ""))
+	if title.length() > 60:
+		title = title.substr(0, 57) + "..."
+	return "%s — %s" % [title, w["app_id"]] if title != "" else String(w["app_id"])
+
+func get_secondary_screens() -> Dictionary:
+	var v = menu._settings.get(ScreenConfig.SETTINGS_KEY, {})
+	return v if v is Dictionary else {}
+
+func _store_screen(screen: String, setting: Dictionary) -> void:
+	var all := get_secondary_screens().duplicate(true)
+	# Les fenêtres au-delà du nombre de cases sont gardées : revenir à une
+	# disposition plus grande les retrouve.
+	var previous = all.get(screen, {})
+	var wins: Array = setting["windows"].duplicate(true)
+	if previous is Dictionary and previous.get("windows") is Array:
+		var old: Array = previous["windows"]
+		for i in range(wins.size(), old.size()):
+			wins.append(old[i])
+	all[screen] = {"layout": setting["layout"], "windows": wins}
+	menu._settings[ScreenConfig.SETTINGS_KEY] = all
+	menu._save_settings()
+	menu.secondary_screens_changed.emit(all)
+	_show_display()
 
 static func _hz_text(hz: float) -> String:
 	return str(int(round(hz))) if absf(hz - round(hz)) < 0.05 else "%.2f" % hz

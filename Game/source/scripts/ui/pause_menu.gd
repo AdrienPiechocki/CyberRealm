@@ -5,6 +5,7 @@ signal quit_requested
 signal keyboard_layout_changed(layout: String, variant: String)
 signal cursor_theme_changed(theme: String, size: int)
 signal app_env_changed(vars: Dictionary)
+signal secondary_screens_changed(settings: Dictionary)
 signal polkit_agent_changed(path: String)
 signal pins_layer_changed(above: bool)
 signal pins_opacity_changed(percent: int)
@@ -494,6 +495,11 @@ func get_cursor_theme() -> Dictionary:
 ## Variables d'environnement des apps : {NOM: valeur brute}, dans l'ordre d'ajout.
 func get_app_env() -> Dictionary:
 	return page_system.get_env_vars()
+
+## Écrans secondaires (session KMS) : {nom d'écran: {layout, windows}}, voir
+## scripts/secondary_screen_config.gd.
+func get_secondary_screens() -> Dictionary:
+	return page_system.get_secondary_screens()
 
 # ── Polkit agent ────────────────────────────────────────────────────
 

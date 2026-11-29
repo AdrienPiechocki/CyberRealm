@@ -24,6 +24,7 @@ var win3d: Node3D
 var focus: Node3D
 var layers: Node3D
 var pins: Node3D
+var secondary_screens: Node # écrans secondaires de la session KMS (scripts/windows/secondary_screens.gd)
 var fx: Node3D
 var presenter: Node3D # présente le viewport à l'output headless pour OBS
 const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
@@ -550,6 +551,15 @@ func _ready() -> void:
 	pins.zoom_changed.connect(_on_pin_zoom_changed)
 	fx.setup(win3d)
 	presenter.setup(compositor)
+	# Session KMS multi-écran : fond d'écran + fenêtres choisies sur les autres écrans.
+	# Branché avant start_headless pour voir toutes les fenêtres et layers mappés.
+	secondary_screens = Node.new()
+	secondary_screens.name = "SecondaryScreens"
+	secondary_screens.set_script(preload("res://scripts/windows/secondary_screens.gd"))
+	add_child(secondary_screens)
+	secondary_screens.setup(compositor, win3d, focus, pause_menu.get_secondary_screens())
+	pause_menu.secondary_screens_changed.connect(Callable(secondary_screens, "apply"))
+	pause_menu.page_system.open_windows = Callable(secondary_screens, "get_open_windows")
 
 	# Disposition des fenêtres retrouvée d'une session à l'autre (scripts/main/window_layouts.gd).
 	# window_unmapped est branché AVANT les autres gestionnaires : l'état épinglé / focus de la

@@ -125,6 +125,10 @@ void WlrCompositor::_bind_methods() {
         &WlrCompositor::set_focus_capture_priority_window);
     ClassDB::bind_method(D_METHOD("set_pin_capture_priority_window", "window_id", "active"),
         &WlrCompositor::set_pin_capture_priority_window);
+    ClassDB::bind_method(D_METHOD("set_background_layer_capture", "enabled"),
+        &WlrCompositor::set_background_layer_capture);
+    ClassDB::bind_method(D_METHOD("set_screen_capture_priority_windows", "window_ids"),
+        &WlrCompositor::set_screen_capture_priority_windows);
     ClassDB::bind_method(D_METHOD("notify_activity"), &WlrCompositor::notify_activity);
     ClassDB::bind_method(D_METHOD("set_keyboard_layout", "layout", "variant"),
         &WlrCompositor::set_keyboard_layout);
@@ -173,6 +177,7 @@ void WlrCompositor::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_terminal_jobs", "pid"), &WlrCompositor::get_terminal_jobs);
     ClassDB::bind_method(D_METHOD("set_x11_display", "display_name"), &WlrCompositor::set_x11_display);
     ClassDB::bind_method(D_METHOD("get_window_geometry", "window_id"), &WlrCompositor::get_window_geometry);
+    ClassDB::bind_method(D_METHOD("get_window_min_size", "window_id"), &WlrCompositor::get_window_min_size);
     ClassDB::bind_method(D_METHOD("set_window_scale", "window_id", "scale"), &WlrCompositor::set_window_scale);
     ClassDB::bind_method(D_METHOD("get_window_scale", "window_id"), &WlrCompositor::get_window_scale);
     ClassDB::bind_method(D_METHOD("get_capture_pressure"), &WlrCompositor::get_capture_pressure);
@@ -1824,16 +1829,21 @@ void WlrCompositor::_process(double delta) {
         LayerSurfaceState &ls = pair.second;
         wlr_surface *surf = ls.layer_surface ? ls.layer_surface->surface : nullptr;
         if (!surf || !surf->mapped) continue;
-        // La couche background (fond d'écran) n'est jamais rendue côté Godot.
+        // La couche background (fond d'écran) n'est rendue côté Godot que sur les
+        // écrans secondaires de la session KMS (set_background_layer_capture), et
+        // seulement quand le client la redessine : un fond d'écran est statique.
         if (ls.layer_surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
-            ls.dirty = false;
-            continue;
-        }
-        // Filet de sécurité espacé sous pression GPU (les commits posent
-        // dirty de toute façon, ce n'est qu'un rattrapage périodique).
-        uint64_t layer_interval = (uint64_t)LAYER_SAFETY_RECAPTURE_INTERVAL * (capture_pressure + 1);
-        if (!ls.dirty && (frame_counter % layer_interval) != 0) {
-            continue;
+            if (!capture_background_layers || !ls.dirty) {
+                ls.dirty = false;
+                continue;
+            }
+        } else {
+            // Filet de sécurité espacé sous pression GPU (les commits posent
+            // dirty de toute façon, ce n'est qu'un rattrapage périodique).
+            uint64_t layer_interval = (uint64_t)LAYER_SAFETY_RECAPTURE_INTERVAL * (capture_pressure + 1);
+            if (!ls.dirty && (frame_counter % layer_interval) != 0) {
+                continue;
+            }
         }
         if (!capture_surface(surf, ls.texture, ls.width, ls.height, ls.capture_cache)) {
             continue;

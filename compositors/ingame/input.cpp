@@ -639,10 +639,30 @@ void WlrCompositor::set_pin_capture_priority_window(int window_id, bool active) 
     pin_capture_priority_window_id = target;
 }
 
+void WlrCompositor::set_background_layer_capture(bool enabled) {
+    if (enabled && !capture_background_layers) {
+        for (auto &pair : layer_surfaces) {
+            pair.second.dirty = true;
+        }
+    }
+    capture_background_layers = enabled;
+}
+
+void WlrCompositor::set_screen_capture_priority_windows(const PackedInt32Array &window_ids) {
+    screen_capture_priority_window_ids.clear();
+    for (int i = 0; i < window_ids.size(); i++) {
+        if (window_ids[i] >= 0) screen_capture_priority_window_ids.push_back(window_ids[i]);
+    }
+}
+
 bool WlrCompositor::is_capture_priority(int window_id) const {
-    return window_id >= 0 &&
-        (window_id == focus_capture_priority_window_id ||
-            window_id == pin_capture_priority_window_id);
+    if (window_id < 0) return false;
+    if (window_id == focus_capture_priority_window_id ||
+            window_id == pin_capture_priority_window_id) return true;
+    for (int id : screen_capture_priority_window_ids) {
+        if (id == window_id) return true;
+    }
+    return false;
 }
 
 void WlrCompositor::set_window_keyboard_focus(int window_id) {

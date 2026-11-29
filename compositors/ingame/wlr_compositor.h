@@ -803,6 +803,14 @@ private:
     // backend, pas de cadence.
     int pin_capture_priority_window_id = -1;
 
+    // Fenêtres affichées sur les écrans secondaires de la session KMS
+    // (secondary_screens.gd) : même cadence prioritaire que le PiP, sans
+    // zéro-copy. Ensemble remplacé en bloc par set_screen_capture_priority_windows.
+    std::vector<int> screen_capture_priority_window_ids;
+    // Capture de la couche background (fond d'écran) : seulement pour les
+    // écrans secondaires KMS, sinon personne ne l'affiche.
+    bool capture_background_layers = false;
+
     // État courant du pointer lock (zwp_pointer_constraints_v1::lock_pointer)
     // par fenêtre. Alimenté à la création/destruction d'un constraint LOCKED
     // et consulté par le script Godot (is_window_pointer_locked) quand une
@@ -1220,6 +1228,13 @@ public:
     // N'affecte PAS le zéro-copy, réservé au focus (voir le champ).
     void set_pin_capture_priority_window(int window_id, bool active);
 
+    // Fenêtres miroir des écrans secondaires (KMS multi-écran) : cadence
+    // prioritaire. Remplace l'ensemble précédent ; tableau vide = aucune.
+    void set_screen_capture_priority_windows(const PackedInt32Array &window_ids);
+    // Active la capture des layer surfaces « background » (fond d'écran) ; à
+    // l'activation, celles déjà mappées sont capturées à la frame suivante.
+    void set_background_layer_capture(bool enabled);
+
     // Vrai si la fenêtre est prioritaire de capture, quel que soit le motif
     // (focus plein écran ou PiP visible). Point de décision UNIQUE du palier
     // de cadence et de l'exemption au budget par frame.
@@ -1332,6 +1347,8 @@ public:
     // Renvoie la géométrie de contenu (sans les ombres CSD) d'une fenêtre:
     // Dictionary { x, y, width, height } en pixels, relatifs à la surface.
     Dictionary get_window_geometry(int window_id);
+    // Taille minimale déclarée par le client, pixels de capture ; (0,0) si aucune.
+    Vector2i get_window_min_size(int window_id);
     void set_window_scale(int window_id, double scale);
     double get_window_scale(int window_id);
     int get_capture_pressure() const { return capture_pressure; }

@@ -1,0 +1,363 @@
+extends Node
+## Écrans secondaires de la session KMS : sur chaque écran autre que celui du
+## jeu, une fenêtre Godot native plein écran qui affiche le fond d'écran (layer
+## wlr « background », ex. DankMaterialShell, swaybg) et par-dessus 1 à 4
+## fenêtres choisies dans le menu pause > Graphics > Display. Rien n'y est
+## interactif : clavier et souris restent sur l'écran du jeu.
+##
+## Le driver `kms` crée une surface sur l'écran visé par Window.current_screen
+## (force_native). Les fenêtres restent ouvertes toute la partie, même sans
+## contenu : Mesa ne laisse pas revenir sur un écran dont la swapchain a été
+## détruite (compositors/godot-patches/kms-display-driver.md).
+##
+## Créé et configuré par wayland_room.gd (setup), réglages via apply().
+
+const Config := preload("res://scripts/secondary_screen_config.gd")
+const LAYER_BACKGROUND := 0
+
+# Contenu des fenêtres : recadré sur la géométrie du client par l'AtlasTexture.
+# Les fenêtres jugées opaques (comme en mode focus) perdent l'alpha résiduel de
+# leurs UI semi-transparentes ; les translucides (terminal) laissent voir le fond.
+const WINDOW_SHADER_CODE = """
+shader_type canvas_item;
+uniform bool opaque_mode = true;
+
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV);
+	vec3 rgb = tex.a > 0.01 ? tex.rgb / max(tex.a, 0.001) : tex.rgb;
+	COLOR = vec4(rgb, opaque_mode ? 1.0 : tex.a);
+}
+"""
+
+var compositor
+var win3d: Node3D
+var focus: Node3D # focus_mode.gd : une fenêtre en mode focus n'est pas redimensionnée
+
+# Les fenêtres affichées prennent la taille exacte de leur case (pixels 1:1).
+# id -> {target: Vector2i (case), original: Vector2i, asked_ms: int,
+#        requested: Vector2i (taille demandée), min_seen: Vector2i (minimum constaté)}
+var _sizes: Dictionary = {}
+# Délai avant de redemander la taille à un client qui ne l'a pas prise.
+const RESIZE_RETRY_MS := 1000
+
+# Un écran : {name, index, window: Window, wallpaper: TextureRect, slots: Control,
+# setting: {layout, windows}, rects: [TextureRect], ids: [window id ou -1]}
+var _screens: Array = []
+var _settings: Dictionary = {}
+# Fonds d'écran (layer background) : id -> {texture, width, height}, dans l'ordre de map.
+var _backgrounds: Dictionary = {}
+# Fenêtres ouvertes : id -> {id, app_id, title}, dans l'ordre d'ouverture.
+var _open: Dictionary = {}
+var _window_shader: Shader
+var _refresh_queued := false
+
+## Noms des écrans dans l'ordre des index du DisplayServer (publiés par le
+## driver kms) ; [] hors session KMS.
+static func screen_names() -> PackedStringArray:
+	if DisplayServer.get_name() != "kms":
+		return PackedStringArray()
+	var env := OS.get_environment("CYBERREALM_KMS_SCREENS")
+	return env.split(",", false) if env != "" else PackedStringArray()
+
+## Noms des écrans secondaires utilisables (index >= 1).
+static func secondary_names() -> PackedStringArray:
+	var names := screen_names()
+	var out := PackedStringArray()
+	for i in range(1, mini(names.size(), DisplayServer.get_screen_count())):
+		out.append(names[i])
+	return out
+
+func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dictionary) -> void:
+	compositor = compositor_ref
+	win3d = win3d_ref
+	focus = focus_ref
+	_settings = settings
+	_window_shader = Shader.new()
+	_window_shader.code = WINDOW_SHADER_CODE
+	var names := screen_names()
+	for i in range(1, mini(names.size(), DisplayServer.get_screen_count())):
+		_create_screen(i, names[i])
+	if _screens.is_empty():
+		return
+	compositor.window_mapped.connect(_on_window_mapped)
+	compositor.window_unmapped.connect(_on_window_unmapped)
+	compositor.window_title_changed.connect(_on_window_title_changed)
+	compositor.window_texture_updated.connect(_on_window_texture_updated)
+	compositor.layer_surface_mapped.connect(_on_layer_mapped)
+	compositor.layer_surface_unmapped.connect(_on_layer_unmapped)
+	compositor.layer_surface_texture_updated.connect(_on_layer_texture_updated)
+	# Le compositeur ne capture le fond d'écran que si quelqu'un l'affiche.
+	if compositor.has_method("set_background_layer_capture"):
+		compositor.set_background_layer_capture(true)
+	_queue_refresh()
+
+## Nouveaux réglages (clé secondary_screens de settings.json).
+func apply(settings: Dictionary) -> void:
+	_settings = settings
+	_queue_refresh()
+
+func _create_screen(index: int, screen_name: String) -> void:
+	var w := Window.new()
+	w.name = "Screen_%s" % screen_name.validate_node_name()
+	w.title = "CyberRealm %s" % screen_name
+	# Une Window neuve est visible : force_native n'est accepté que cachée.
+	w.visible = false
+	w.force_native = true
+	w.borderless = true
+	w.unfocusable = true
+	w.gui_disable_input = true
+	w.current_screen = index
+	w.initial_position = Window.WINDOW_INITIAL_POSITION_CENTER_OTHER_SCREEN
+	w.size = DisplayServer.screen_get_size(index)
+
+	var bg := ColorRect.new()
+	bg.color = Color.BLACK
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	w.add_child(bg)
+
+	var wallpaper := TextureRect.new()
+	wallpaper.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wallpaper.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	wallpaper.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	wallpaper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	w.add_child(wallpaper)
+
+	var slots := Control.new()
+	slots.set_anchors_preset(Control.PRESET_FULL_RECT)
+	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	w.add_child(slots)
+
+	add_child(w)
+	w.visible = true
+	if w.get_window_id() == DisplayServer.INVALID_WINDOW_ID:
+		# Jamais intégrée à la fenêtre du jeu : elle la recouvrirait.
+		push_warning("secondary_screens: pas de fenêtre native sur l'écran %s" % screen_name)
+		w.queue_free()
+		return
+	var scr := {"name": screen_name, "index": index, "window": w, "wallpaper": wallpaper,
+		"slots": slots, "setting": {}, "rects": [], "ids": []}
+	w.size_changed.connect(func(): _layout_screen(scr))
+	_screens.append(scr)
+
+func _queue_refresh() -> void:
+	if _refresh_queued:
+		return
+	_refresh_queued = true
+	_refresh.call_deferred()
+
+# Recalcule disposition et correspondances, met à jour les textures et la
+# priorité de capture (une fenêtre affichée ici doit être recapturée à pleine cadence).
+func _refresh() -> void:
+	_refresh_queued = false
+	var open := _open_windows()
+	var priority := PackedInt32Array()
+	var targets := {} # id -> taille de sa case
+	for scr in _screens:
+		var setting := Config.screen_setting(_settings, scr["name"])
+		if setting != scr["setting"]:
+			scr["setting"] = setting
+			_rebuild_slots(scr)
+		scr["ids"] = Config.match_windows(setting["windows"], open)
+		var cells := Config.layout_cells(setting["layout"], Vector2(scr["window"].size))
+		for i in scr["rects"].size():
+			var id: int = scr["ids"][i]
+			var rect: TextureRect = scr["rects"][i]
+			if id < 0:
+				rect.visible = false
+				continue
+			rect.visible = true
+			priority.append(id)
+			if i < cells.size():
+				targets[id] = Vector2i(cells[i].size)
+			var tex: Texture2D = win3d.get_window_texture(id) if win3d else null
+			if tex != null:
+				_set_window_texture(rect, id, tex)
+	_update_wallpapers()
+	if compositor and compositor.has_method("set_screen_capture_priority_windows"):
+		compositor.set_screen_capture_priority_windows(priority)
+	_apply_sizes(targets)
+
+# ── Taille des fenêtres affichées ────────────────────────────────────
+
+func _apply_sizes(targets: Dictionary) -> void:
+	# Plus affichée : elle retrouve la taille qu'elle avait avant.
+	for id in _sizes.keys():
+		if targets.has(id):
+			continue
+		if _open.has(id):
+			var orig: Vector2i = _sizes[id]["original"]
+			if orig.x > 0 and orig.y > 0:
+				compositor.set_window_size(id, orig.x, orig.y)
+		_sizes.erase(id)
+	for id in targets:
+		if not _sizes.has(id):
+			_sizes[id] = {"target": Vector2i.ZERO, "original": _window_size(id), "asked_ms": 0,
+				"requested": Vector2i.ZERO, "min_seen": Vector2i.ZERO}
+		var entry: Dictionary = _sizes[id]
+		if entry["target"] != targets[id]:
+			entry["target"] = targets[id]
+			entry["asked_ms"] = 0
+			entry["requested"] = Vector2i.ZERO
+		_enforce_size(id)
+
+func _window_size(id: int) -> Vector2i:
+	var geo: Dictionary = compositor.get_window_geometry(id)
+	return Vector2i(int(geo.get("width", 0)), int(geo.get("height", 0)))
+
+# Demande la taille de la case (agrandie au même ratio si le client a une taille
+# minimale plus grande : l'image réduite remplit alors toujours la case), au plus
+# une fois par RESIZE_RETRY_MS. Un client qui refuse sans déclarer de minimum
+# (set_min_size) est pris au mot : sa taille refusée devient son minimum. Pas en
+# mode focus : la fenêtre y a la taille de l'écran du jeu.
+func _enforce_size(id: int) -> void:
+	var entry: Dictionary = _sizes.get(id, {})
+	if entry.is_empty() or not _open.has(id):
+		return
+	if _in_focus(id):
+		# Le mode focus change la taille puis rend la sienne à la sortie : rien de
+		# ce qu'on y voit ne dit quel est le minimum du client. On repart de zéro
+		# à la sortie (sinon la taille plein écran, encore affichée juste après,
+		# passait pour un refus et la fenêtre était agrandie).
+		entry["asked_ms"] = 0
+		entry["requested"] = Vector2i.ZERO
+		entry["min_seen"] = Vector2i.ZERO
+		return
+	var cur := _window_size(id)
+	var now := Time.get_ticks_msec()
+	var asked := int(entry["asked_ms"])
+	var requested: Vector2i = entry["requested"]
+	if asked != 0 and now - asked >= RESIZE_RETRY_MS and requested != Vector2i.ZERO:
+		# Demande restée sans effet : le client ne descend pas sous sa taille actuelle.
+		var seen: Vector2i = entry["min_seen"]
+		if cur.x > requested.x + 1:
+			seen.x = maxi(seen.x, cur.x)
+		if cur.y > requested.y + 1:
+			seen.y = maxi(seen.y, cur.y)
+		entry["min_seen"] = seen
+	var declared := Vector2i.ZERO
+	if compositor.has_method("get_window_min_size"):
+		declared = compositor.get_window_min_size(id)
+	var want := Config.request_size(entry["target"], declared.max(entry["min_seen"]))
+	if (cur - want).abs().x <= 1 and (cur - want).abs().y <= 1:
+		return
+	if asked != 0 and want == requested and now - asked < RESIZE_RETRY_MS:
+		return
+	entry["asked_ms"] = now
+	entry["requested"] = want
+	compositor.set_window_size(id, want.x, want.y)
+
+func _in_focus(id: int) -> bool:
+	return focus != null and bool(focus.get("focus_mode")) and focus.get("focus_rects") is Dictionary \
+		and focus.get("focus_rects").has(id)
+
+func _open_windows() -> Array:
+	return _open.values()
+
+## Fenêtres ouvertes, pour le menu : [{id, app_id, title}].
+func get_open_windows() -> Array:
+	return _open.values().duplicate(true)
+
+func _on_window_mapped(id: int, title: String, app_id: String) -> void:
+	_open[id] = {"id": id, "app_id": app_id, "title": title}
+	_queue_refresh()
+
+func _on_window_unmapped(id: int) -> void:
+	_sizes.erase(id)
+	if _open.erase(id):
+		_queue_refresh()
+
+func _on_window_title_changed(id: int, title: String) -> void:
+	if _open.has(id):
+		_open[id]["title"] = title
+		_queue_refresh()
+
+func _rebuild_slots(scr: Dictionary) -> void:
+	for r in scr["rects"]:
+		r.queue_free()
+	scr["rects"] = []
+	for i in Config.layout_count(scr["setting"]["layout"]):
+		var rect := TextureRect.new()
+		rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rect.visible = false
+		var mat := ShaderMaterial.new()
+		mat.shader = _window_shader
+		rect.material = mat
+		var atlas := AtlasTexture.new()
+		atlas.filter_clip = true
+		rect.texture = atlas
+		scr["slots"].add_child(rect)
+		scr["rects"].append(rect)
+	_layout_screen(scr)
+
+func _layout_screen(scr: Dictionary) -> void:
+	var w: Window = scr["window"]
+	var cells := Config.layout_cells(String(scr["setting"].get("layout", Config.DEFAULT_LAYOUT)), Vector2(w.size))
+	for i in mini(cells.size(), scr["rects"].size()):
+		var rect: TextureRect = scr["rects"][i]
+		rect.position = cells[i].position
+		rect.size = cells[i].size
+
+# Contenu du client seul (sans ombre CSD ni marge d'allocation de la capture).
+func _set_window_texture(rect: TextureRect, id: int, tex: Texture2D) -> void:
+	var atlas := rect.texture as AtlasTexture
+	atlas.atlas = tex
+	var region := Rect2(Vector2.ZERO, tex.get_size())
+	if compositor:
+		var geo: Dictionary = compositor.get_window_geometry(id)
+		if int(geo.get("width", 0)) > 0 and int(geo.get("height", 0)) > 0:
+			region = Rect2(geo["x"], geo["y"], geo["width"], geo["height"]).intersection(region)
+	if region.has_area():
+		atlas.region = region
+	var mat := rect.material as ShaderMaterial
+	if mat and win3d and win3d.has_method("get_window_translucent"):
+		mat.set_shader_parameter("opaque_mode", win3d.get_window_translucent(id) != 1)
+
+func _on_window_texture_updated(id: int, texture: Texture2D, _w: int, _h: int) -> void:
+	if _sizes.has(id):
+		_enforce_size(id)
+	for scr in _screens:
+		var ids: Array = scr["ids"]
+		for i in ids.size():
+			if ids[i] == id and i < scr["rects"].size():
+				_set_window_texture(scr["rects"][i], id, texture)
+
+# ── Fond d'écran ─────────────────────────────────────────────────────
+
+func _on_layer_mapped(id: int, _ns: String, layer: int, _anchor: int, _x: int, _y: int, _w: int, _h: int, _kb: int) -> void:
+	if layer == LAYER_BACKGROUND:
+		_backgrounds[id] = {"texture": null, "width": 0, "height": 0}
+
+func _on_layer_unmapped(id: int) -> void:
+	if _backgrounds.erase(id):
+		_update_wallpapers()
+
+func _on_layer_texture_updated(id: int, texture: Texture2D, width: int, height: int) -> void:
+	if not _backgrounds.has(id):
+		return
+	_backgrounds[id] = {"texture": texture, "width": width, "height": height}
+	_update_wallpapers()
+
+# Le dernier fond d'écran mappé qui a une image (le compositeur n'a qu'une
+# sortie : le même fond sur tous les écrans secondaires).
+func _update_wallpapers() -> void:
+	var bg: Dictionary = {}
+	for id in _backgrounds:
+		if _backgrounds[id]["texture"] != null:
+			bg = _backgrounds[id]
+	for scr in _screens:
+		var rect: TextureRect = scr["wallpaper"]
+		if bg.is_empty():
+			rect.texture = null
+			continue
+		var atlas := rect.texture as AtlasTexture
+		if atlas == null:
+			atlas = AtlasTexture.new()
+			atlas.filter_clip = true
+		atlas.atlas = bg["texture"]
+		var full := Rect2(Vector2.ZERO, bg["texture"].get_size())
+		var region := Rect2(0, 0, bg["width"], bg["height"]).intersection(full)
+		atlas.region = region if region.has_area() else full
+		rect.texture = atlas

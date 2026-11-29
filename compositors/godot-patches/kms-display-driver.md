@@ -10,7 +10,7 @@ Lancement : `--display-driver kms` depuis un VT (session logind/seatd).
 - Curseur : logiciel, côté jeu (Game/source/scripts/kms_cursor.gd), visible en MOUSE_MODE_VISIBLE. En mode focus, l'apparence posée par le client (wl_pointer.set_cursor) passe par l'overlay 2D de focus_mode.gd (pas de curseur matériel sous kms).
 - Changement de VT : OK (Ctrl+Alt+Fn ; ~1 s d'écran noir au retour). Le GPU n'est pas rouvert, l'écran n'est jamais relâché côté Vulkan (vkReleaseDisplayEXT plante RADV), la swapchain est recréée (2 fois) au retour.
   Avec le clavier en K_OFF (libseat), Ctrl+C ne marche pas : sortir par le menu pause du jeu ou Ctrl+Alt+Fn.
-- TODO : multi-écrans. Branché dans install.sh (activé par défaut, --without-kms pour s'en passer ; build avec
+- Multi-écran : voir « Écrans secondaires » plus bas. Branché dans install.sh (activé par défaut, --without-kms pour s'en passer ; build avec
   `kms=yes disable_path_overrides=no` pour lancer depuis les sources).
 
 Choix de la sortie : par défaut la dalle interne (eDP/LVDS/DSI, supposée écran principal), sinon le premier connecteur connecté. Variable
@@ -65,3 +65,30 @@ touche ISO (KEY_LESS) ; avec un keymap Godot en "us" au lieu de "fr", Shift+';' 
 - Ctrl+Alt+F1..F12 : actif par défaut (`libseat_switch_session`) ; `CYBERREALM_KMS_VT_SWITCH=0` le désactive.
   Jamais transmis au jeu. À tester avec un accès ssh de secours : la libération effective de l'écran par
   `_exit` n'est PAS encore vérifiée sur matériel.
+
+## Écrans secondaires
+
+Les autres connecteurs connectés du GPU du jeu deviennent les écrans 1..N du DisplayServer (rangés par
+nom, placés à droite de l'écran du jeu dans l'espace des écrans, mode : le plus grand puis la plus haute
+fréquence, pas de changement à chaud). Un écran branché sur l'autre GPU d'une machine hybride est ignoré
+(les images sont rendues sur le GPU du jeu). Liste publiée dans `CYBERREALM_KMS_SCREENS` (« eDP-1,DP-1 »,
+dans l'ordre des index) ; `CYBERREALM_KMS_SECONDARY_SCREENS=0` les ignore. Écrans fixés au démarrage.
+
+- `FEATURE_SUBWINDOWS` est annoncé ; le projet garde `embed_subwindows` (popups intégrés). Une `Window`
+  avec `force_native = true`, `current_screen = n` (n >= 1) et une position centrée sur cet écran devient une
+  fenêtre native plein écran sur l'écran n (une par écran ; l'écran 0 est refusé). Taille et position
+  viennent de l'écran (rect_changed au show_window). Aucune entrée n'y est envoyée.
+- Callbacks (entrées, événements, rect) par fenêtre : avant, un seul jeu de callbacks, qu'une 2e fenêtre
+  aurait volé à la principale.
+- Mesa n'accepte qu'un `vkAcquireDrmDisplayEXT` par fd : seul le premier écran est acquis, les suivants
+  utilisent le même fd sans nouvelle acquisition (même mécanisme que « aller vers un écran neuf »).
+- wsi_display n'offre que FIFO : un écran à 60 Hz freinerait un jeu à 165 Hz. Les surfaces secondaires
+  acquièrent leurs images sans attendre (timeout 0, `surface_get_acquire_nonblocking`, drivers/vulkan) :
+  sans image libre l'écran saute la frame (sémaphore rendu, `screen_prepare_for_drawing` échoue en silence).
+- Une fenêtre secondaire supprimée par Godot est parquée (surface + swapchain gardées) et resservira au
+  même écran : détruire sa swapchain remettrait le CRTC à zéro, et revenir ensuite sur l'écran échoue
+  (voir « Changement d'écran »). Le jeu garde donc ses fenêtres secondaires ouvertes toute la partie.
+- Retour de VT : toutes les swapchains sont recréées (2 fois, comme l'écran principal).
+
+Côté jeu : `Game/source/scripts/windows/secondary_screens.gd` (fond d'écran = layer wlr background du
+compositeur, + 1 à 4 fenêtres en miroir), réglé dans menu pause > Graphics > Display.

@@ -807,6 +807,15 @@ Dictionary WlrCompositor::get_window_geometry(int window_id) {
     result["height"] = (int)std::lround(geo.height * sc);
     return result;
 }
+// Taille minimale déclarée par le client (xdg_toplevel.set_min_size), en
+// pixels de capture comme get_window_geometry ; (0,0) si aucune.
+Vector2i WlrCompositor::get_window_min_size(int window_id) {
+    WindowState *ws = find_window(window_id);
+    if (!ws || !ws->toplevel) return Vector2i();
+    const float sc = ws->scale;
+    return Vector2i((int)std::lround(ws->toplevel->current.min_width * sc),
+        (int)std::lround(ws->toplevel->current.min_height * sc));
+}
 // Décalage (x,y) de la window_geometry du popup dans sa propre surface
 // (marge d'ombre GTK/Qt). La capture est recadrée sur cette géométrie : pour
 // envoyer au client des coordonnées surface correctes il faut rajouter x,y.
