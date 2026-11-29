@@ -62,8 +62,9 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   `GTK_IM_MODULE` / `QT_IM_MODULE` unset so apps use the Wayland protocol.
   The virtual keyboard opens by itself on a text field (General → *Virtual
   keyboard on text fields*: gamepad only — default —, always, never) and closes
-  when the field is left; without an input method, its extra row inserts emoji
-  and symbols missing from the layout (`ime_commit_string`).
+  when the field is left. In focus mode it behaves exactly like the radial
+  *VIRTUAL KEYBOARD* entry (a key is focused: `A` types, `B` closes it and gives
+  the mouse back to the window).
 - **Desktop-linked objects** (`Game/source/scenes/objects/`, to place in a level —
   see `user/README.md`) — a media player (MPRIS: cover, title, progress; click
   to play/pause, ⏮ ⏭), a notification board (last notifications; click runs the

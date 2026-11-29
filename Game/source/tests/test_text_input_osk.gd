@@ -11,12 +11,16 @@ func test_should_open():
 	return r
 
 class FakeKeyboard extends Node:
+	signal keyboard_closed()
 	var visible := false
 	var closed_notify: Array = []
-	var refreshed := 0
-	func show_menu(_t = null, _f := true) -> void: visible = true
-	func hide_menu(notify := true) -> void: visible = false; closed_notify.append(notify)
-	func _refresh_extra_row() -> void: refreshed += 1
+	var focus_first: Array = []
+	func show_menu(_t = null, f := true) -> void: visible = true; focus_first.append(f)
+	func hide_menu(notify := true) -> void:
+		visible = false
+		closed_notify.append(notify)
+		if notify:
+			keyboard_closed.emit()
 
 class FakeSettings extends Node:
 	var mode := "pad"
@@ -36,19 +40,54 @@ func test_auto_open_and_close_without_cutting_interact():
 	if r is String: kb.free(); st.free(); o.free(); return r
 	kb.visible = true                         # ouvert à la main
 	o.on_text_input_changed(3, false, 0, 0, Rect2i())
-	r = Runner.assert_true(kb.visible and kb.refreshed == 3, "clavier ouvert à la main : jamais refermé par le script")
+	r = Runner.assert_true(kb.visible, "clavier ouvert à la main : jamais refermé par le script")
 	kb.free(); st.free(); o.free()
 	return r
 
-func test_extra_row_labels_survive_layout_refresh():
-
+## Plus de rangée d'emoji : le clavier virtuel ne contient que les touches des dispositions.
+func test_no_emoji_row():
 	var vk: Node = preload("res://scripts/ui/virtual_keyboard.gd").new()
 	add_child(vk)
-	vk._update_all_labels(vk._get_current_layout())
-	var labels: Array = []
+	var extra := 0
 	for b in vk._key_buttons:
 		if is_instance_valid(b) and b.get_meta("keycode", 0) == -1:
-			labels.append(b.text)
-	var r: Variant = Runner.assert_eq(labels, vk.EXTRA_CHARS, "emoji gardés après mise à jour des étiquettes")
+			extra += 1
+	var rows: int = vk._nav_rows()
+	var expected_rows: int = vk.ROWS.size()
 	vk.free()
+	if extra > 0:
+		return "%d touche(s) hors disposition (emoji) encore présentes" % extra
+	return Runner.assert_eq(rows, expected_rows, "navigation : seulement les rangées de touches")
+
+## Mode focus : ouvert comme l'entrée VIRTUAL KEYBOARD du radial (touche focalisée : A tape). Mode interaction :
+## aucune touche focalisée (A reste la bascule du mode interaction).
+func test_focus_mode_opens_like_radial_keyboard():
+	var kb := FakeKeyboard.new()
+	var st := FakeSettings.new()
+	var focus := [true]
+	var o: Node = Osk.new()
+	o.setup(null, kb, st, func() -> bool: return true, func() -> bool: return focus[0])
+	o._last_was_pad = true
+	o.on_text_input_changed(3, true, 0, 0, Rect2i())
+	o.on_text_input_changed(3, false, 0, 0, Rect2i())
+	focus[0] = false
+	o.on_text_input_changed(3, true, 0, 0, Rect2i())
+	var r: Variant = Runner.assert_eq(kb.focus_first, [true, false], "focus : touche focalisée ; interaction : non")
+	kb.free(); st.free(); o.free()
+	return r
+
+## Clavier ouvert automatiquement puis fermé à la main (B) : un clavier rouvert ensuite à la main n'est pas refermé
+## quand le champ est quitté.
+func test_closed_by_hand_is_no_longer_auto():
+	var kb := FakeKeyboard.new()
+	var st := FakeSettings.new()
+	var o: Node = Osk.new()
+	o.setup(null, kb, st, func() -> bool: return true, func() -> bool: return true)
+	o._last_was_pad = true
+	o.on_text_input_changed(3, true, 0, 0, Rect2i())
+	kb.hide_menu()                            # B : fermeture à la main (keyboard_closed)
+	kb.visible = true                         # rouvert à la main (radial)
+	o.on_text_input_changed(3, false, 0, 0, Rect2i())
+	var r: Variant = Runner.assert_true(kb.visible, "clavier rouvert à la main : pas refermé par le script")
+	kb.free(); st.free(); o.free()
 	return r

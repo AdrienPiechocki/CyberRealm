@@ -865,7 +865,8 @@ func _ready() -> void:
 	text_input_osk.name = "TextInputOSK"
 	text_input_osk.set_script(preload("res://scripts/main/text_input_osk.gd"))
 	add_child(text_input_osk)
-	text_input_osk.setup(compositor, keyboard, pause_menu, func() -> bool: return focus.is_active() or interact_mode_active)
+	text_input_osk.setup(compositor, keyboard, pause_menu, func() -> bool: return focus.is_active() or interact_mode_active,
+			func() -> bool: return focus.is_active())
 	# Prise de contrôle d'une fenêtre partagée (réseau : scripts/network/lan/remote_control.gd).
 	lan.remote_control.win3d = win3d
 	win3d.owner_gate = lan.remote_control
@@ -1935,7 +1936,11 @@ func _on_keyboard_closed() -> void:
 		compositor.release_all_keys()
 		interact_mode_active = false
 		player.interact_mode_active = false
-	if not layers.layer_interact_active:
+	# Mode focus : la souris revient à la fenêtre (visible, ou capturée si le client a verrouillé le pointeur) ; la
+	# capturer comme en vue FPS figeait le curseur piloté au stick.
+	if focus.is_active():
+		focus.restore_pointer_after_layer()
+	elif not layers.layer_interact_active:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 # Un menu du jeu (pause, fenêtres, radial, capture, tuto) s'ouvre : on
