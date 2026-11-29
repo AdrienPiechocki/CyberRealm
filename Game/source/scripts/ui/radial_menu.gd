@@ -37,7 +37,8 @@ var group_grab_available := false
 # libellé de l'entrée : « GRAB GROUP » ne propose rien pendant la saisie, il faut
 # que le joueur voie que l'action est de lâcher.
 var group_grab_active := false
-## Session multijoueur en cours : entrée CHAT dans le contexte « fps » (posé par wayland_room). EMOTES y est toujours
+## Session multijoueur en cours : entrées CHAT (contexte « fps ») et SHARE (contexte « window ») (posé par
+## wayland_room). EMOTES y est toujours
 ## (emotes jouées localement en solo).
 var social_available := false
 ## Libellé de l'entrée « contrôle » d'une fenêtre partagée (lot J) : posé par wayland_room avant show_menu selon la
@@ -120,7 +121,9 @@ func _build_items(context: String, _target_wid: int = -1, binds: Array = []) -> 
 			_items.append({label = "HIDE", emoji = "🫣", action = "hide"})
 			_items.append({label = "KILL", emoji = "💀", action = "kill"})
 			_items.append({label = "PIN", emoji = "📌", action = "pin"})
-			_items.append({label = "SHARE", emoji = "🔗", action = "share"})
+			# Partage de fenêtre : seulement en session (aucun pair à qui partager en solo).
+			if social_available:
+				_items.append({label = "SHARE", emoji = "🔗", action = "share"})
 			_items.append({label = "WAYPOINTS", emoji = "📍", action = "waypoints"})
 		"focus":
 			_items.append({label = "EXIT FOCUS", emoji = "↩️", action = "exit_focus"})

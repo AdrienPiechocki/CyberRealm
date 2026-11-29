@@ -278,3 +278,20 @@ func test_single_emote_wheel_bind():
 			return "action individuelle encore présente : emote_" + id
 	var keybinds := preload("res://scripts/ui/pause/page_keybinds.gd")
 	return Runner.assert_true(keybinds.REMAPPABLE_ACTIONS.has("emote_wheel"), "emote_wheel remappable dans le menu")
+
+## Menu radial : SHARE (partage de la fenêtre visée) seulement en session.
+func test_radial_share_only_in_session():
+	var menu := PanelContainer.new()
+	menu.set_script(preload("res://scripts/ui/radial_menu.gd"))
+	var actions := func(social: bool) -> Array:
+		menu.social_available = social
+		menu._build_items("window", -1, [])
+		return menu._items.map(func(i): return String(i.get("action", "")))
+	var solo: Array = actions.call(false)
+	var session: Array = actions.call(true)
+	menu.free()
+	if solo.has("share"):
+		return "SHARE proposé en solo"
+	if not session.has("share"):
+		return "SHARE absent en session"
+	return true
