@@ -1,7 +1,5 @@
 #include "vulkan_dmauf.h"
 
-#include <godot_cpp/classes/rd_texture_view.hpp>
-
 #include <dlfcn.h>
 #include <unistd.h>
 #include <libdrm/drm_fourcc.h>
@@ -24,32 +22,12 @@ uint32_t VulkanDmaBufImport::drm_to_rd_format(uint32_t drm_format) {
         case DRM_FORMAT_ARGB8888:
         case DRM_FORMAT_XRGB8888:
             return RenderingDevice::DATA_FORMAT_B8G8R8A8_UNORM;
-        // 10 bits par composante : EGL (eglChooseConfig classe les configs par
-        // nombre de bits décroissant) et Vulkan les choisissent dès que le
-        // compositeur les annonce. Même disposition que le VkFormat PACK32.
-        case DRM_FORMAT_ARGB2101010:
-        case DRM_FORMAT_XRGB2101010:
-            return RenderingDevice::DATA_FORMAT_A2R10G10B10_UNORM_PACK32;
-        case DRM_FORMAT_ABGR2101010:
-        case DRM_FORMAT_XBGR2101010:
-            return RenderingDevice::DATA_FORMAT_A2B10G10R10_UNORM_PACK32;
+        // Pas de 10 bits (XRGB2101010…) : Texture2DRD les refuse
+        // (TextureStorage::_texture_format_from_rd ne connaît pas
+        // A2R10G10B10/A2B10G10R10) → texture invalide, fenêtre blanche. Ces
+        // clients passent par le chemin vulkan (rendu wlroots en 8 bits).
         default:
             return RenderingDevice::DATA_FORMAT_MAX;
-    }
-}
-
-// Formats « X » : le canal alpha est du remplissage au contenu indéfini (2 bits
-// seulement en 10 bits) ; le shader 3D jette les pixels à alpha ≈ 0, donc la
-// vue échantillonnée force alpha = 1.
-bool VulkanDmaBufImport::drm_format_has_undefined_alpha(uint32_t drm_format) {
-    switch (drm_format) {
-        case DRM_FORMAT_XBGR8888:
-        case DRM_FORMAT_XRGB8888:
-        case DRM_FORMAT_XRGB2101010:
-        case DRM_FORMAT_XBGR2101010:
-            return true;
-        default:
-            return false;
     }
 }
 
@@ -286,6 +264,11 @@ VulkanDmaBufTexture VulkanDmaBufImport::import_dma_buf(int fd,
     ext_mem_info.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
 
     VkImageDrmFormatModifierExplicitCreateInfoEXT mod_explicit = {};
+    // Même portée que mod_explicit : vkCreateImage lit pPlaneLayouts plus bas.
+    // Déclarée dans le bloc tiled, elle était détruite avant l'appel (pointeur
+    // pendant : stride/offset quelconques → VK_ERROR_INVALID_DRM_FORMAT_
+    // MODIFIER_PLANE_LAYOUT_EXT sur tous les imports tiled).
+    VkSubresourceLayout plane_layout = {};
 
     VkImageCreateInfo image_info = {};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -309,7 +292,6 @@ VulkanDmaBufTexture VulkanDmaBufImport::import_dma_buf(int fd,
     } else {
         image_info.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
 
-        VkSubresourceLayout plane_layout = {};
         plane_layout.offset = plane_offset;
         plane_layout.rowPitch = plane_stride;
         plane_layout.size = 0; // non utilisé pour un import mono-plan
@@ -453,27 +435,10 @@ VulkanDmaBufTexture VulkanDmaBufImport::import_dma_buf(int fd,
         return result;
     }
 
-    // --- Format « X » : vue partagée avec alpha forcé à 1 -------------
-    //     result.rid reste la texture de base (copies, libération) : la
-    //     libérer libère aussi la vue, dépendance de la base dans le RD.
-    RID sampled_rid = rid;
-    if (drm_format_has_undefined_alpha(drm_format)) {
-        Ref<RDTextureView> view;
-        view.instantiate();
-        view->set_swizzle_a(RenderingDevice::TEXTURE_SWIZZLE_ONE);
-        RID opaque_rid = rd->texture_create_shared(view, rid);
-        if (opaque_rid.is_valid()) {
-            sampled_rid = opaque_rid;
-        } else {
-            UtilityFunctions::printerr("waylandgodot: Vulkan: "
-                "texture_create_shared (opaque alpha) failed, raw alpha kept");
-        }
-    }
-
     // --- Wrap RID in a Texture2DRD (a Texture2D subclass) ------------
     Ref<Texture2DRD> tex_rd;
     tex_rd.instantiate();
-    tex_rd->set_texture_rd_rid(sampled_rid);
+    tex_rd->set_texture_rd_rid(rid);
 
     result.rid = rid;
     result.texture = tex_rd;
