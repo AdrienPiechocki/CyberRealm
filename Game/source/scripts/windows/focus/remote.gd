@@ -14,7 +14,7 @@ const CURSOR_SS := 4            # sur-échantillonnage du rendu de la flèche (b
 # 0 / 1 = forcé par l'action force_game. Remis à -1 à chaque entrée en focus distant.
 var game_override := -1
 
-# Flèche de secours quand le thème Xcursor est introuvable (sinon kms_cursor.theme_arrow) : la flèche dessinée de kms_cursor.gd, rendue une fois en image lissée (couleurs
+# Flèche de secours quand le thème Xcursor est introuvable (sinon xcursor_theme.arrow) : la flèche dessinée de kms_cursor.gd, rendue une fois en image lissée (couleurs
 # ARROW_FILL / ARROW_EDGE, hotspot (0,0)). Affichée pour le pointeur de l'invité sous contrôle, et quand l'application du
 # propriétaire utilise le curseur système (aucun set_cursor custom) — le cas le plus courant.
 func _make_remote_cursor_fallback() -> ImageTexture:

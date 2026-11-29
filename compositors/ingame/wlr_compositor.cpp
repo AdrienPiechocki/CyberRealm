@@ -155,6 +155,7 @@ void WlrCompositor::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_window_fullscreen", "window_id", "fullscreen"), &WlrCompositor::set_window_fullscreen);
     ClassDB::bind_method(D_METHOD("is_window_fullscreen_requested", "window_id"), &WlrCompositor::is_window_fullscreen_requested);
     ClassDB::bind_method(D_METHOD("set_deny_maximize", "deny"), &WlrCompositor::set_deny_maximize);
+    ClassDB::bind_method(D_METHOD("set_cursor_theme", "theme", "size"), &WlrCompositor::set_cursor_theme);
     ClassDB::bind_method(D_METHOD("get_window_parent_id", "window_id"), &WlrCompositor::get_window_parent_id);
     ClassDB::bind_method(D_METHOD("get_process_info", "pid"), &WlrCompositor::get_process_info);
     ClassDB::bind_method(D_METHOD("voice_start", "target"), &WlrCompositor::voice_start);
@@ -1406,7 +1407,13 @@ void WlrCompositor::start_headless() {
     UtilityFunctions::print("waylandgodot: init cursor...");
     cursor = wlr_cursor_create();
     if (cursor) {
-        cursor_manager = wlr_xcursor_manager_create(nullptr, 24);
+        // Thème/taille posés avant le démarrage par set_cursor_theme
+        // (XCURSOR_THEME/SIZE), sinon thème « default » en 24.
+        const char *xt = getenv("XCURSOR_THEME");
+        const char *xs = getenv("XCURSOR_SIZE");
+        int xsize = xs ? atoi(xs) : 24;
+        if (xsize <= 0) xsize = 24;
+        cursor_manager = wlr_xcursor_manager_create((xt && *xt) ? xt : nullptr, (uint32_t)xsize);
         if (cursor_manager) {
             wlr_xcursor_manager_load(cursor_manager, 1.0f);
             UtilityFunctions::print("waylandgodot: wlr_cursor + xcursor_manager OK");

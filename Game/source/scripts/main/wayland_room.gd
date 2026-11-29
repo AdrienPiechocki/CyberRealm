@@ -26,6 +26,7 @@ var layers: Node3D
 var pins: Node3D
 var fx: Node3D
 var presenter: Node3D # présente le viewport à l'output headless pour OBS
+const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
 const AppThemeScript := preload("res://scripts/ui/app_theme.gd")
 
 var _app_theme_timer: Timer
@@ -656,6 +657,10 @@ func _ready() -> void:
 	# Layout clavier sauvegardé (menu pause) appliqué avant le lancement des apps.
 	var kl: Dictionary = pause_menu.get_keyboard_layout()
 	compositor.set_keyboard_layout(kl.get("layout", "fr"), kl.get("variant", ""))
+	# Thème/taille du curseur (menu pause) : avant le lancement des apps, qui
+	# héritent de XCURSOR_THEME/XCURSOR_SIZE.
+	var ct: Dictionary = pause_menu.get_cursor_theme()
+	_on_cursor_theme_changed(ct["theme"], ct["size"])
 	# Agent d'authentification polkit (menu pause) : stopper l'agent KDE hôte
 	# puis lancer le nôtre dans la session du jeu (bus D-Bus privé) pour que
 	# les demandes d'autorisation (pkexec...) affichent leur dialogue sur le
@@ -709,6 +714,7 @@ func _ready() -> void:
 	pause_menu.quit_requested.connect(_on_quit_requested)
 	pause_menu.keyboard_layout_changed.connect(compositor.set_keyboard_layout)
 	pause_menu.polkit_agent_changed.connect(_on_polkit_agent_changed)
+	pause_menu.cursor_theme_changed.connect(_on_cursor_theme_changed)
 	pause_menu.pins_layer_changed.connect(_on_pins_layer_changed)
 	pause_menu.pins_opacity_changed.connect(_on_pins_opacity_changed)
 	pause_menu.pins_position_changed.connect(_on_pins_position_changed)
@@ -2307,6 +2313,16 @@ func _restart_gnome_polkit_agent() -> void:
 	# Sinon : env actuel (Fallback X11, XDG_SESSION_TYPE, etc.).
 	argv.append(agent_path)
 	OS.create_process("env", argv)
+
+# Même flèche partout : fenêtres (compositeur), curseur logiciel KMS, fenêtres
+# distantes en focus.
+func _on_cursor_theme_changed(theme: String, size: int) -> void:
+	XcursorTheme.set_current(theme, size)
+	compositor.set_cursor_theme(theme, size)
+	var kms_cursor := get_node_or_null("/root/KmsCursor")
+	if kms_cursor != null and kms_cursor.has_method("refresh"):
+		kms_cursor.refresh()
+	focus.refresh_cursor_fallback()
 
 func _on_polkit_agent_changed(path: String) -> void:
 	if path.strip_edges() != "":

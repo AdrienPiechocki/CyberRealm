@@ -181,7 +181,7 @@ const InputModule := preload("res://scripts/windows/focus/input.gd")
 const OcclusionModule := preload("res://scripts/windows/focus/occlusion.gd")
 const RemoteModule := preload("res://scripts/windows/focus/remote.gd")
 const TitlebarModule := preload("res://scripts/windows/focus/titlebar.gd")
-const KmsCursorScript := preload("res://scripts/kms_cursor.gd")
+const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
 const PopupsModule := preload("res://scripts/windows/focus/popups.gd")
 const ZoneSelectModule := preload("res://scripts/windows/focus/zone_select.gd")
 var input: InputModule = null
@@ -230,6 +230,17 @@ func _process(delta: float) -> void:
 		if st["mouse_captured"] and not st.get("is_game_overridden", false):
 			st["is_game"] = true
 
+## Flèche de base des fenêtres distantes : celle du thème de curseur réglé
+## (comme les applications), la flèche dessinée de kms_cursor.gd sinon.
+func refresh_cursor_fallback() -> void:
+	var themed := XcursorTheme.arrow()
+	if themed.is_empty():
+		remote_cursor_fallback_tex = remote._make_remote_cursor_fallback()
+		remote_cursor_fallback_hotspot = Vector2(1, 1)
+	else:
+		remote_cursor_fallback_tex = themed["texture"]
+		remote_cursor_fallback_hotspot = themed["hotspot"]
+
 func setup(compositor_ref, player_ref: Node3D, ui_ref: CanvasLayer, windows_ref: Node3D, keyboard: VirtualKeyboard) -> void:
 	compositor = compositor_ref
 	player = player_ref
@@ -254,12 +265,7 @@ func setup(compositor_ref, player_ref: Node3D, ui_ref: CanvasLayer, windows_ref:
 	remote_cursor_overlay.z_index = FOCUS_POPUP_Z + 51
 	remote_cursor_overlay.visible = false
 	ui.add_child(remote_cursor_overlay)
-	var themed := KmsCursorScript.theme_arrow()
-	if themed.is_empty():
-		remote_cursor_fallback_tex = remote._make_remote_cursor_fallback()
-	else:
-		remote_cursor_fallback_tex = themed["texture"]
-		remote_cursor_fallback_hotspot = themed["hotspot"]
+	refresh_cursor_fallback()
 
 func is_active() -> bool:
 	return focus_mode

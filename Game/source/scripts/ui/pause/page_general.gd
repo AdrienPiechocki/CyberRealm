@@ -9,6 +9,7 @@ const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 var menu: PauseMenu = null
 
 const LanManagerScript := preload("res://scripts/network/lan_manager.gd")
+const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
 
 # Layouts clavier proposés (mêmes identifiants que setxkbmap / xkbcommon).
 const KEYBOARD_LAYOUTS := [
@@ -47,6 +48,7 @@ func _show_general() -> void:
 	menu.container.add_child(menu._make_nav_row("Startup Apps", "Apps launched with the game", menu.page_startup_apps._show_startup_apps))
 	menu.container.add_child(menu._make_nav_row("Polkit Agent", "Authentication dialog used in game", _show_polkit))
 	menu.container.add_child(menu._make_nav_row("Screenshot Folder", "Where captures are saved", _show_screenshots))
+	menu.container.add_child(menu._make_nav_row("Mouse Cursor", "Cursor theme and size", _show_cursor))
 
 	_add_profile_rows()
 
@@ -365,6 +367,69 @@ func _apply_keyboard_layout(opt: OptionButton) -> void:
 
 func _current_keyboard_layout() -> Dictionary:
 	return menu.get_keyboard_layout()
+
+# ── Curseur ─────────────────────────────────────────────────────────
+
+func _show_cursor() -> void:
+	menu._clear()
+	menu._waiting_action = ""
+	menu._current_view = "cursor"
+
+	menu.container.add_child(menu._make_title("MOUSE CURSOR"))
+
+	var hint := Label.new()
+	hint.text = "Cursor of the in-game apps (and of the game under KMS).\nApps that draw their own cursor pick it up when relaunched."
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+	menu.container.add_child(hint)
+
+	var cur: Dictionary = menu.get_cursor_theme()
+	menu.container.add_child(_make_row_label("Theme"))
+	var theme_opt := OptionButton.new()
+	theme_opt.custom_minimum_size = Vector2(0, 40)
+	theme_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	theme_opt.add_theme_font_size_override("font_size", 14)
+	theme_opt.add_item("System default")
+	theme_opt.set_item_metadata(0, "")
+	theme_opt.selected = 0
+	for t in XcursorTheme.list_themes():
+		theme_opt.add_item(t)
+		var i := theme_opt.item_count - 1
+		theme_opt.set_item_metadata(i, t)
+		if t == cur["theme"]:
+			theme_opt.selected = i
+	menu.container.add_child(theme_opt)
+
+	menu.container.add_child(_make_row_label("Size"))
+	var size_opt := OptionButton.new()
+	size_opt.custom_minimum_size = Vector2(0, 40)
+	size_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_opt.add_theme_font_size_override("font_size", 14)
+	var sizes := XcursorTheme.SIZES.duplicate()
+	if not sizes.has(int(cur["size"])):
+		sizes.append(int(cur["size"]))
+		sizes.sort()
+	for sz in sizes:
+		size_opt.add_item(str(sz))
+		size_opt.set_item_metadata(size_opt.item_count - 1, sz)
+		if sz == int(cur["size"]):
+			size_opt.selected = size_opt.item_count - 1
+	menu.container.add_child(size_opt)
+
+	theme_opt.item_selected.connect(func(_i: int): _apply_cursor(theme_opt, size_opt))
+	size_opt.item_selected.connect(func(_i: int): _apply_cursor(theme_opt, size_opt))
+
+	menu.container.add_child(menu._make_spacer())
+	menu.container.add_child(menu._make_back_btn())
+
+func _apply_cursor(theme_opt: OptionButton, size_opt: OptionButton) -> void:
+	var theme := String(theme_opt.get_item_metadata(theme_opt.selected))
+	var size := int(size_opt.get_item_metadata(size_opt.selected))
+	menu._settings["cursor_theme"] = theme
+	menu._settings["cursor_size"] = size
+	menu._save_settings()
+	menu.cursor_theme_changed.emit(theme, size)
 
 func _show_polkit() -> void:
 	menu._clear()

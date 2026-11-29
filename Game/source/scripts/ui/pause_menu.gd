@@ -3,6 +3,7 @@ extends GameMenu
 signal app_launch_requested(command: String)
 signal quit_requested
 signal keyboard_layout_changed(layout: String, variant: String)
+signal cursor_theme_changed(theme: String, size: int)
 signal polkit_agent_changed(path: String)
 signal pins_layer_changed(above: bool)
 signal pins_opacity_changed(percent: int)
@@ -114,6 +115,7 @@ const _PARENT_VIEW := {
 	"startup": "general",
 	"polkit": "general",
 	"screenshots": "general",
+	"cursor": "general",
 	"graphics_general": "graphics",
 	"pins": "graphics",
 	"controls_general": "controls",
@@ -471,6 +473,13 @@ func get_keyboard_layout() -> Dictionary:
 	return {
 		"layout": String(_settings.get("keyboard_layout", "fr")),
 		"variant": String(_settings.get("keyboard_variant", "")),
+	}
+
+## Thème Xcursor ("" = « default » du système) et taille du curseur.
+func get_cursor_theme() -> Dictionary:
+	return {
+		"theme": String(_settings.get("cursor_theme", "")),
+		"size": int(_settings.get("cursor_size", 24)),
 	}
 
 # ── Polkit agent ────────────────────────────────────────────────────

@@ -71,6 +71,96 @@ int WlrCompositor::pointer_focus_window_id() {
     return root ? find_window_id_by_surface(root) : -1;
 }
 
+// Image xcursor de la forme `name` (thème du cursor_manager) rangée dans cs.
+// false si le thème n'a ni cette forme ni la flèche.
+bool WlrCompositor::load_cursor_shape(WindowCursorState &cs, const std::string &name) {
+    if (!cursor_manager) {
+        return false;
+    }
+    wlr_xcursor *xcursor = wlr_xcursor_manager_get_xcursor(cursor_manager, name.c_str(), 1.0f);
+    if (!xcursor) {
+        // Thème sans cette forme (thèmes anciens : noms X11 seulement) :
+        // la flèche plutôt que rien.
+        xcursor = wlr_xcursor_manager_get_xcursor(cursor_manager, "default", 1.0f);
+    }
+    if (!xcursor || xcursor->image_count == 0 || !xcursor->images[0]) {
+        return false;
+    }
+    wlr_xcursor_image *img = xcursor->images[0];
+    if (img->width == 0 || img->height == 0 || !img->buffer) {
+        return false;
+    }
+    detach_cursor_surface(cs);
+    cs.hidden = false;
+    cs.shape_name = name;
+    cs.image = image_from_argb8888(img->buffer, (int)img->width, (int)img->height,
+        (size_t)img->width * 4);
+    cs.hotspot_x = (int32_t)img->hotspot_x;
+    cs.hotspot_y = (int32_t)img->hotspot_y;
+    cs.serial++;
+    return true;
+}
+
+void WlrCompositor::set_cursor_theme(const String &theme, int size) {
+    if (size < 8) size = 8;
+    if (size > 256) size = 256;
+    std::string name = theme.utf8().get_data();
+    // Applications lancées ensuite (celles qui dessinent leur propre curseur
+    // au lieu de nommer une forme) : même thème et même taille. Valeurs
+    // d'origine de l'environnement retenues pour le thème « par défaut ».
+    static bool env_saved = false;
+    static std::string orig_theme, orig_size;
+    static bool had_theme = false, had_size = false;
+    if (!env_saved) {
+        env_saved = true;
+        if (const char *e = getenv("XCURSOR_THEME")) { had_theme = true; orig_theme = e; }
+        if (const char *e = getenv("XCURSOR_SIZE")) { had_size = true; orig_size = e; }
+    }
+    if (!name.empty()) {
+        setenv("XCURSOR_THEME", name.c_str(), 1);
+    } else if (had_theme) {
+        setenv("XCURSOR_THEME", orig_theme.c_str(), 1);
+    } else {
+        unsetenv("XCURSOR_THEME");
+    }
+    if (!name.empty() || size != 24 || !had_size) {
+        setenv("XCURSOR_SIZE", std::to_string(size).c_str(), 1);
+    } else {
+        setenv("XCURSOR_SIZE", orig_size.c_str(), 1);
+    }
+
+    if (!cursor) {
+        return;   // compositeur pas encore démarré : l'init lira l'environnement
+    }
+    wlr_xcursor_manager *mgr = wlr_xcursor_manager_create(name.empty() ? nullptr : name.c_str(), (uint32_t)size);
+    if (!mgr || !wlr_xcursor_manager_load(mgr, 1.0f)) {
+        if (mgr) wlr_xcursor_manager_destroy(mgr);
+        UtilityFunctions::printerr("waylandgodot: cursor theme '", theme, "' size ", size, " not loaded");
+        return;
+    }
+    if (cursor_manager) {
+        wlr_xcursor_manager_destroy(cursor_manager);
+    }
+    cursor_manager = mgr;
+    // Image de la flèche (capture, curseur de l'output) : recréée au prochain
+    // ensure_cursor_image_buffer.
+    if (cursor_image_buffer) {
+        wlr_buffer_drop(cursor_image_buffer);
+        cursor_image_buffer = nullptr;
+    }
+    cursor_image_width = 0;
+    cursor_image_height = 0;
+    output_cursor_buffer_set = false;
+    // Formes déjà affichées : rechargées dans le nouveau thème (serial++ :
+    // le jeu reprend l'image au prochain get_window_cursor).
+    for (auto &[id, cs] : window_cursor) {
+        if (!cs.surface && !cs.hidden && !cs.shape_name.empty()) {
+            std::string shape = cs.shape_name;
+            load_cursor_shape(cs, shape);
+        }
+    }
+}
+
 void WlrCompositor::on_cursor_shape_request(wl_listener *listener, void *data) {
     WlrCompositor *self = wl_container_of(listener, self, cursor_shape_request_listener);
     auto *event = static_cast<wlr_cursor_shape_manager_v1_request_set_shape_event *>(data);
@@ -106,30 +196,13 @@ void WlrCompositor::on_cursor_shape_request(wl_listener *listener, void *data) {
     if (!cs.surface && !cs.hidden && cs.shape_name == name && cs.image.is_valid()) {
         return;
     }
-    wlr_xcursor *xcursor = wlr_xcursor_manager_get_xcursor(self->cursor_manager, name, 1.0f);
-    if (!xcursor) {
-        // Thème sans cette forme (thèmes anciens : noms X11 seulement) :
-        // la flèche plutôt que rien.
-        xcursor = wlr_xcursor_manager_get_xcursor(self->cursor_manager, "default", 1.0f);
-    }
-    if (!xcursor || xcursor->image_count == 0 || !xcursor->images[0]) {
+    if (!self->load_cursor_shape(cs, name)) {
         if (dbg) fprintf(stderr, "waylandgodot: cursor shape %s: no xcursor image\n", name);
         return;
     }
-    wlr_xcursor_image *img = xcursor->images[0];
-    if (img->width == 0 || img->height == 0 || !img->buffer) {
-        return;
-    }
-    detach_cursor_surface(cs);
-    cs.hidden = false;
-    cs.shape_name = name;
-    cs.image = image_from_argb8888(img->buffer, (int)img->width, (int)img->height,
-        (size_t)img->width * 4);
-    cs.hotspot_x = (int32_t)img->hotspot_x;
-    cs.hotspot_y = (int32_t)img->hotspot_y;
-    cs.serial++;
     if (dbg) {
-        fprintf(stderr, "waylandgodot: cursor shape window=%d shape=%s %ux%u serial=%llu\n",
-            window_id, name, img->width, img->height, (unsigned long long)cs.serial);
+        fprintf(stderr, "waylandgodot: cursor shape window=%d shape=%s %dx%d serial=%llu\n",
+            window_id, name, cs.image->get_width(), cs.image->get_height(),
+            (unsigned long long)cs.serial);
     }
 }

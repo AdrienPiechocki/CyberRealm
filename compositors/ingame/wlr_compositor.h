@@ -672,6 +672,7 @@ class WlrCompositor : public Node {
     // Détache la surface curseur (listeners) d'un état, sans toucher à l'image.
     static void detach_cursor_surface(WindowCursorState &cs);
     // ARGB8888 prémultiplié (buffers wl_shm, images xcursor) -> Image RGBA8.
+    bool load_cursor_shape(WindowCursorState &cs, const std::string &name);
     static godot::Ref<godot::Image> image_from_argb8888(const uint8_t *src, int w, int h, size_t stride);
     // Fenêtre qui a le focus pointeur du seat (surface racine), -1 sinon.
     int pointer_focus_window_id();
@@ -1053,6 +1054,10 @@ private:
     // taille du viewport et serait réduite à l'affichage : tant que ce
     // drapeau est levé, la demande de maximize du client est refusée.
     void set_deny_maximize(bool deny);
+    // Thème Xcursor ("" = thème « default » du système) et taille du curseur
+    // des fenêtres ; exporté aussi (XCURSOR_THEME/SIZE) aux applications
+    // lancées ensuite.
+    void set_cursor_theme(const godot::String &theme, int size);
     // Fenêtre parente (xdg_toplevel.set_parent : boîte de dialogue…), -1 si aucune.
     int get_window_parent_id(int window_id);
     // Comment relancer le processus `pid` (reprise de session) : argv, cwd, exe,
