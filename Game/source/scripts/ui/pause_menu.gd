@@ -27,6 +27,7 @@ signal graphics_settings_changed(aa_mode: String, fps_limit: int)
 signal snapping_disabled_changed(disabled: bool)
 signal ui_hides_names_changed(enabled: bool)
 signal fullbody_changed(enabled: bool)
+signal head_bob_changed(enabled: bool)
 signal mouse_sens_changed(mult: float)
 signal pad_look_sens_changed(mult: float)
 signal focus_stick_sens_changed(mult: float)
@@ -558,6 +559,9 @@ func does_toggle_ui_hide_names() -> bool:
 # Full body awareness : corps du joueur visible en 1ère personne ? (GENERAL). Défaut : oui.
 func is_fullbody_enabled() -> bool:
 	return bool(_settings.get("fullbody_awareness", true))
+
+func is_head_bob_enabled() -> bool:
+	return bool(_settings.get("head_bob", true))
 
 # Une app (VM, bureau à distance…) peut-elle capturer les raccourcis du jeu en mode focus
 # (zwp_keyboard_shortcuts_inhibit_v1) ? (GENERAL). Défaut : oui.

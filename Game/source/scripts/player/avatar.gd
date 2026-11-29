@@ -931,12 +931,14 @@ func get_eye_height_local() -> float:
 
 
 var _head_tracking := false
+## Head bobbing : la caméra 1ère personne suit la tête animée (désactivable dans les options).
+var head_bob_enabled := true
 
 ## Full body awareness : la caméra du joueur suit la tête de l'avatar PENDANT les animations (rebond de la marche,
 ## inclinaison de l'idle, accroupissement…) : on lui transmet l'écart entre la position animée de l'os de la tête et
 ## sa position de repos (celle qui fixe la hauteur d'yeux, cf. get_eye_height_local), dans le repère du joueur.
 func _track_head_camera() -> void:
-	var active := _fp and _fp_supported and not _suppressed and _head_hider != null
+	var active := head_bob_enabled and _fp and _fp_supported and not _suppressed and _head_hider != null
 	var player := get_parent()
 	if player == null or not player.has_method("set_head_follow"):
 		return
@@ -1048,6 +1050,9 @@ func _prewarm_gpu() -> void:
 	if meshes.is_empty():
 		return
 	var vp := SubViewport.new()
+	# Monde 3D propre : sans lui, le viewport partage celui du niveau, et sa lumière directionnelle + son
+	# environnement s'y ajoutent pendant le prewarm (flash visible du niveau, ex. à l'entrée en vue libre).
+	vp.own_world_3d = true
 	vp.size = Vector2i(64, 64)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS

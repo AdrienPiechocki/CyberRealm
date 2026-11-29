@@ -128,6 +128,21 @@ func _show_general() -> void:
 		menu.fullbody_changed.emit(on)
 	)
 
+	# Head bobbing : la caméra 1ère personne suit les mouvements de la tête de l'avatar (marche, idle…).
+	var bob_check := CheckButton.new()
+	bob_check.text = "Head bobbing (camera follows your avatar's head in first person)"
+	bob_check.button_pressed = menu.is_head_bob_enabled()
+	bob_check.custom_minimum_size = Vector2(0, 36)
+	bob_check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bob_check.add_theme_font_size_override("font_size", 14)
+	menu.container.add_child(bob_check)
+
+	bob_check.toggled.connect(func(on: bool):
+		menu._settings["head_bob"] = on
+		menu._save_settings()
+		menu.head_bob_changed.emit(on)
+	)
+
 	# Raccourcis capturés par une app en mode focus (VM, bureau à distance : Super, Alt+Tab…).
 	# Lu à chaque frame par toplevel_bridge.gd : aucun signal nécessaire.
 	var inhibit_check := CheckButton.new()

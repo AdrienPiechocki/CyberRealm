@@ -61,3 +61,50 @@ func test_head_pitch_tilts_head_bone():
 	if up1.z <= up0.z:
 		return "pitch positif n'a pas relevé la tête (up0=%s up1=%s)" % [up0, up1]
 	return Runner.assert_approx(up0.angle_to(up1), 0.5, 0.05, "angle de la tête")
+
+## Le prewarm GPU rend l'avatar dans un SubViewport : celui-ci doit avoir son propre monde 3D, sinon sa lumière
+## et son environnement s'ajoutent au niveau pendant quelques frames (flash à l'entrée en vue libre).
+func test_prewarm_does_not_touch_level_world():
+	var av := _spawn()
+	av.call("start_prewarm")
+	await get_tree().process_frame
+	var main_world := get_viewport().world_3d
+	var leaked := 0
+	for n in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+		if (n as Node3D).get_world_3d() == main_world:
+			leaked += 1
+	for f in 4:
+		await get_tree().process_frame
+	av.free()
+	if leaked > 0:
+		return "le prewarm a ajouté %d lumière(s) au monde du niveau" % leaked
+	return true
+
+class FakePlayer extends Node3D:
+	var follow := Vector3(9, 9, 9)
+	func set_head_follow(o: Vector3) -> void:
+		follow = o
+
+## Head bobbing coupé : la caméra ne suit plus la tête animée (écart remis à zéro).
+func test_head_bob_disabled_resets_follow():
+	var p := FakePlayer.new()
+	add_child(p)
+	var av: Node3D = (load(AVATAR) as PackedScene).instantiate()
+	av.set("follow_parent", true)
+	p.add_child(av)
+	av.setup(0, "test")
+	av.call("set_first_person", true)
+	av.call("set_arrived", true)
+	av.set("_prewarm_ready", true)
+	av.call("_update_visible")
+	av.call("_track_head_camera")
+	var on_tracked: bool = av.get("_head_tracking")
+	av.set("head_bob_enabled", false)
+	av.call("_track_head_camera")
+	var res: Variant = true
+	if not on_tracked:
+		res = "head bobbing actif : la caméra devrait suivre la tête"
+	elif p.follow != Vector3.ZERO:
+		res = "head bobbing coupé : écart caméra non remis à zéro (%s)" % p.follow
+	p.free()
+	return res

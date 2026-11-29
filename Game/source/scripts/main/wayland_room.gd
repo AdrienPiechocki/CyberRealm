@@ -823,6 +823,7 @@ func _ready() -> void:
 	# Corps du joueur local (full body awareness) : reconstruit quand l'avatar ou le nom changent.
 	pause_menu.lan_avatar_changed.connect(func(_p): _spawn_body_avatar.call_deferred())
 	pause_menu.fullbody_changed.connect(func(_on): _refresh_body_view())
+	pause_menu.head_bob_changed.connect(func(_on): _refresh_body_view())
 	_spawn_body_avatar.call_deferred()
 	pause_menu.lan_host_requested.connect(lan.host_game)
 	pause_menu.lan_host_invite_requested.connect(lan.host_invite)
@@ -1775,6 +1776,7 @@ func _refresh_body_view() -> void:
 	var fp: bool = not player.tps_active
 	var enabled: bool = pause_menu.is_fullbody_enabled()
 	var supported: bool = _body_avatar.set_first_person(fp)
+	_body_avatar.set("head_bob_enabled", pause_menu.is_head_bob_enabled())
 	# Option « Full body awareness » coupée : pas de corps en 1ère personne (la 3e personne le montre toujours).
 	_body_avatar.set_suppressed(player.freecam_active or (fp and not enabled))
 	# Caméra à hauteur de la tête de l'avatar (chaque avatar a sa taille) ; hauteur d'origine si le corps est coupé.
