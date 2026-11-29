@@ -48,6 +48,12 @@ extends Node3D
 ## Amplitude de l'animation d'idle (1 = d'origine, 0 = pose figée sur sa première image). Certains idles
 ## balancent beaucoup le corps ; réduire calme l'avatar sans changer la pose de départ.
 @export_range(0.0, 1.0, 0.05) var idle_motion_scale := 0.35
+@export_subgroup("Emotes")
+## Animation jouée pour chaque emote (id du catalogue de chat.gd : wave, point, clap, dance, shrug). Une emote absente d'ici joue l'animation « emote_<id> » si la scène en a une, sinon seulement l'emoji.
+@export var emote_animations: Dictionary[String, StringName] = {}
+## Animations supplémentaires (ex. emotes transférées de Mixamo, scripts/tools/retarget_mixamo.gd), ajoutées à
+## l'AnimationPlayer de l'avatar sous le préfixe « emotes/ » (ex. emote_animations : "wave" -> &"emotes/Wave").
+@export var emote_library: AnimationLibrary = null
 @export_group("Animation blending")
 ## Durée (s) du fondu entre idle et marche, dans les deux sens.
 @export var blend_idle_walk := 0.2
@@ -160,6 +166,8 @@ func setup(id: int, pname: String) -> void:
 			_anim_player = AnimationPlayer.new()
 			_anim_player.name = "AnimationPlayer"
 			add_child(_anim_player)
+		if emote_library != null and not _anim_player.has_animation_library(&"emotes"):
+			_anim_player.add_animation_library(&"emotes", emote_library)
 		var idle_anim: Animation = _anim_player.get_animation(anim_idle) \
 				if anim_idle != &"" and _anim_player.has_animation(anim_idle) else null
 		if idle_anim != null and idle_motion_scale < 1.0:
@@ -541,8 +549,10 @@ const EMOTE_MOVE_CANCEL := 0.6
 const EMOTE_ICON_SEC := 3.0
 const BUBBLE_SEC := 5.0
 var _emote_anim: StringName = &""   # animation d'emote en cours (« emote_<id> »), &"" sinon
-var _emote_loop := false            # dure jusqu'au prochain mouvement (dance, sit)
+var _emote_loop := false            # dure jusqu'au prochain mouvement (dance)
 var _emote_started := false         # l'arbre a bien atteint l'état d'emote
+var _emote_time := 0.0              # s écoulées depuis le début de l'emote
+var _emote_len := 0.0               # durée d'un cycle de son animation
 var _emote_icon: Label3D = null
 var _bubble: Label3D = null
 
@@ -665,7 +675,7 @@ func _update_tree(delta: float) -> void:
 		var ecur := _tree_playback.get_current_node()
 		if ecur == _emote_anim:
 			_emote_started = true
-		if _loco_vel.length() > EMOTE_MOVE_CANCEL or not _is_grounded:
+		if _loco_vel.length() > EMOTE_MOVE_CANCEL or not _is_grounded or _emote_cycle_done(delta):
 			_tree_playback.travel(&"loco")
 			_emote_anim = &""
 		elif _emote_started and ecur != _emote_anim:
@@ -711,6 +721,7 @@ func _update_animation(delta: float) -> void:
 
 	if _emote_anim != &"":
 		var finished := not _emote_loop and (not _anim_player.is_playing() or _anim_player.current_animation != _emote_anim)
+		finished = _emote_cycle_done(delta) or finished
 		if _walking or not _is_grounded or finished:
 			_emote_anim = &""
 			_current_anim = &""          # la locomotion reprend au prochain choix
@@ -744,21 +755,39 @@ func _update_animation(delta: float) -> void:
 ## jouée si elle existe (une fois, ou jusqu'au prochain mouvement si `looping`). Un mouvement ou un saut l'interrompt.
 func play_emote(id: String, emoji: String, looping: bool) -> void:
 	_show_emote_icon(emoji)
-	var anim := StringName("emote_" + id)
-	if _anim_player == null or not _anim_player.has_animation(anim):
+	var anim := emote_animation_for(id)
+	if anim == &"":
 		return
 	_emote_anim = anim
 	_emote_loop = looping
 	_emote_started = false
+	_emote_time = 0.0
+	_emote_len = _anim_player.get_animation(anim).length
 	if _use_tree and is_inside_tree():
 		if _tree == null:
 			_build_tree()
-		_ensure_emote_state(anim, looping)
+		# Un nom d'état ne peut pas contenir « / » (animation d'une bibliothèque nommée, ex. « emotes/Wave ») :
+		# l'état prend le nom avec « _ », _emote_anim suit l'état (comparé à l'état courant de l'arbre).
+		var state := StringName(String(anim).replace("/", "_"))
+		_emote_anim = state
+		_ensure_emote_state(state, anim, looping)
 		if _tree_playback != null:
-			_tree_playback.travel(anim)
+			_tree_playback.travel(state)
 	else:
 		_anim_player.play(anim, 0.25)
 		_current_anim = anim
+
+## Animation de l'emote `id` pour cet avatar : celle d'emote_animations, sinon « emote_<id> » ; &"" si aucune.
+func emote_animation_for(id: String) -> StringName:
+	if _anim_player == null:
+		return &""
+	var anim: StringName = emote_animations.get(id, StringName("emote_" + id))
+	return anim if _anim_player.has_animation(anim) else &""
+
+## Emote ponctuelle : terminée après un cycle de son animation, même si celle-ci boucle.
+func _emote_cycle_done(delta: float) -> bool:
+	_emote_time += delta
+	return not _emote_loop and _emote_len > 0.0 and _emote_time >= _emote_len
 
 ## Chat vocal : 🔊 devant le nom tant que le joueur parle (voice_manager.gd).
 func set_speaking(on: bool) -> void:
@@ -828,24 +857,24 @@ func _flash_label(l: Label3D, secs: float) -> void:
 
 ## Ajoute (une fois) l'état d'emote à la machine à états de locomotion : fondu depuis la locomotion, retour
 ## automatique en fin d'animation pour une emote ponctuelle.
-func _ensure_emote_state(anim: StringName, looping: bool) -> void:
+func _ensure_emote_state(state: StringName, anim: StringName, looping: bool) -> void:
 	if _tree == null:
 		return
 	var sm := _tree.tree_root as AnimationNodeStateMachine
-	if sm == null or sm.has_node(anim):
+	if sm == null or sm.has_node(state):
 		return
 	var node := AnimationNodeAnimation.new()
 	node.animation = anim
-	sm.add_node(anim, node)
+	sm.add_node(state, node)
 	var tr_in := AnimationNodeStateMachineTransition.new()
 	tr_in.xfade_time = 0.25
-	sm.add_transition(&"loco", anim, tr_in)
+	sm.add_transition(&"loco", state, tr_in)
 	var tr_out := AnimationNodeStateMachineTransition.new()
 	tr_out.xfade_time = 0.25
 	if not looping:
 		tr_out.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END
 		tr_out.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
-	sm.add_transition(anim, &"loco", tr_out)
+	sm.add_transition(state, &"loco", tr_out)
 
 func _update_transparency() -> void:
 	if local_player == null or not is_instance_valid(local_player):

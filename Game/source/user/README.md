@@ -153,10 +153,11 @@ watch out for that on modest machines.
 ### Emotes
 
 When a player uses an emote (`/wave`, radial menu *EMOTES*…), an emoji appears above their head on every
-machine. If your avatar's `AnimationPlayer` has an animation named `emote_<id>`, it is played too:
-`emote_wave`, `emote_point`, `emote_clap`, `emote_thumbsup`, `emote_laugh`, `emote_dance`, `emote_sit`,
-`emote_shrug`. One-shot emotes go back to idle at the end of the animation; `emote_dance` and `emote_sit`
-last until the player moves (loop them in the editor). Moving or jumping interrupts any emote. Missing
+machine. The avatar also plays an animation for it: the one mapped in the avatar script's
+`emote_animations` property (emote id → animation name, e.g. `"dance": &"Dance"`), or else an animation
+named `emote_<id>`. Emote ids: `wave`, `point`, `clap`, `dance`, `shrug`. One-shot
+emotes go back to idle after one cycle of their animation; `dance` lasts until the player moves
+(loop its animation). Moving or jumping interrupts any emote. Missing
 animations are fine: the emoji alone is shown.
 
 ### First person / third person (full body awareness)

@@ -135,3 +135,156 @@ func test_head_follow_horizontal_drops_y():
 	if off != Vector3.ZERO:
 		return "mode coupé : écart non remis à zéro (%s)" % off
 	return true
+
+## Emotes : chaque emote du catalogue a son animation sur l'avatar par défaut (dont la bibliothèque « emotes »).
+func test_emote_animations_mapped():
+	var av := _spawn()
+	var dance: StringName = av.call("emote_animation_for", "dance")
+	var wave: StringName = av.call("emote_animation_for", "wave")
+	var mapped := {}
+	for id in preload("res://scripts/network/lan/chat.gd").EMOTES:
+		mapped[id] = av.call("emote_animation_for", id)
+	av.call("play_emote", "dance", "💃", true)
+	for f in 3:
+		await get_tree().process_frame
+	var pb: AnimationNodeStateMachinePlayback = av.get("_tree_playback")
+	var playing: StringName = pb.get_current_node() if pb != null else (av.get("_anim_player") as AnimationPlayer).current_animation
+	av.free()
+	if dance != &"Dance":
+		return "correspondance inattendue : dance=%s" % dance
+	if wave != &"emotes/Wave":
+		return "wave : animation emotes/Wave attendue (%s)" % wave
+	for id in mapped:
+		if mapped[id] == &"":
+			return "emote sans animation : %s" % id
+	return Runner.assert_eq(String(playing), "Dance", "animation jouée pour /dance")
+
+## Emote ponctuelle sur une animation qui boucle : terminée après un cycle.
+func test_one_shot_emote_ends_after_one_cycle():
+	var av := _spawn()
+	av.set("emote_animations", {"wave": &"Idle_Talking"} as Dictionary[String, StringName])
+	av.call("play_emote", "wave", "👋", false)
+	var len: float = av.get("_emote_len")
+	var mid: bool = av.call("_emote_cycle_done", len * 0.5)
+	var end: bool = av.call("_emote_cycle_done", len * 0.6)
+	av.free()
+	if mid or not end:
+		return "fin d'emote ponctuelle incorrecte (mi-cycle=%s, après un cycle=%s)" % [mid, end]
+	return true
+
+## Copie LAN de l'avatar (même chemin que players.gd _bake_avatar : clone LevelBaker, pack, enregistrement, relecture) :
+## la bibliothèque d'emotes doit voyager avec l'avatar, embarquée (le pair la rejoue sans dépendre du fichier).
+func test_emote_library_survives_lan_bake():
+	var src: Node3D = (load(AVATAR) as PackedScene).instantiate()
+	var cache := {}
+	var baked := LevelBaker._clone(src, null, cache) as Node3D
+	baked.name = "Avatar"
+	baked.owner = null
+	LevelBaker._own_all(baked, baked)
+	LevelBaker._relink(src, null, cache)
+	LevelBaker._scrub_node(baked, "Avatar", cache, {})
+	var scene := PackedScene.new()
+	var err := scene.pack(baked)
+	baked.free()
+	src.free()
+	if err != OK:
+		return "pack de l'avatar échoué (%s)" % error_string(err)
+	var tmp := "user://test_avatar_bake.scn"
+	ResourceSaver.save(scene, tmp)
+	var reloaded := ResourceLoader.load(tmp, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	var av: Node3D = reloaded.instantiate()
+	add_child(av)
+	av.setup(3, "peer")
+	var anim: StringName = av.call("emote_animation_for", "wave")
+	var lib: AnimationLibrary = av.get("emote_library")
+	var external := lib != null and lib.resource_path.begins_with("res://")
+	av.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+	if anim != &"emotes/Wave":
+		return "après copie LAN, wave n'a plus son animation (%s)" % anim
+	if external:
+		return "bibliothèque d'emotes référencée en externe (%s) au lieu d'être embarquée" % lib.resource_path
+	return true
+
+## Outil de transfert Mixamo : correspondance des noms d'os.
+func test_retarget_bone_map():
+	var R := preload("res://scripts/tools/retarget_mixamo.gd")
+	var cases := {"mixamorig_Hips": "pelvis", "mixamorig_LeftArm": "upperarm_l", "mixamorig_RightForeArm": "lowerarm_r",
+			"mixamorig_RightHandIndex2": "index_02_r", "mixamorig_LeftHandThumb1": "thumb_01_l",
+			"mixamorig_LeftHandPinky4": "", "mixamorig_HeadTop_End": "", "mixamorig_RightToeBase": "ball_r"}
+	for k in cases:
+		if R.map_bone(k) != cases[k]:
+			return "%s -> %s (attendu %s)" % [k, R.map_bone(k), cases[k]]
+	# Rig « Bip01 » (Morrowind) : un seul doigt pour majeur/annulaire/auriculaire, pas d'orteils.
+	var bip := {"mixamorig_Hips": "Bip01 Pelvis", "mixamorig_LeftForeArm": "Bip01 Forearm.L",
+			"mixamorig_RightHandThumb2": "Bip01 Finger01.R", "mixamorig_LeftHandMiddle1": "Bip01 Finger2.L",
+			"mixamorig_LeftHandRing1": "", "mixamorig_RightToeBase": ""}
+	for k in bip:
+		if R.map_bone(k, "bip01") != bip[k]:
+			return "bip01 : %s -> %s (attendu %s)" % [k, R.map_bone(k, "bip01"), bip[k]]
+	return true
+
+## Emote d'une bibliothèque nommée (« emotes/Wave ») jouée par la machine à états de l'avatar par défaut : l'état
+## (nom sans « / ») est atteint et l'emote tient tant que l'avatar reste immobile au sol.
+func test_library_emote_plays_in_state_machine():
+	var floor_body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(10, 0.1, 10)
+	shape.shape = box
+	floor_body.add_child(shape)
+	floor_body.position = Vector3(0, -0.55, 0)
+	add_child(floor_body)
+	var av := _spawn()
+	av.apply_transform(Vector3.ZERO, 0.0, 0.0)
+	for f in 4:
+		await get_tree().physics_frame
+	av.call("play_emote", "wave", "👋", false)
+	for f in 10:
+		await get_tree().process_frame
+	var pb: AnimationNodeStateMachinePlayback = av.get("_tree_playback")
+	var state: StringName = pb.get_current_node() if pb != null else &""
+	var emote: StringName = av.get("_emote_anim")
+	av.free()
+	floor_body.free()
+	if state != &"emotes_Wave":
+		return "état de l'arbre : %s (attendu emotes_Wave)" % state
+	return Runner.assert_eq(String(emote), "emotes_Wave", "emote toujours en cours")
+
+## Outil de transfert : les pistes de nœud (hors os) de l'idle de la cible sont reprises en pistes constantes. Sans
+## elles, l'AnimationTree (mélange déterministe) ramène ces nœuds à zéro pendant l'emote (Jiub : enfoncé et tourné).
+func test_retarget_keeps_idle_node_tracks():
+	var R := preload("res://scripts/tools/retarget_mixamo.gd")
+	var root_node := Node3D.new()
+	var holder := Node3D.new()
+	holder.name = "Holder"
+	root_node.add_child(holder)
+	var ap := AnimationPlayer.new()
+	root_node.add_child(ap)
+	ap.root_node = ^".."
+	var idle := Animation.new()
+	var tp := idle.add_track(Animation.TYPE_POSITION_3D)
+	idle.track_set_path(tp, ^"Holder")
+	idle.position_track_insert_key(tp, 0.0, Vector3(0, 0.76, 0))
+	var tb := idle.add_track(Animation.TYPE_ROTATION_3D)
+	idle.track_set_path(tb, ^"Holder/Skeleton3D:pelvis")     # piste d'os : non reprise
+	idle.rotation_track_insert_key(tb, 0.0, Quaternion.IDENTITY)
+	var lib := AnimationLibrary.new()
+	lib.add_animation(&"Idle", idle)
+	ap.add_animation_library(&"", lib)
+	add_child(root_node)
+	var tracks: Array = R.idle_node_tracks(ap, &"Idle")
+	R.apply_node_tracks(ap, tracks)
+	var posed := holder.position
+	var emote := Animation.new()
+	emote.length = 2.0
+	R.add_node_tracks(emote, tracks)
+	root_node.free()
+	if tracks.size() != 1 or tracks[0][0] != ^"Holder":
+		return "pistes de nœud attendues : [Holder], obtenues %s" % [tracks]
+	if not posed.is_equal_approx(Vector3(0, 0.76, 0)):
+		return "cible non posée comme l'idle (%s)" % posed
+	var i := emote.find_track(^"Holder", Animation.TYPE_POSITION_3D)
+	if i < 0 or not emote.position_track_interpolate(i, 1.5).is_equal_approx(Vector3(0, 0.76, 0)):
+		return "piste constante absente de l'emote"
+	return true

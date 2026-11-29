@@ -93,6 +93,8 @@ var _level_loading_path := ""
 
 var _level_path := ""
 var _menu_just_closed := false
+## Vue 3e personne coupée par l'entrée en mode focus : rétablie à la sortie.
+var _tps_before_focus := false
 # Flash blanc plein écran à la prise de capture d'écran (aucun texte).
 var _flash_layer: CanvasLayer = null
 var _flash_rect: ColorRect = null
@@ -1224,9 +1226,6 @@ func _process(delta: float) -> void:
 		if Input.is_action_just_pressed("chat", true) and not chat_box.just_closed():
 			chat_box.open()
 			return
-		for emote in lan.chat.EMOTES:
-			if Input.is_action_just_pressed("emote_" + emote, true):
-				lan.chat.send_emote(emote)
 
 	# Prompt de partage de fichiers (drag & drop sur un avatar) : modal,
 	# le monde est gelé comme pour le menu pause.
@@ -1273,6 +1272,14 @@ func _process(delta: float) -> void:
 			radial_menu.clear_annotations = not at.is_empty() and int(at[0]) == lan.annotations.my_id() \
 				and not lan.annotations.strokes(at[0], at[1]).is_empty()
 			radial_menu.show_menu(ctx)
+	# Roue d'emotes (action emote_wheel) : le menu radial ouvert directement sur les emotes, même bascule que
+	# radial_menu. Aussi en solo (emotes jouées localement, cf. chat.gd send_emote).
+	elif Input.is_action_just_pressed("emote_wheel", true) and not player.freecam_active:
+		if radial_menu.visible:
+			radial_menu.hide_menu()
+		elif not _menu_just_closed and not focus.in_game() and not window_menu.visible and not pause_menu.visible \
+				and not chat_box.is_typing() and not layers.keyboard_busy() and not interact_mode_active:
+			radial_menu.show_menu("emotes", -1, _emote_wheel_items())
 
 	_menu_just_closed = false
 	# Menu radial ouvert : geler le monde
@@ -1307,8 +1314,15 @@ func _process(delta: float) -> void:
 		_toggle_freecam()
 		return
 
+	# Le mode focus repose sur la caméra « tête » (occludeur du monde placé devant elle) : la vue 3e personne est
+	# coupée pendant le focus, puis rétablie à sa sortie.
 	if player.tps_active and focus.is_active():
-		_set_tps(false)     # le mode focus a sa propre caméra : on quitte la vue 3e personne
+		_tps_before_focus = true
+		_set_tps(false)
+	elif _tps_before_focus and not focus.is_active():
+		_tps_before_focus = false
+		if not player.freecam_active:
+			_set_tps(true)
 	# Vue 3e personne (F5) : caméra reculée derrière le joueur, qui devient visible (avatar personnel).
 	if Input.is_action_just_pressed("toggle_tps", true) \
 			and not focus.is_active() and not layers.keyboard_busy() and not player.freecam_active:
@@ -2132,10 +2146,7 @@ func _on_radial_action(action: String) -> void:
 		"chat":
 			chat_box.open(true)
 		"emotes":
-			var list: Array = []
-			for id in lan.chat.EMOTES:
-				list.append({"id": id, "emoji": lan.chat.EMOTES[id][0]})
-			radial_menu.show_menu("emotes", -1, list)
+			radial_menu.show_menu("emotes", -1, _emote_wheel_items())
 		_:
 			if action.begins_with("emote:"):
 				lan.chat.send_emote(action.substr(6))
@@ -2403,8 +2414,16 @@ func _setup_waypoints() -> void:
 
 # Clé du niveau courant : uid de sa scène (sinon chemin). "" sur un niveau d'hôte LAN.
 ## Avatar d'un joueur pour le chat (bulles, emotes) : le sien (vue TPS / corps visible) ou celui d'un autre.
+## Entrées de la roue d'emotes : [{id, emoji}] du catalogue (scripts/network/lan/chat.gd).
+func _emote_wheel_items() -> Array:
+	var list: Array = []
+	for id in lan.chat.EMOTES:
+		list.append({"id": id, "emoji": lan.chat.EMOTES[id][0]})
+	return list
+
 func _avatar_for_peer(peer_id: int) -> Node:
-	if lan.multiplayer.has_multiplayer_peer() and peer_id == lan.multiplayer.get_unique_id():
+	# Sans pair réseau (solo), seul le joueur local peut émettre (emote jouée localement).
+	if not lan.multiplayer.has_multiplayer_peer() or peer_id == lan.multiplayer.get_unique_id():
 		return _body_avatar if _body_avatar != null and is_instance_valid(_body_avatar) else null
 	return lan.get_remote_players().get(peer_id)
 

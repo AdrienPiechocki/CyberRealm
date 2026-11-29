@@ -225,3 +225,56 @@ func test_chat_avoids_bottom_and_left_bars():
 	if r is String: return r
 	var dock_wide := [{"rect": Rect2(400, 980, 1120, 100), "layer": 2, "anchor": 2}]
 	return Runner.assert_eq(ChatBox.reserved_margins(dock_wide, vp, 580.0), Vector2(0, 100), "dock qui chevauche la colonne du chat")
+
+# ── Emotes en solo ─────────────────────────────────────────────────────────
+
+class FakeSoloLan extends Node:
+	var _players: Dictionary = {}
+	var is_host := false
+	var dedicated := false
+	var player_name := "Adrien"
+	func is_session_active() -> bool: return false
+
+## Hors session : l'emote est jouée localement (signal émis pour le joueur local, à son nom), sans réseau, avec la
+## même cadence d'une emote par seconde ; une emote inconnue est ignorée.
+func test_solo_emote_plays_locally():
+	var lan := FakeSoloLan.new()
+	var c: Node = Chat.new()
+	c.lan = lan
+	var got: Array = []
+	c.emote_received.connect(func(from, e): got.append([from, e]))
+	c.send_emote("fly")
+	c.send_emote("wave")
+	c.send_emote("clap")            # < 1 s après : ignorée
+	var local_id: int = c._local_id()
+	var name: String = c.player_name(local_id)
+	c.free()
+	lan.free()
+	var r: Variant = Runner.assert_eq(got, [[local_id, "wave"]], "emote solo jouée localement, cadence respectée")
+	if r is String:
+		return r
+	return Runner.assert_eq(name, "Adrien", "nom du joueur local hors roster")
+
+## Menu radial : EMOTES toujours proposé (solo compris), CHAT seulement en session.
+func test_radial_emotes_available_in_solo():
+	var menu := PanelContainer.new()
+	menu.set_script(preload("res://scripts/ui/radial_menu.gd"))
+	menu.social_available = false
+	menu.show_menu("fps")
+	var actions: Array = menu._items.map(func(i): return String(i.get("action", "")))
+	menu.free()
+	if not actions.has("emotes"):
+		return "EMOTES absent du menu radial en solo"
+	if actions.has("chat"):
+		return "CHAT ne doit pas apparaître hors session"
+	return true
+
+## Un seul bind pour les emotes : « emote_wheel » (roue d'emotes), remappable ; plus d'action par emote.
+func test_single_emote_wheel_bind():
+	if not InputMap.has_action("emote_wheel"):
+		return "action emote_wheel absente de project.godot"
+	for id in Chat.EMOTES:
+		if InputMap.has_action("emote_" + id):
+			return "action individuelle encore présente : emote_" + id
+	var keybinds := preload("res://scripts/ui/pause/page_keybinds.gd")
+	return Runner.assert_true(keybinds.REMAPPABLE_ACTIONS.has("emote_wheel"), "emote_wheel remappable dans le menu")

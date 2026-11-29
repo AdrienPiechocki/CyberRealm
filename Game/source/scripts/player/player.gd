@@ -325,6 +325,12 @@ func set_tps(on: bool) -> void:
 		if _tps_cam == null:
 			_tps_cam = Camera3D.new()
 			_tps_cam.name = "TpsCamera"
+			# Placée à chaque image (_process) en coordonnées monde : elle ne doit hériter ni de la transformation
+			# du joueur ni de son interpolation physique. Sinon, quand le corps pivote vers sa direction de marche,
+			# l'orientation INTERPOLÉE du parent (en retard d'une fraction de tick) s'ajoutait à la caméra reculée
+			# de plusieurs mètres : va-et-vient visible à chaque tick.
+			_tps_cam.top_level = true
+			_tps_cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 			add_child(_tps_cam)
 		tps_dist_now = 0.0
 		_update_tps_camera(1.0)
@@ -355,9 +361,11 @@ func aim_ray(mouse_pos: Vector2) -> Array:
 
 func _update_tps_camera(delta: float) -> void:
 	var head := $Camera3D as Camera3D
-	var hp := head.global_position
-	var cam_basis := Basis(Vector3.UP, tps_orbit_yaw) * head.global_basis
-	var back := cam_basis.z
+	# Position de la tête telle qu'elle est RENDUE (interpolée entre deux ticks), orientation de la vue : lacet du
+	# corps + orbite, constant quand le corps pivote (l'orbite compense) ; base sans l'échelle du joueur.
+	var hp := head.get_global_transform_interpolated().origin
+	var cam_basis := Basis(Vector3.UP, tps_orbit_yaw) * head.global_basis.orthonormalized()
+	var back := cam_basis.z * head.global_basis.get_scale().z    # distance à l'échelle du joueur, comme avant
 	var want := tps_distance
 	var q := PhysicsRayQueryParameters3D.create(hp, hp + back * (tps_distance + TPS_MARGIN), 1, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)

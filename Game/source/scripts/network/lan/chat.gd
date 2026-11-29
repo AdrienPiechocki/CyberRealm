@@ -1,5 +1,5 @@
 extends Node
-## Chat textuel et emotes entre joueurs.
+## Chat textuel et emotes entre joueurs (les emotes marchent aussi en solo : jouées localement, sans réseau).
 ##
 ## Module de LanManager (nœud enfant « Chat ») : le client envoie à l'hôte (ou au serveur dédié), qui valide —
 ## pair inscrit, texte nettoyé et borné, cadence limitée — puis diffuse à tous. Le nom et la couleur de l'auteur
@@ -19,14 +19,11 @@ const EMOTES := {
 	"wave": ["👋", "waves"],
 	"point": ["👉", "points"],
 	"clap": ["👏", "claps"],
-	"thumbsup": ["👍", "gives a thumbs up"],
-	"laugh": ["😂", "laughs"],
 	"dance": ["💃", "dances"],
-	"sit": ["🪑", "sits down"],
 	"shrug": ["🤷", "shrugs"],
 }
 ## Emotes qui durent jusqu'à ce que le joueur bouge (les autres se jouent une fois).
-const LOOPING_EMOTES := ["dance", "sit"]
+const LOOPING_EMOTES := ["dance"]
 
 var lan = null                   # LanManager (non typé : remplaçable par une doublure dans les tests)
 var muted: Dictionary = {}       # peer_id -> true : sourdine locale (chat et emotes)
@@ -59,7 +56,16 @@ func submit(line: String) -> String:
 	return ""
 
 func send_emote(emote: String) -> void:
-	if not EMOTES.has(emote) or not lan.is_session_active():
+	if not EMOTES.has(emote):
+		return
+	if not lan.is_session_active():
+		# Solo : l'emote est jouée localement (avatar du joueur, ligne dans le chat), sans réseau, à la même
+		# cadence que celle imposée par l'hôte en session.
+		var now := Time.get_ticks_msec()
+		if now - int(_emote_last.get(0, -EMOTE_GAP_MSEC)) < EMOTE_GAP_MSEC:
+			return
+		_emote_last[0] = now
+		emote_received.emit(_local_id(), emote)
 		return
 	if lan.is_host:
 		_host_emote(_local_id(), emote)
@@ -77,7 +83,12 @@ func is_muted(peer_id: int) -> bool:
 
 func player_name(peer_id: int) -> String:
 	var e: Variant = lan._players.get(peer_id)
-	return String(e.get("name", "Player %d" % peer_id)) if e is Dictionary else "Player %d" % peer_id
+	if e is Dictionary:
+		return String(e.get("name", "Player %d" % peer_id))
+	# Hors session (emote en solo) : le joueur local n'est pas dans le roster.
+	if peer_id == _local_id() and String(lan.get("player_name")) != "":
+		return String(lan.get("player_name"))
+	return "Player %d" % peer_id
 
 func player_color(peer_id: int) -> Color:
 	var e: Variant = lan._players.get(peer_id)

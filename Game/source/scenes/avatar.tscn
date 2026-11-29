@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://beamlslooas0m" path="res://scripts/player/avatar.gd" id="1_remote"]
 [ext_resource type="PackedScene" uid="uid://c8voxfmm00tr5" path="res://assets/avatar/avatar.glb" id="2_model"]
+[ext_resource type="AnimationLibrary" path="res://assets/avatar/emotes.res" id="3_emotes"]
 
 [node name="Default" type="Node3D" unique_id=1200275872]
 script = ExtResource("1_remote")
@@ -9,6 +10,14 @@ anim_idle = &"Idle"
 anim_walk = &"Walk"
 anim_jump = &"Jump"
 anim_run = &"Sprint"
+emote_animations = Dictionary[String, StringName]({
+"clap": &"emotes/Clap",
+"dance": &"Dance",
+"point": &"emotes/Point",
+"shrug": &"emotes/Shrug",
+"wave": &"emotes/Wave"
+})
+emote_library = ExtResource("3_emotes")
 
 [node name="NameLabel" type="Label3D" parent="." unique_id=959669778]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)

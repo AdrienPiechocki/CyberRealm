@@ -41,7 +41,8 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   with emoji icons that adapts to context: FPS mode shows window menu / mouse
   mode / keyboard mode / custom binds; aiming at a window
   shows grab / focus / hide / kill / pin / share; in focus mode shows exit focus /
-  kill. Select with the left stick, confirm with `A`.
+  kill. Select with the left stick, confirm with `A`; or with the mouse: move it
+  toward an entry, left-click to confirm, right-click to close.
 - **Virtual keyboard** — an on-screen keyboard opened from the radial menu
   (VIRTUAL KBD). Supports AZERTY (FR), QWERTY (US), and QWERTZ (DE) layouts,
   auto-detected from the pause menu settings. D-PAD navigates spatially between
@@ -228,10 +229,11 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   `Esc` to cancel, `Enter` to send; on a gamepad, **CHAT** in the radial menu
   opens it with the virtual keyboard. Messages fade after 10 s (opening the
   chat shows the last 50) and appear as bubbles above the speaker (Multiplayer page). `/wave`,
-  `/point`, `/clap`, `/thumbsup`, `/laugh`, `/dance`, `/sit`, `/shrug` (or the
-  radial **EMOTES** sub-menu, or the optional *emote_…* keybinds) show an emoji
-  above your head and play the avatar's `emote_<id>` animation when it has one
-  (dance and sit last until you move). The host or the dedicated server checks
+  `/point`, `/clap`, `/dance`, `/shrug` (or the
+  radial **EMOTES** sub-menu, or the optional *emote_wheel* keybind that opens it directly) show an emoji
+  above your head and play the avatar's emote animation when it has one
+  (dance lasts until you move). Emotes also work in solo (radial menu
+  or *emote_wheel*), played on your own avatar only. The host or the dedicated server checks
   every message (registered player, 280 characters, 5 messages / 5 s, 1 emote
   / s) and relays it; text is never interpreted as markup. Mute a player from
   the Multiplayer page (local only). Allowed in online mode; the dedicated

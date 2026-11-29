@@ -14,7 +14,7 @@ const REMAPPABLE_ACTIONS := [
 	"interact_mode", "layer_interact", "window_menu", "radial_menu",
 	"grab", "focus_window", "pin_window", "kill_window", "hide_window", "share_window", "private_window",
 	"screenshot", "force_game", "release_shortcuts", "freecam", "toggle_tps", "toggle_ui", "chat", "push_to_talk", "request_control", "annotate",
-	"emote_wave", "emote_point", "emote_clap", "emote_thumbsup", "emote_laugh", "emote_dance", "emote_sit", "emote_shrug",
+	"emote_wheel",
 	"left_click", "right_click", "middle_click", "scroll_up", "scroll_down",
 ]
 var _cleared_keybinds: Dictionary = {} # action -> {"kb": bool, "pad": bool} (bind passé à None)>

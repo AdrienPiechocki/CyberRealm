@@ -6,6 +6,10 @@ class_name RadialMenu
 signal radial_action(action: String)
 
 const STICK_DEADZONE := 0.5
+## Souris : ses déplacements (souris capturée) s'accumulent en un « stick virtuel » borné à MOUSE_RADIUS pixels ;
+## au-delà de MOUSE_DEADZONE, l'entrée visée suit sa direction. Clic gauche : valide ; clic droit : ferme.
+const MOUSE_RADIUS := 120.0
+const MOUSE_DEADZONE := 25.0
 
 var _items: Array[Dictionary] = []
 var _selected_index: int = 0
@@ -13,6 +17,11 @@ var _is_open := false
 var _open_scale := 0.0
 var _center_offset := Vector2.ZERO
 var _emoji_font: Font
+var _mouse_vec := Vector2.ZERO      # stick virtuel de la souris (pixels, borné à MOUSE_RADIUS)
+var _mouse_used := false            # la souris a visé depuis l'ouverture (affiche son repère)
+var _mouse_pressed: int = 0         # bouton (gauche/droit) enfoncé menu ouvert, en attente de son relâchement
+var _commit_frame := -1             # image du relâchement : validation/fermeture à l'image suivante
+var _commit_cancel := false
 # Positionné par wayland_room.gd avant show_menu() : un pin est-il épinglé en
 # ce moment ? L'entrée « ZOOM PIN » n'apparaît que dans ce cas — sans pin, le
 # radial proposerait une action morte. Posé ici plutôt que calculé dans le
@@ -28,7 +37,8 @@ var group_grab_available := false
 # libellé de l'entrée : « GRAB GROUP » ne propose rien pendant la saisie, il faut
 # que le joueur voie que l'action est de lâcher.
 var group_grab_active := false
-## Session multijoueur en cours : entrées CHAT et EMOTES dans le contexte « fps » (posé par wayland_room).
+## Session multijoueur en cours : entrée CHAT dans le contexte « fps » (posé par wayland_room). EMOTES y est toujours
+## (emotes jouées localement en solo).
 var social_available := false
 ## Libellé de l'entrée « contrôle » d'une fenêtre partagée (lot J) : posé par wayland_room avant show_menu selon la
 ## fenêtre visée (« REQUEST CONTROL », « RELEASE CONTROL », « TAKE BACK CONTROL ») ; vide = pas d'entrée.
@@ -69,6 +79,10 @@ func _can_stick_input() -> bool:
 func show_menu(context: String, target_wid: int = -1, binds: Array = []) -> void:
 	_build_items(context, target_wid, binds)
 	_selected_index = 0
+	_mouse_vec = Vector2.ZERO
+	_mouse_used = false
+	_mouse_pressed = 0
+	_commit_frame = -1
 	_is_open = true
 	_open_scale = 0.0
 	_calc_geometry()
@@ -95,7 +109,7 @@ func _build_items(context: String, _target_wid: int = -1, binds: Array = []) -> 
 			_items.append({label = "WAYPOINTS", emoji = "📍", action = "waypoints"})
 			if social_available:
 				_items.append({label = "CHAT", emoji = "💬", action = "chat"})
-				_items.append({label = "EMOTES", emoji = "🙂", action = "emotes"})
+			_items.append({label = "EMOTES", emoji = "🙂", action = "emotes"})
 		"window":
 			_items.append({label = "WINDOW MENU", emoji = "🪟", action = "window_menu"})
 			_items.append({label = "MOUSE MODE", emoji = "🖱️", action = "layer_interact"})
@@ -214,6 +228,17 @@ func _process(delta: float) -> void:
 		_open_scale = minf(_open_scale + delta * 12.0, 1.0)
 		queue_redraw()
 
+	# Clic souris relâché à l'image précédente : on ne valide/ferme qu'APRÈS l'image du relâchement. Le jeu lit les
+	# clics en interrogeant Input (just_pressed/just_released) : tant que le menu est visible, wayland_room ignore la
+	# souris ; fermer sur l'image du clic laisserait ce clic partir aussi vers la fenêtre ou l'objet visé.
+	if _commit_frame >= 0 and Engine.get_process_frames() > _commit_frame:
+		_commit_frame = -1
+		if _commit_cancel:
+			hide_menu()
+		else:
+			_confirm()
+		return
+
 	# ECHAP : fermer sans valider (PAS B — B est géré par wayland_room pour le toggle)
 	if Input.is_action_just_pressed("ui_cancel", true) and not Input.is_joy_button_pressed(0, JOY_BUTTON_B):
 		hide_menu()
@@ -221,12 +246,7 @@ func _process(delta: float) -> void:
 
 	# A pour confirmer la sélection
 	if Input.is_action_just_pressed("ui_accept", true):
-		if _selected_index >= 0 and _selected_index < _items.size():
-			var action_name: String = _items[_selected_index].action
-			hide_menu()
-			radial_action.emit(action_name)
-		else:
-			hide_menu()
+		_confirm()
 		return
 
 	# Stick gauche : sélection par angle, garde la dernière sélection au centre
@@ -237,13 +257,30 @@ func _process(delta: float) -> void:
 	if stick.length() < STICK_DEADZONE:
 		return
 
+	_select_toward(stick)
+
+
+## Valide l'entrée sélectionnée (ou ferme si aucune).
+func _confirm() -> void:
+	if _selected_index >= 0 and _selected_index < _items.size():
+		var action_name: String = _items[_selected_index].action
+		hide_menu()
+		radial_action.emit(action_name)
+	else:
+		hide_menu()
+
+
+## Sélectionne l'entrée dans la direction `dir` (repère écran : x à droite, y vers le bas).
+func _select_toward(dir: Vector2) -> void:
 	# atan2(y, x) : 0 = droite, PI/2 = bas, PI = gauche, 3PI/2 = haut
 	# Correspond à la convention de dessin (cos, sin) dans les coords écran.
-	var angle := atan2(stick.y, stick.x)
+	var angle := atan2(dir.y, dir.x)
 	if angle < 0:
 		angle += TAU
 
 	var n := _items.size()
+	if n == 0:
+		return
 	var item_angle := TAU / float(n)
 	# start_angle = premier bord de l'item 0 (haut, sens horaire)
 	var start_angle := -PI / 2.0 - item_angle * (n / 2.0)
@@ -268,6 +305,21 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
 		get_viewport().set_input_as_handled()
 	if event is InputEventMouseMotion:
+		_mouse_vec = (_mouse_vec + (event as InputEventMouseMotion).relative).limit_length(MOUSE_RADIUS)
+		_mouse_used = true
+		if _mouse_vec.length() >= MOUSE_DEADZONE:
+			_select_toward(_mouse_vec)
+		queue_redraw()
+		get_viewport().set_input_as_handled()
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed:
+				_mouse_pressed = mb.button_index
+			elif _mouse_pressed == mb.button_index and _commit_frame < 0:
+				_mouse_pressed = 0
+				_commit_cancel = mb.button_index == MOUSE_BUTTON_RIGHT
+				_commit_frame = Engine.get_process_frames()
 		get_viewport().set_input_as_handled()
 
 
@@ -341,6 +393,10 @@ func _draw() -> void:
 	var center_r := _num("center-radius", 100.0) * s
 	draw_circle(_center_offset, center_r, _col("center-color", Color(0.098, 0.098, 0.098, 0.83)))
 	draw_arc(_center_offset, center_r, 0, TAU, int(center_r), _col("center-stroke-color", Color(0.19, 0.56, 0.78, 1.0)), 2.0, true)
+	# Repère de la souris : point sur le bord du cercle central, dans la direction visée.
+	if _mouse_used and _mouse_vec.length() >= MOUSE_DEADZONE:
+		draw_circle(_center_offset + _mouse_vec.normalized() * (center_r - 8.0 * s), 5.0 * s,
+				_col("selector-color", Color(0.53, 0.78, 1.0, 1.0)))
 
 	# 5. Titre de l'item sélectionné dans le centre
 	if _selected_index >= 0 and _selected_index < _items.size():
