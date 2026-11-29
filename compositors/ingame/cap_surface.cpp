@@ -1001,9 +1001,37 @@ bool WlrCompositor::capture_surface_vulkan(wlr_surface *surface, Ref<Texture2D> 
     double d_wait = cms(t_r0, t_r1);
     double d_copy = cms(t_c0, t_c1);
     double d_total = d_wait + d_copy;
-    if (d_total > 1.0) { // ne log que les captures qui coûtent réellement
-        UtilityFunctions::print("waylandgodot: [diag] vulkan capture ", w, "x", h,
-            " wait_gpu=", d_wait, "ms cpu_copy=", d_copy, "ms TOTAL=", d_total, "ms");
+    // Résumé périodique au lieu d'une ligne par capture : l'attente GPU d'une
+    // capture 1080p vaut ~5-6 ms en régime normal sur le dGPU, donc l'ancien
+    // seuil (> 1 ms) loggait CHAQUE capture, ~40 lignes/s (85 000 lignes en
+    // une matinée). Le résumé garde ce qui sert au diagnostic : volume, temps
+    // moyen/max par étape, captures lentes (poll plafonné à 25 ms : signe de
+    // GPU saturé) et la dernière taille vue. Thread principal uniquement.
+    static constexpr double VK_CAPTURE_LOG_PERIOD_S = 10.0;
+    static constexpr double VK_CAPTURE_SLOW_MS = 20.0;
+    static struct {
+        int n = 0, slow = 0;
+        double wait_sum = 0.0, wait_max = 0.0, copy_sum = 0.0, copy_max = 0.0;
+        timespec since = {};
+    } vk_stats;
+    if (vk_stats.n == 0) vk_stats.since = t_r0;
+    vk_stats.n++;
+    vk_stats.wait_sum += d_wait;
+    vk_stats.copy_sum += d_copy;
+    vk_stats.wait_max = std::max(vk_stats.wait_max, d_wait);
+    vk_stats.copy_max = std::max(vk_stats.copy_max, d_copy);
+    if (d_total >= VK_CAPTURE_SLOW_MS) vk_stats.slow++;
+    double elapsed_ms = cms(vk_stats.since, t_c1);
+    if (elapsed_ms >= VK_CAPTURE_LOG_PERIOD_S * 1000.0) {
+        // ASCII uniquement : godot-cpp lit un const char* en Latin-1, un
+        // accent UTF-8 sortirait en mojibake dans godot.log.
+        auto ms2 = [](double v) { return String::num(v, 2); };
+        UtilityFunctions::print("waylandgodot: [diag] vulkan capture ", vk_stats.n,
+            " captures/", (int)std::lround(elapsed_ms / 1000.0), "s (last ", w, "x", h,
+            ") wait_gpu avg=", ms2(vk_stats.wait_sum / vk_stats.n), "ms max=", ms2(vk_stats.wait_max),
+            "ms cpu_copy avg=", ms2(vk_stats.copy_sum / vk_stats.n), "ms max=", ms2(vk_stats.copy_max),
+            "ms slow(>=", (int)VK_CAPTURE_SLOW_MS, "ms)=", vk_stats.slow);
+        vk_stats = {};
     }
 
     tex = cache.rd_texture;
