@@ -1277,7 +1277,7 @@ void WlrCompositor::start_headless() {
 
     // Saisie de texte : text_input_v3 / input_method_v2 / virtual_keyboard_v1 (text_input.cpp).
     setup_text_input();
-    // linux_drm_syncobj_v1 derrière CYBERREALM_EXPLICIT_SYNC=1 (explicit_sync.cpp).
+    // linux_drm_syncobj_v1 : auto sur NVIDIA, CYBERREALM_EXPLICIT_SYNC=1/0 pour forcer (explicit_sync.cpp).
     setup_explicit_sync();
 
     // wp_cursor_shape_v1 : curseur demandé par forme (cursor_shape.cpp).

@@ -75,9 +75,10 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   started with the game — its popups keep working; it serves
   `org.freedesktop.Notifications` itself only if nobody took the name 20 s after
   start) and of the desktop (read-only). Each player sees their own data.
-- **Explicit sync (experimental)** — `wp_linux_drm_syncobj_v1`, announced only
-  with `CYBERREALM_EXPLICIT_SYNC=1` and when the wlroots renderer supports
-  timelines (never with the pixman fallback). Captures wait for each client
+- **Explicit sync (experimental)** — `wp_linux_drm_syncobj_v1`, announced
+  automatically when the window renderer runs on the proprietary NVIDIA driver
+  (`CYBERREALM_EXPLICIT_SYNC=1` forces it on, `=0` off), and only when the
+  wlroots renderer supports timelines (never with the pixman fallback). Captures wait for each client
   buffer's acquire point; release points are signaled when wlroots releases the
   buffer; such surfaces skip the zero-copy focus path (Godot cannot wait on an
   external semaphore). The log line `explicit sync — renderer timeline=…` tells
