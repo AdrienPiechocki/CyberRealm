@@ -132,6 +132,15 @@ bool VulkanDmaBufImport::load_function_pointers() {
     p_QueueSubmit = reinterpret_cast<PFN_vkQueueSubmit>(
         p_vkGetDeviceProcAddr(vk_device, "vkQueueSubmit"));
 
+    // Core 1.1, sinon VK_KHR_get_memory_requirements2. Optionnel : sans lui,
+    // l'import se fait sans allocation dédiée (comportement historique).
+    p_GetImageMemoryRequirements2 = reinterpret_cast<PFN_vkGetImageMemoryRequirements2>(
+        p_vkGetDeviceProcAddr(vk_device, "vkGetImageMemoryRequirements2"));
+    if (!p_GetImageMemoryRequirements2) {
+        p_GetImageMemoryRequirements2 = reinterpret_cast<PFN_vkGetImageMemoryRequirements2>(
+            p_vkGetDeviceProcAddr(vk_device, "vkGetImageMemoryRequirements2KHR"));
+    }
+
     // Extension: VK_KHR_external_memory_fd.
     p_GetMemoryFdPropertiesKHR = reinterpret_cast<PFN_vkGetMemoryFdPropertiesKHR>(
         p_vkGetDeviceProcAddr(vk_device, "vkGetMemoryFdPropertiesKHR"));
@@ -299,8 +308,28 @@ VulkanDmaBufTexture VulkanDmaBufImport::import_dma_buf(int fd,
     }
 
     // --- Get memory requirements for the image ------------------------
+    // Avec vkGetImageMemoryRequirements2, on apprend aussi si le driver
+    // exige (ou préfère) une allocation dédiée. Le driver NVIDIA l'exige pour
+    // les images importées d'un DMA-BUF, RADV pour les imports tiled : sans
+    // VkMemoryDedicatedAllocateInfo, l'import échoue ou est hors spec.
     VkMemoryRequirements mem_reqs = {};
-    p_GetImageMemoryRequirements(vk_device, vk_image, &mem_reqs);
+    bool dedicated = false;
+    if (p_GetImageMemoryRequirements2) {
+        VkMemoryDedicatedRequirements dedicated_reqs = {};
+        dedicated_reqs.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS;
+        VkMemoryRequirements2 mem_reqs2 = {};
+        mem_reqs2.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2;
+        mem_reqs2.pNext = &dedicated_reqs;
+        VkImageMemoryRequirementsInfo2 reqs_info = {};
+        reqs_info.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2;
+        reqs_info.image = vk_image;
+        p_GetImageMemoryRequirements2(vk_device, &reqs_info, &mem_reqs2);
+        mem_reqs = mem_reqs2.memoryRequirements;
+        dedicated = dedicated_reqs.requiresDedicatedAllocation ||
+                    dedicated_reqs.prefersDedicatedAllocation;
+    } else {
+        p_GetImageMemoryRequirements(vk_device, vk_image, &mem_reqs);
+    }
 
     // --- Find compatible memory type ----------------------------------
     uint32_t mem_type = find_memory_type(mem_reqs.memoryTypeBits,
@@ -320,6 +349,13 @@ VulkanDmaBufTexture VulkanDmaBufImport::import_dma_buf(int fd,
     import_info.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
     import_info.fd = dup_fd;
 
+    VkMemoryDedicatedAllocateInfo dedicated_info = {};
+    if (dedicated) {
+        dedicated_info.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
+        dedicated_info.image = vk_image;
+        import_info.pNext = &dedicated_info;
+    }
+
     VkMemoryAllocateInfo alloc_info = {};
     alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     alloc_info.pNext = &import_info;
@@ -331,7 +367,7 @@ VulkanDmaBufTexture VulkanDmaBufImport::import_dma_buf(int fd,
     if (res != VK_SUCCESS) {
         UtilityFunctions::printerr("waylandgodot: Vulkan: "
             "vkAllocateMemory (dmabuf import) failed: ",
-            String::num_int64(res));
+            String::num_int64(res), dedicated ? " (dedicated)" : "");
         p_DestroyImage(vk_device, vk_image, nullptr);
         close(dup_fd); // Ownership NOT transferred on failure
         return result;
@@ -548,6 +584,7 @@ void VulkanDmaBufImport::cleanup() {
     p_CreateImage = nullptr;
     p_DestroyImage = nullptr;
     p_GetImageMemoryRequirements = nullptr;
+    p_GetImageMemoryRequirements2 = nullptr;
     p_AllocateMemory = nullptr;
     p_FreeMemory = nullptr;
     p_BindImageMemory = nullptr;

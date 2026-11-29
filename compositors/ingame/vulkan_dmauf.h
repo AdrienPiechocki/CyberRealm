@@ -78,6 +78,9 @@ class VulkanDmaBufImport {
     PFN_vkCreateImage p_CreateImage = nullptr;
     PFN_vkDestroyImage p_DestroyImage = nullptr;
     PFN_vkGetImageMemoryRequirements p_GetImageMemoryRequirements = nullptr;
+    // Vulkan 1.1 / VK_KHR_get_memory_requirements2 (optionnel) : sert à savoir
+    // si le driver exige une allocation dédiée pour l'import (NVIDIA).
+    PFN_vkGetImageMemoryRequirements2 p_GetImageMemoryRequirements2 = nullptr;
     PFN_vkAllocateMemory p_AllocateMemory = nullptr;
     PFN_vkFreeMemory p_FreeMemory = nullptr;
     PFN_vkBindImageMemory p_BindImageMemory = nullptr;
