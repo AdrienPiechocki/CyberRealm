@@ -125,6 +125,10 @@ void WlrCompositor::_bind_methods() {
         &WlrCompositor::set_focus_capture_priority_window);
     ClassDB::bind_method(D_METHOD("set_pin_capture_priority_window", "window_id", "active"),
         &WlrCompositor::set_pin_capture_priority_window);
+    ClassDB::bind_method(D_METHOD("add_screen_output", "name", "width", "height"), &WlrCompositor::add_screen_output);
+    ClassDB::bind_method(D_METHOD("get_screen_output_name", "index"), &WlrCompositor::get_screen_output_name);
+    ClassDB::bind_method(D_METHOD("present_screen_frame", "index", "rgba", "width", "height"), &WlrCompositor::present_screen_frame);
+    ClassDB::bind_method(D_METHOD("screen_output_has_active_capture", "index"), &WlrCompositor::screen_output_has_active_capture);
     ClassDB::bind_method(D_METHOD("set_background_layer_capture", "enabled"),
         &WlrCompositor::set_background_layer_capture);
     ClassDB::bind_method(D_METHOD("set_screen_capture_priority_windows", "window_ids"),
@@ -426,6 +430,12 @@ WlrCompositor::~WlrCompositor() {
     if (present_buffer) {
         wlr_buffer_drop(present_buffer);
         present_buffer = nullptr;
+    }
+    for (ScreenOutput &so : screen_outputs) {
+        if (so.buffer) {
+            wlr_buffer_drop(so.buffer);
+            so.buffer = nullptr;
+        }
     }
     if (cursor_image_buffer) {
         wlr_buffer_drop(cursor_image_buffer);
@@ -2391,6 +2401,11 @@ String WlrCompositor::write_portal_config() const {
         return String();
     }
     fprintf(f, "[screencast]\nchooser_type=none\n");
+    // Écran par défaut (capture sans sélecteur) : l'output du jeu, jamais celui
+    // d'un écran secondaire.
+    if (headless_output && headless_output->name) {
+        fprintf(f, "output_name=%s\n", headless_output->name);
+    }
     fclose(f);
     return String(path.c_str());
 }
@@ -3110,6 +3125,151 @@ void WlrCompositor::present_viewport_frame(const PackedByteArray &rgba, int widt
 
 
 
+
+// =====================================================================
+// Écrans secondaires capturables (KMS multi-écran)
+// =====================================================================
+
+bool WlrCompositor::screen_output_global_filter(const wl_client *client, const wl_global *global, void *data) {
+    WlrCompositor *self = static_cast<WlrCompositor *>(data);
+    bool is_screen = false;
+    for (const ScreenOutput &so : self->screen_outputs) {
+        if (so.output && so.output->global == global) {
+            is_screen = true;
+            break;
+        }
+    }
+    if (!is_screen) {
+        return true;
+    }
+    // Lancé via sh -c : on reconnaît le portail à son exécutable, pas à un pid.
+    pid_t pid = 0;
+    wl_client_get_credentials(const_cast<wl_client *>(client), &pid, nullptr, nullptr);
+    if (pid <= 0) {
+        return false;
+    }
+    char link[64];
+    char exe[4096];
+    snprintf(link, sizeof(link), "/proc/%d/exe", (int)pid);
+    ssize_t n = readlink(link, exe, sizeof(exe) - 1);
+    if (n <= 0) {
+        return false;
+    }
+    exe[n] = '\0';
+    const char *base = strrchr(exe, '/');
+    return strcmp(base ? base + 1 : exe, "xdg-desktop-portal-wlr") == 0;
+}
+
+int WlrCompositor::add_screen_output(const String &name, int width, int height) {
+    if (!backend || !display || !renderer || !allocator) return -1;
+    if (screen_outputs.empty()) {
+        wl_display_set_global_filter(display, screen_output_global_filter, this);
+    }
+    wlr_output *out = wlr_headless_add_output(backend, width, height);
+    if (!out) {
+        UtilityFunctions::printerr("waylandgodot: screen output: wlr_headless_add_output failed");
+        return -1;
+    }
+    std::string wl_name = std::string("SCREEN-") + name.utf8().get_data();
+    wlr_output_set_name(out, wl_name.c_str());
+    wlr_output_set_description(out, (std::string("CyberRealm ") + name.utf8().get_data()).c_str());
+    if (!wlr_output_init_render(out, allocator, renderer)) {
+        UtilityFunctions::printerr("waylandgodot: screen output: wlr_output_init_render failed");
+    }
+    wlr_output_state state;
+    wlr_output_state_init(&state);
+    wlr_output_state_set_enabled(&state, true);
+    wlr_output_state_set_custom_mode(&state, width, height, 0);
+    wlr_output_commit_state(out, &state);
+    wlr_output_state_finish(&state);
+    // Placé loin à droite : aucun client ne le voit, mais xdg_output (nom,
+    // taille logique pour le portail) exige qu'il soit dans le layout.
+    if (output_layout) {
+        wlr_output_layout_add(output_layout, out, 100000 + (int)screen_outputs.size() * 10000, 0);
+    }
+    wlr_output_create_global(out, display);
+    ScreenOutput so;
+    so.name = wl_name;
+    so.output = out;
+    screen_outputs.push_back(so);
+    UtilityFunctions::print("waylandgodot: screen output ", wl_name.c_str(), " ", width, "x", height);
+    return (int)screen_outputs.size() - 1;
+}
+
+String WlrCompositor::get_screen_output_name(int index) const {
+    if (index < 0 || index >= (int)screen_outputs.size()) return String();
+    return String(screen_outputs[index].name.c_str());
+}
+
+bool WlrCompositor::screen_output_has_active_capture(int index) const {
+    if (index < 0 || index >= (int)screen_outputs.size()) return false;
+    const wlr_output *out = screen_outputs[index].output;
+    return out && out->attach_render_locks > 0;
+}
+
+void WlrCompositor::present_screen_frame(int index, const PackedByteArray &rgba, int width, int height) {
+    if (index < 0 || index >= (int)screen_outputs.size()) return;
+    ScreenOutput &so = screen_outputs[index];
+    commit_rgba_frame(so.output, so.buffer, so.width, so.height, rgba, width, height);
+}
+
+bool WlrCompositor::commit_rgba_frame(wlr_output *output, wlr_buffer *&buffer, int &buf_w, int &buf_h,
+        const PackedByteArray &rgba, int width, int height) {
+    if (!renderer || !allocator || !output) return false;
+    if (width <= 0 || height <= 0 || rgba.size() < (int64_t)width * height * 4) return false;
+    if (!buffer || buf_w != width || buf_h != height) {
+        if (buffer) {
+            wlr_buffer_drop(buffer);
+            buffer = nullptr;
+        }
+        const wlr_drm_format_set *formats =
+            wlr_renderer_get_texture_formats(renderer, WLR_BUFFER_CAP_DATA_PTR);
+        const wlr_drm_format *fmt = formats
+            ? wlr_drm_format_set_get(formats, DRM_FORMAT_ARGB8888)
+            : nullptr;
+        if (!fmt) return false;
+        buffer = present_shm_buffer_create(width, height, fmt->format);
+        if (!buffer) return false;
+        buf_w = width;
+        buf_h = height;
+    }
+    void *data = nullptr;
+    uint32_t format = 0;
+    size_t stride = 0;
+    if (!wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &format, &stride)) {
+        return false;
+    }
+    const uint8_t *src = rgba.ptr();
+    uint8_t *dst = static_cast<uint8_t *>(data);
+    for (int y = 0; y < height; y++) {
+        const uint8_t *srow = src + (size_t)y * width * 4;
+        uint8_t *drow = dst + (size_t)y * stride;
+        for (int x = 0; x < width; x++) {
+            drow[x * 4 + 0] = srow[x * 4 + 2];
+            drow[x * 4 + 1] = srow[x * 4 + 1];
+            drow[x * 4 + 2] = srow[x * 4 + 0];
+            drow[x * 4 + 3] = 0xFF;
+        }
+    }
+    fill_capture_masks(dst, stride, width, height);
+    wlr_buffer_end_data_ptr_access(buffer);
+
+    wlr_output_state state;
+    wlr_output_state_init(&state);
+    wlr_output_state_set_enabled(&state, true);
+    if (!output->current_mode || (int)output->current_mode->width != width ||
+            (int)output->current_mode->height != height) {
+        wlr_output_state_set_custom_mode(&state, width, height, 0);
+    }
+    wlr_output_state_set_buffer(&state, buffer);
+    pixman_region32_t damage;
+    pixman_region32_init_rect(&damage, 0, 0, width, height);
+    wlr_output_state_set_damage(&state, &damage);
+    pixman_region32_fini(&damage);
+    bool ok = wlr_output_commit_state(output, &state);
+    wlr_output_state_finish(&state);
+    return ok;
+}
 
 // =====================================================================
 // Fonction helper pour appliquer l'opacité uniquement dans la zone de contenu.

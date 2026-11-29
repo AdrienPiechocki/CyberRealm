@@ -608,6 +608,25 @@ class WlrCompositor : public Node {
     // du jeu (readback du viewport Godot). C'est ce buffer que capturent
     // wlr-screencopy / ext_image_capture (source output).
     wlr_buffer *present_buffer = nullptr;
+
+    // Écrans secondaires de la session KMS, capturables par le partage
+    // d'écran : un output headless par écran (« SCREEN-DP-1 »), alimenté par
+    // present_screen_frame. Annoncé au seul xdg-desktop-portal-wlr
+    // (screen_output_global_filter) : barres, fonds d'écran et verrouillage ne
+    // le voient pas et ne créent rien dessus.
+    struct ScreenOutput {
+        std::string name;
+        wlr_output *output = nullptr;
+        wlr_buffer *buffer = nullptr;
+        int width = 0;
+        int height = 0;
+    };
+    std::vector<ScreenOutput> screen_outputs;
+    static bool screen_output_global_filter(const wl_client *client, const wl_global *global, void *data);
+    // Upload RGBA8 -> buffer shm ARGB8888 (recréé si la taille change), masques
+    // de capture appliqués, puis commit sur l'output.
+    bool commit_rgba_frame(wlr_output *output, wlr_buffer *&buffer, int &buf_w, int &buf_h,
+        const PackedByteArray &rgba, int width, int height);
     int present_width = 0;
     int present_height = 0;
     // Zones noircies dans ce buffer (fenêtres privées), en pixels de la frame
@@ -1449,6 +1468,15 @@ public:
     // "capture écran" de portal-wlr. Appelé par le script Godot avec l'image
     // du viewport (ce que le joueur voit).
     void present_viewport_frame(const PackedByteArray &rgba, int width, int height);
+    // Écran secondaire capturable : crée son output (nom « SCREEN-<name> »),
+    // renvoie son index, -1 en cas d'échec. Après start_headless.
+    int add_screen_output(const String &name, int width, int height);
+    // Nom Wayland de l'output d'un écran secondaire (choix du sélecteur de capture).
+    String get_screen_output_name(int index) const;
+    // Frame RGBA8 de l'écran secondaire `index` (masques : set_capture_masks avant).
+    void present_screen_frame(int index, const PackedByteArray &rgba, int width, int height);
+    // Vrai si un client capture l'output de cet écran.
+    bool screen_output_has_active_capture(int index) const;
     // Fenêtres privées : polygones (PackedVector2Array, pixels de la frame)
     // remplis en noir dans la prochaine frame présentée ; et capture directe
     // d'une fenêtre rendue noire.

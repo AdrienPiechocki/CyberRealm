@@ -30,7 +30,8 @@ static bool is_screen_designation(const char *designation) {
 //      attend la réponse du joueur.
 //   2. Le jeu détecte le fichier, ouvre le sélecteur (choix écran/fenêtres)
 //      et écrit le choix dans $XDG_RUNTIME_DIR/cyberrealm-capture-choice :
-//      "screen", un app_id ou un titre de fenêtre, ou "cancel" pour annuler.
+//      "screen", "screen:<output>" (écran secondaire de la session KMS, ex.
+//      "screen:SCREEN-DP-1"), un app_id ou un titre de fenêtre, ou "cancel".
 //   3. portal-wlr consomme le choix (fichier supprimé) et configure la cible.
 //      En cas de timeout ou d'annulation, on retombe sur la première fenêtre
 //      puis sur l'écran.
@@ -379,7 +380,20 @@ bool xdpw_wlr_target_chooser(struct xdpw_screencast_context *ctx, struct xdpw_se
 			capture_remove_pending();
 
 			if (choice && strcmp(choice, "cancel") != 0) {
-				if (is_screen_designation(choice) && (type_mask & MONITOR)) {
+				if (strncmp(choice, "screen:", 7) == 0 && (type_mask & MONITOR)) {
+					// Écran secondaire : son output dédié (annoncé au seul portail).
+					struct xdpw_wlr_output *out = xdpw_wlr_output_find_by_name(&ctx->output_list, choice + 7);
+					if (out) {
+						sess->screencast_data.capture_claim = strdup(choice);
+						logprint(INFO, "wlroots: window capture target: output %s (chosen)", choice + 7);
+						target->type = MONITOR;
+						target->output = out;
+						free(choice);
+						return true;
+					}
+					logprint(INFO, "wlroots: chosen output not found: %s", choice + 7);
+					free(choice);
+				} else if (is_screen_designation(choice) && (type_mask & MONITOR)) {
 					// Le joueur a choisi l'écran.
 					sess->screencast_data.capture_claim = strdup(choice);
 					logprint(INFO, "wlroots: window capture target: screen (chosen)");

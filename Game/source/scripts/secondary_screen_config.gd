@@ -6,21 +6,33 @@ extends RefCounted
 ##
 ## Réglage (settings.json, clé "secondary_screens"), par nom d'écran DRM :
 ##   {"DP-1": {"layout": "columns_2", "windows": [{"app_id": "mpv", "title": "…"}, …]}}
+## Disposition libre ("custom") : en plus "rects": [[x, y, w, h], …], fractions de l'écran.
 ## Une fenêtre est retrouvée par son app_id (et son titre s'il correspond
 ## encore) : elle revient d'elle-même quand l'app est relancée.
 
 const SETTINGS_KEY := "secondary_screens"
 const MARGIN := 4.0
+## Disposition libre : nombre maximal de fenêtres, et pas de la grille
+## d'aimantation (fraction de l'écran).
+const MAX_CUSTOM_WINDOWS := 6
+const GRID_STEP := 0.05
 
-## Dispositions, dans l'ordre du menu. count = nombre de fenêtres.
+## Dispositions, dans l'ordre du menu. count = nombre de fenêtres (-1 : libre,
+## autant que de rectangles dans le réglage).
 const LAYOUTS := [
 	{"id": "wallpaper", "label": "Wallpaper only", "count": 0},
 	{"id": "single", "label": "1 window", "count": 1},
 	{"id": "columns_2", "label": "2 windows side by side", "count": 2},
 	{"id": "rows_2", "label": "2 windows stacked", "count": 2},
-	{"id": "main_left_3", "label": "3 windows: 1 large + 2", "count": 3},
+	{"id": "pip_2", "label": "2 windows: 1 full + 1 small corner", "count": 2},
+	{"id": "main_left_3", "label": "3 windows: 1 large left + 2", "count": 3},
+	{"id": "main_right_3", "label": "3 windows: 2 + 1 large right", "count": 3},
+	{"id": "main_top_3", "label": "3 windows: 1 large top + 2", "count": 3},
 	{"id": "columns_3", "label": "3 windows side by side", "count": 3},
+	{"id": "rows_3", "label": "3 windows stacked", "count": 3},
+	{"id": "main_left_4", "label": "4 windows: 1 large left + 3", "count": 4},
 	{"id": "grid_4", "label": "4 windows (2x2 grid)", "count": 4},
+	{"id": "custom", "label": "Custom (place the windows yourself)", "count": -1},
 ]
 const DEFAULT_LAYOUT := "wallpaper"
 
@@ -36,8 +48,9 @@ static func is_layout(layout: String) -> bool:
 			return true
 	return false
 
-## Réglage d'un écran, normalisé : {layout, windows} avec exactement
-## layout_count(layout) entrées ({} = case vide).
+## Réglage d'un écran, normalisé : {layout, windows, rects} ; windows a autant
+## d'entrées que de cases ({} = case vide) ; rects (disposition libre seulement) :
+## [Rect2 normalisés 0..1], dans l'ordre d'empilement (le dernier dessus).
 static func screen_setting(all: Dictionary, screen: String) -> Dictionary:
 	var raw = all.get(screen, {})
 	if not raw is Dictionary:
@@ -45,17 +58,67 @@ static func screen_setting(all: Dictionary, screen: String) -> Dictionary:
 	var layout := String(raw.get("layout", DEFAULT_LAYOUT))
 	if not is_layout(layout):
 		layout = DEFAULT_LAYOUT
+	var rects := []
+	if layout == "custom":
+		var src_rects = raw.get("rects", [])
+		if src_rects is Array:
+			for r in src_rects:
+				if rects.size() >= MAX_CUSTOM_WINDOWS:
+					break
+				if r is Array and r.size() == 4:
+					rects.append(clamp_rect(Rect2(float(r[0]), float(r[1]), float(r[2]), float(r[3]))))
+		if rects.is_empty():
+			rects = [Rect2(0, 0, 1, 1)]
+	var count := rects.size() if layout == "custom" else layout_count(layout)
 	var src = raw.get("windows", [])
 	if not src is Array:
 		src = []
 	var wins := []
-	for i in layout_count(layout):
+	for i in count:
 		var w = src[i] if i < src.size() else {}
 		if w is Dictionary and String(w.get("app_id", "")) != "":
 			wins.append({"app_id": String(w["app_id"]), "title": String(w.get("title", ""))})
 		else:
 			wins.append({})
-	return {"layout": layout, "windows": wins}
+	return {"layout": layout, "windows": wins, "rects": rects}
+
+## Rectangles normalisés (0..1) pour settings.json : [[x, y, w, h], …].
+static func rects_to_json(rects: Array) -> Array:
+	var out := []
+	for r: Rect2 in rects:
+		out.append([snappedf(r.position.x, 0.0001), snappedf(r.position.y, 0.0001),
+			snappedf(r.size.x, 0.0001), snappedf(r.size.y, 0.0001)])
+	return out
+
+## Cases d'un réglage dans un écran de taille `size`, en pixels.
+static func setting_cells(setting: Dictionary, size: Vector2, margin: float = MARGIN) -> Array:
+	if setting.get("layout", "") != "custom":
+		return layout_cells(String(setting.get("layout", DEFAULT_LAYOUT)), size, margin)
+	var cells := []
+	for r: Rect2 in setting.get("rects", []):
+		var px := Rect2(r.position * size, r.size * size).grow(-margin / 2.0)
+		cells.append(Rect2(px.position.round(), px.size.round()))
+	return cells
+
+## Rectangles normalisés d'une disposition prédéfinie (point de départ de la
+## disposition libre).
+static func preset_rects(layout: String) -> Array:
+	var out := []
+	for c: Rect2 in layout_cells(layout, Vector2.ONE, 0.0):
+		out.append(c)
+	return out
+
+## Rectangle normalisé aimanté sur la grille, dans l'écran, au moins une case de grille.
+static func snap_rect(r: Rect2, step: float = GRID_STEP) -> Rect2:
+	var pos := Vector2(snappedf(r.position.x, step), snappedf(r.position.y, step))
+	var size := Vector2(maxf(snappedf(r.size.x, step), step), maxf(snappedf(r.size.y, step), step))
+	return clamp_rect(Rect2(pos, size), step)
+
+## Rectangle normalisé ramené dans l'écran (taille d'abord, puis position).
+static func clamp_rect(r: Rect2, min_size: float = GRID_STEP) -> Rect2:
+	var size := Vector2(clampf(r.size.x, min_size, 1.0), clampf(r.size.y, min_size, 1.0))
+	var pos := Vector2(clampf(r.position.x, 0.0, 1.0 - size.x), clampf(r.position.y, 0.0, 1.0 - size.y))
+	return Rect2(pos, size)
 
 ## Cases de la disposition dans un écran de taille `size`, en pixels.
 static func layout_cells(layout: String, size: Vector2, margin: float = MARGIN) -> Array:
@@ -70,16 +133,39 @@ static func layout_cells(layout: String, size: Vector2, margin: float = MARGIN) 
 			cells = _split(inner, 1, 2, margin)
 		"columns_3":
 			cells = _split(inner, 3, 1, margin)
+		"rows_3":
+			cells = _split(inner, 1, 3, margin)
 		"grid_4":
 			cells = _split(inner, 2, 2, margin)
-		"main_left_3":
-			# Grande case à gauche (2/3 de la largeur), deux empilées à droite.
-			var big_w := (inner.size.x - margin) * 2.0 / 3.0
-			var big := Rect2(inner.position, Vector2(big_w, inner.size.y))
-			var right := Rect2(Vector2(inner.position.x + big_w + margin, inner.position.y),
-				Vector2(inner.size.x - big_w - margin, inner.size.y))
-			cells = [big] + _split(right, 1, 2, margin)
+		"pip_2":
+			# Plein écran + une vignette d'un quart en bas à droite, par-dessus.
+			var small := inner.size / 3.0
+			cells = [inner, Rect2(inner.end - small, small)]
+		"main_left_3", "main_left_4":
+			# Grande case à gauche (2/3 de la largeur), les autres empilées à droite.
+			var parts := _main_split(inner, margin, true)
+			cells = [parts[0]] + _split(parts[1], 1, 2 if layout == "main_left_3" else 3, margin)
+		"main_right_3":
+			var parts := _main_split(inner, margin, false)
+			cells = [parts[0]] + _split(parts[1], 1, 2, margin)
+		"main_top_3":
+			# Grande case en haut (2/3 de la hauteur), deux côte à côte en bas.
+			var big_h := (inner.size.y - margin) * 2.0 / 3.0
+			var big := Rect2(inner.position, Vector2(inner.size.x, big_h))
+			var bottom := Rect2(Vector2(inner.position.x, inner.position.y + big_h + margin),
+				Vector2(inner.size.x, inner.size.y - big_h - margin))
+			cells = [big] + _split(bottom, 2, 1, margin)
 	return cells
+
+# [grande case (2/3 de la largeur), reste], la grande à gauche ou à droite.
+static func _main_split(inner: Rect2, margin: float, big_left: bool) -> Array:
+	var big_w := (inner.size.x - margin) * 2.0 / 3.0
+	var rest_w := inner.size.x - big_w - margin
+	if big_left:
+		return [Rect2(inner.position, Vector2(big_w, inner.size.y)),
+			Rect2(Vector2(inner.position.x + big_w + margin, inner.position.y), Vector2(rest_w, inner.size.y))]
+	return [Rect2(Vector2(inner.position.x + rest_w + margin, inner.position.y), Vector2(big_w, inner.size.y)),
+		Rect2(inner.position, Vector2(rest_w, inner.size.y))]
 
 static func _split(area: Rect2, cols: int, rows: int, margin: float) -> Array:
 	var w := (area.size.x - margin * (cols - 1)) / cols

@@ -43,10 +43,10 @@ index 5de12a2..82d5530 100644
  
  	// Vulkan-only methods.
 diff --git a/drivers/vulkan/rendering_device_driver_vulkan.cpp b/drivers/vulkan/rendering_device_driver_vulkan.cpp
-index 4b1bd9f..c80e676 100644
+index 4b1bd9f..5389af4 100644
 --- a/drivers/vulkan/rendering_device_driver_vulkan.cpp
 +++ b/drivers/vulkan/rendering_device_driver_vulkan.cpp
-@@ -3329,13 +3329,19 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
+@@ -3329,13 +3329,23 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
  		for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
  			SwapChain *swap_chain = (SwapChain *)(p_swap_chains[i].id);
  			swap_chain->image_index = UINT_MAX;
@@ -60,7 +60,11 @@ index 4b1bd9f..c80e676 100644
  
 -		if (any_result_is_out_of_date || err == VK_ERROR_OUT_OF_DATE_KHR) {
 +		if (any_result_is_out_of_date || err == VK_ERROR_OUT_OF_DATE_KHR || err == VK_ERROR_SURFACE_LOST_KHR) {
-+			if (err == VK_ERROR_SURFACE_LOST_KHR) {
++			// Seulement si aucun écran n'a donné son propre résultat : en multi-écran (KMS),
++			// recréer aussi les swapchains qui allaient bien retire leur framebuffer affiché,
++			// le noyau éteint leur CRTC, leur present suivant échoue... et les écrans se
++			// relancent l'un l'autre sans fin (eDP qui clignote après un changement de mode).
++			if (err == VK_ERROR_SURFACE_LOST_KHR && !any_result_is_out_of_date) {
 +				for (uint32_t i = 0; i < p_swap_chains.size(); i++) {
 +					context_driver->surface_set_needs_resize(((SwapChain *)(p_swap_chains[i].id))->surface, true);
 +				}
@@ -68,7 +72,7 @@ index 4b1bd9f..c80e676 100644
  			// It is possible for presentation to fail with out of date while acquire might've succeeded previously. This case
  			// will be considered a silent failure as it can be triggered easily by resizing a window in the OS natively.
  			return FAILED;
-@@ -4023,8 +4029,16 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(C
+@@ -4023,8 +4033,16 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(C
  	swap_chain->command_queues_acquired.push_back(command_queue);
  	swap_chain->command_queues_acquired_semaphores.push_back(semaphore_index);
  
@@ -155,10 +159,10 @@ index 0000000..1a056f2
 +Return("source_files")
 diff --git a/platform/linuxbsd/kms/display_server_kms.cpp b/platform/linuxbsd/kms/display_server_kms.cpp
 new file mode 100644
-index 0000000..317cba5
+index 0000000..4b39751
 --- /dev/null
 +++ b/platform/linuxbsd/kms/display_server_kms.cpp
-@@ -0,0 +1,773 @@
+@@ -0,0 +1,830 @@
 +#ifdef KMS_ENABLED
 +
 +#include "display_server_kms.h"
@@ -548,6 +552,7 @@ index 0000000..317cba5
 +		retired_surface_free_usec = 0;
 +		ctx->destroy_retired_surface();
 +	}
++	_watch_mode_change(now);
 +	const char *env = getenv("CYBERREALM_KMS_MODE");
 +	String mode_str = String::utf8(env ? env : "");
 +	if (mode_str == String::utf8(applied_mode_env.get_data() ? applied_mode_env.get_data() : "")) {
@@ -571,9 +576,65 @@ index 0000000..317cba5
 +	if (hz_split.size() > 1 && hz_split[1].is_valid_float()) {
 +		refresh_mhz = uint32_t(hz_split[1].to_float() * 1000.0);
 +	}
++	String previous = vformat("%dx%d@%.2f", display_size.x, display_size.y, refresh_rate);
 +	if (!ctx->change_mode(DisplayServerEnums::MAIN_WINDOW_ID, wh[0].to_int(), wh[1].to_int(), refresh_mhz)) {
 +		return;
 +	}
++	_mode_switched(now, "changement de mode");
++	// Surveillance : si le nouveau mode n'affiche rien (presents en échec en boucle),
++	// _watch_mode_change revient à `previous`.
++	mode_revert_env = previous.utf8();
++	mode_watch_start_usec = now + 1000000;
++	mode_watch_end_usec = now + 2500000;
++	mode_watch_started = false;
++#endif
++}
++
++void DisplayServerKMS::_watch_mode_change(uint64_t p_now) {
++#if defined(VULKAN_ENABLED) && defined(RD_ENABLED)
++	if (!mode_watch_end_usec) {
++		return;
++	}
++	RenderingContextDriverVulkanKMS *ctx = static_cast<RenderingContextDriverVulkanKMS *>(rendering_context);
++	if (!seat.is_active()) {
++		mode_watch_end_usec = 0; // changement de VT : la mesure ne vaut plus rien
++		return;
++	}
++	if (!mode_watch_started) {
++		if (p_now < mode_watch_start_usec) {
++			return;
++		}
++		// Après la 2e recréation de la swapchain (display_kick) : on part de zéro.
++		ctx->take_present_failures(DisplayServerEnums::MAIN_WINDOW_ID);
++		mode_watch_started = true;
++		return;
++	}
++	if (p_now < mode_watch_end_usec || ctx->has_retired_surface()) {
++		return;
++	}
++	mode_watch_end_usec = 0;
++	uint32_t failures = ctx->take_present_failures(DisplayServerEnums::MAIN_WINDOW_ID);
++	if (failures > 0) {
++		print_line(vformat("KMS: %d presents en échec après le changement de mode.", (int)failures));
++	}
++	if (failures < MODE_WATCH_MAX_FAILURES) {
++		return;
++	}
++	WARN_PRINT(vformat("KMS: %d presents en échec en 1,5 s après le changement de mode : retour à %s.", (int)failures, String::utf8(mode_revert_env.get_data())));
++	if (!ctx->revert_mode(DisplayServerEnums::MAIN_WINDOW_ID)) {
++		return;
++	}
++	// Le jeu voit le mode réellement affiché ; pas de nouvelle demande à appliquer.
++	OS::get_singleton()->set_environment("CYBERREALM_KMS_MODE", String::utf8(mode_revert_env.get_data()));
++	applied_mode_env = mode_revert_env;
++	_mode_switched(p_now, "retour au mode");
++#endif
++}
++
++void DisplayServerKMS::_mode_switched(uint64_t p_now, const char *p_what) {
++#if defined(VULKAN_ENABLED) && defined(RD_ENABLED)
++	RenderingContextDriverVulkanKMS *ctx = static_cast<RenderingContextDriverVulkanKMS *>(rendering_context);
++	uint64_t now = p_now;
 +	display_size = ctx->get_display_size();
 +	if (ctx->get_display_refresh_mhz() > 0) {
 +		refresh_rate = ctx->get_display_refresh_mhz() / 1000.0f;
@@ -583,7 +644,7 @@ index 0000000..317cba5
 +		screens.write[0].refresh_rate = refresh_rate;
 +		_layout_screens();
 +	}
-+	print_line(vformat("KMS: changement de mode -> %dx%d@%.2f Hz", display_size.x, display_size.y, refresh_rate));
++	print_line(vformat("KMS: %s -> %dx%d@%.2f Hz", p_what, display_size.x, display_size.y, refresh_rate));
 +	// Recrée la swapchain sur la nouvelle surface ; même relance qu'au retour de VT
 +	// (une swapchain recréée trop tôt n'était parfois pas modesettée).
 +	rendering_context->window_set_size(DisplayServerEnums::MAIN_WINDOW_ID, display_size.x, display_size.y);
@@ -934,10 +995,10 @@ index 0000000..317cba5
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/display_server_kms.h b/platform/linuxbsd/kms/display_server_kms.h
 new file mode 100644
-index 0000000..f80b099
+index 0000000..6d43c51
 --- /dev/null
 +++ b/platform/linuxbsd/kms/display_server_kms.h
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,299 @@
 +/**************************************************************************/
 +/*  display_server_kms.h                                             */
 +/**************************************************************************/
@@ -1063,6 +1124,16 @@ index 0000000..f80b099
 +	// CYBERREALM_KMS_CURRENT_OUTPUT : écran réellement utilisé, lu par le jeu.
 +	void _publish_current_output();
 +	void _check_mode_request();
++	// Après un changement de mode : taille, swapchain, pointeur, fenêtres prévenues.
++	void _mode_switched(uint64_t p_now, const char *p_what);
++	// Un mode que l'écran n'arrive pas à afficher (presents en échec à chaque frame :
++	// écran qui clignote) est annulé : retour au mode précédent.
++	static constexpr uint32_t MODE_WATCH_MAX_FAILURES = 30;
++	uint64_t mode_watch_start_usec = 0;
++	uint64_t mode_watch_end_usec = 0; // 0 = pas de surveillance
++	bool mode_watch_started = false;
++	CharString mode_revert_env;
++	void _watch_mode_change(uint64_t p_now);
 +	String drm_path;
 +	uint32_t drm_connector_id = 0;
 +	Size2i display_size; // = screens[0].size
@@ -2245,10 +2316,10 @@ index 0000000..845ca10
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.cpp b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.cpp
 new file mode 100644
-index 0000000..d7624b5
+index 0000000..09c762c
 --- /dev/null
 +++ b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.cpp
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,350 @@
 +#ifdef VULKAN_ENABLED
 +#ifdef KMS_ENABLED
 +
@@ -2464,7 +2535,6 @@ index 0000000..d7624b5
 +	Output *o = surface_id ? outputs.getptr(surface_id) : nullptr;
 +	ERR_FAIL_NULL_V(o, false);
 +	ERR_FAIL_COND_V_MSG(o->retired_surface != VK_NULL_HANDLE, false, "KMS: changement de mode déjà en cours.");
-+	Surface *surface = (Surface *)(surface_id);
 +
 +	int best = _pick_mode(o->display, p_width, p_height, p_refresh_mhz, false);
 +	if (best < 0) {
@@ -2474,6 +2544,55 @@ index 0000000..d7624b5
 +	if (m.displayMode == o->current_mode) {
 +		return false; // déjà dans ce mode
 +	}
++	// Mode quitté, pour revert_mode.
++	VkDisplayModePropertiesKHR prev = {};
++	prev.displayMode = o->current_mode;
++	prev.parameters.visibleRegion = { (uint32_t)o->size.x, (uint32_t)o->size.y };
++	prev.parameters.refreshRate = o->refresh_mhz;
++	if (!_switch_mode(surface_id, m)) {
++		return false;
++	}
++	o->previous_mode = prev;
++	return true;
++}
++
++bool RenderingContextDriverVulkanKMS::revert_mode(DisplayServerEnums::WindowID p_window) {
++	SurfaceID surface_id = surface_get_from_window(p_window);
++	Output *o = surface_id ? outputs.getptr(surface_id) : nullptr;
++	ERR_FAIL_NULL_V(o, false);
++	if (o->previous_mode.displayMode == VK_NULL_HANDLE || o->retired_surface != VK_NULL_HANDLE) {
++		return false;
++	}
++	VkDisplayModePropertiesKHR m = o->previous_mode;
++	o->previous_mode = {};
++	return _switch_mode(surface_id, m);
++}
++
++uint32_t RenderingContextDriverVulkanKMS::take_present_failures(DisplayServerEnums::WindowID p_window) {
++	SurfaceID surface_id = surface_get_from_window(p_window);
++	Output *o = surface_id ? outputs.getptr(surface_id) : nullptr;
++	if (!o) {
++		return 0;
++	}
++	uint32_t n = o->present_failures;
++	o->present_failures = 0;
++	return n;
++}
++
++void RenderingContextDriverVulkanKMS::surface_set_needs_resize(SurfaceID p_surface, bool p_needs_resize) {
++	if (p_needs_resize) {
++		if (Output *o = outputs.getptr(p_surface)) {
++			o->present_failures++;
++		}
++	}
++	RenderingContextDriverVulkan::surface_set_needs_resize(p_surface, p_needs_resize);
++}
++
++bool RenderingContextDriverVulkanKMS::_switch_mode(SurfaceID p_surface, const VkDisplayModePropertiesKHR &p_mode) {
++	Output *o = outputs.getptr(p_surface);
++	ERR_FAIL_NULL_V(o, false);
++	Surface *surface = (Surface *)(p_surface);
++	const VkDisplayModePropertiesKHR &m = p_mode;
 +	VkSurfaceKHR vk_surface = _create_plane_surface(m.displayMode, m.parameters.visibleRegion, o->plane_index);
 +	if (vk_surface == VK_NULL_HANDLE) {
 +		return false;
@@ -2553,10 +2672,10 @@ index 0000000..d7624b5
 +#endif // VULKAN_ENABLED
 diff --git a/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.h b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.h
 new file mode 100644
-index 0000000..aaed897
+index 0000000..8abb360
 --- /dev/null
 +++ b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.h
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,118 @@
 +#pragma once
 +
 +#ifdef VULKAN_ENABLED
@@ -2581,6 +2700,11 @@ index 0000000..aaed897
 +		uint32_t connector_id = 0;
 +		uint32_t plane_index = UINT32_MAX;
 +		VkDisplayModeKHR current_mode = VK_NULL_HANDLE;
++		// Mode quitté au dernier changement à chaud (retour arrière si le nouveau
++		// mode n'affiche rien) ; displayMode nul si aucun.
++		VkDisplayModePropertiesKHR previous_mode = {};
++		// Presents en échec (swapchain périmée) depuis le dernier take_present_failures.
++		uint32_t present_failures = 0;
 +		Vector2i size;
 +		uint32_t refresh_mhz = 0;
 +		// Surface de l'ancien mode, libérée une fois la swapchain recréée.
@@ -2604,6 +2728,8 @@ index 0000000..aaed897
 +	uint32_t _find_plane(VkDisplayKHR p_display);
 +	VkSurfaceKHR _create_plane_surface(VkDisplayModeKHR p_mode, VkExtent2D p_extent, uint32_t p_plane_index);
 +	const Output *_get_output(DisplayServerEnums::WindowID p_window) const;
++	// Nouvelle surface pour ce mode ; l'ancienne devient retired_surface.
++	bool _switch_mode(SurfaceID p_surface, const VkDisplayModePropertiesKHR &p_mode);
 +
 +	virtual const char *_get_platform_surface_extension() const override final;
 +	virtual void _register_platform_instance_extensions() override final;
@@ -2617,6 +2743,8 @@ index 0000000..aaed897
 +	virtual bool device_supports_present(uint32_t p_device_index, SurfaceID p_surface) const override;
 +	virtual bool surface_get_acquire_nonblocking(SurfaceID p_surface) const override;
 +	virtual void surface_destroy(SurfaceID p_surface) override;
++	// Compte les presents en échec (needs_resize posé par le driver de rendu).
++	virtual void surface_set_needs_resize(SurfaceID p_surface, bool p_needs_resize) override;
 +
 +public:
 +	struct WindowPlatformData {
@@ -2646,6 +2774,10 @@ index 0000000..aaed897
 +	// le mode WxH@refresh ; la swapchain doit ensuite être recréée
 +	// (window_set_size). false si le mode est absent ou déjà courant.
 +	bool change_mode(DisplayServerEnums::WindowID p_window, uint32_t p_width, uint32_t p_height, uint32_t p_refresh_mhz);
++	// Revient au mode quitté au dernier change_mode (même contrat que change_mode).
++	bool revert_mode(DisplayServerEnums::WindowID p_window);
++	// Presents en échec de l'écran de cette fenêtre depuis le dernier appel (remis à 0).
++	uint32_t take_present_failures(DisplayServerEnums::WindowID p_window);
 +	// Libère les surfaces des anciens modes (après recréation des swapchains).
 +	void destroy_retired_surface();
 +	bool has_retired_surface() const;

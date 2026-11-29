@@ -624,6 +624,9 @@ func _ready() -> void:
 	win3d.window_created.connect(fx.on_window_created)
 
 	compositor.start_headless()
+	# Écrans secondaires capturables par le partage d'écran (sélecteur OBS).
+	secondary_screens.privacy = capture_privacy
+	secondary_screens.start_capture_outputs()
 	# Son spatialisé des fenêtres : les apps lancées par le jeu visent la sortie « cyberrealm-spatial », qui n'existe
 	# que si l'option est active (window_audio.gd) ; absente, elles gardent la sortie par défaut. PULSE_SINK pour les
 	# apps PulseAudio ; les apps PipeWire natives (mpv) y sont dirigées par le jeu (AudioShare::route_native_streams,
@@ -721,6 +724,7 @@ func _ready() -> void:
 	# Sélecteur de cible de capture OBS : ouvert quand portal-wlr signale une
 	# nouvelle source « Screen Capture (PipeWire) » (cyberrealm-capture-pending).
 	capture_selector.setup(compositor)
+	capture_selector.extra_screens = Callable(secondary_screens, "get_capture_targets")
 	capture_selector.target_chosen.connect(_on_capture_selector_chosen)
 	capture_selector.selector_cancelled.connect(_on_capture_selector_cancelled)
 

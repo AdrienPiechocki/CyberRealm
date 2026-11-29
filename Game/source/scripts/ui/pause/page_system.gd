@@ -9,6 +9,7 @@ const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const SystemConfig := preload("res://scripts/system_config.gd")
 const ScreenConfig := preload("res://scripts/secondary_screen_config.gd")
 const SecondaryScreens := preload("res://scripts/windows/secondary_screens.gd")
+const LayoutEditor := preload("res://scripts/ui/pause/layout_editor.gd")
 var menu: PauseMenu = null
 ## Fenêtres ouvertes pour les écrans secondaires : Callable() -> [{id, app_id, title}]
 ## (posé par wayland_room, secondary_screens.gd).
@@ -110,8 +111,14 @@ func _show_display() -> void:
 	menu.container.add_child(hz_opt)
 
 	out_opt.item_selected.connect(func(_i: int):
-		# Autre écran : ses modes diffèrent, on repart en automatique.
-		_apply_display(String(out_opt.get_item_metadata(out_opt.selected)), Vector2i.ZERO, 0.0))
+		var new_out := String(out_opt.get_item_metadata(out_opt.selected))
+		# Même écran (« Automatique » <-> l'écran qu'il désigne) : la résolution
+		# choisie reste. Autre écran : ses modes diffèrent, on repart en automatique.
+		if _auto_output(new_out).get("name", "") == _auto_output(out_name).get("name", ""):
+			_apply_display(new_out, Vector2i(int(mode.get("width", 0)), int(mode.get("height", 0))),
+				float(mode.get("refresh", 0.0)), false)
+		else:
+			_apply_display(new_out, Vector2i.ZERO, 0.0))
 	res_opt.item_selected.connect(func(_i: int):
 		_apply_display(String(out_opt.get_item_metadata(out_opt.selected)),
 			res_opt.get_item_metadata(res_opt.selected), 0.0))
@@ -160,12 +167,58 @@ func _add_secondary_screens() -> void:
 			if l["id"] == setting["layout"]:
 				layout_opt.selected = layout_opt.item_count - 1
 		layout_opt.item_selected.connect(func(idx: int):
-			setting["layout"] = String(layout_opt.get_item_metadata(idx))
+			var layout := String(layout_opt.get_item_metadata(idx))
+			if layout == "custom":
+				setting["rects"] = _custom_start_rects(all.get(screen, {}), setting["layout"])
+			setting["layout"] = layout
 			_store_screen(screen, setting))
 		box.add_child(layout_opt)
 
+		if setting["layout"] == "custom":
+			_add_layout_editor(box, screen, setting, Vector2(sz))
+
 		for slot in setting["windows"].size():
 			box.add_child(_window_slot_option(screen, setting, slot, open))
+
+# Disposition libre : les rectangles déjà réglés pour cet écran, sinon ceux de
+# la disposition prédéfinie qu'on quitte (pour l'ajuster), sinon plein écran.
+func _custom_start_rects(raw, previous_layout: String) -> Array:
+	if raw is Dictionary and raw.get("rects") is Array and not raw["rects"].is_empty():
+		var saved := ScreenConfig.screen_setting({"s": {"layout": "custom", "rects": raw["rects"]}}, "s")
+		return saved["rects"]
+	var preset := ScreenConfig.preset_rects(previous_layout)
+	return preset if not preset.is_empty() else [Rect2(0, 0, 1, 1)]
+
+func _add_layout_editor(box: VBoxContainer, screen: String, setting: Dictionary, screen_size: Vector2) -> void:
+	box.add_child(_hint("Drag a box to move it, its bottom-right corner to resize it, right-click to remove it."))
+	var labels := []
+	for w in setting["windows"]:
+		var t := ""
+		if w is Dictionary:
+			t = String(w.get("title", ""))
+			if t == "":
+				t = String(w.get("app_id", ""))
+		labels.append(t)
+	var editor := LayoutEditor.new()
+	editor.setup(setting["rects"], labels, screen_size)
+	editor.rects_changed.connect(func(rects: Array, removed: int):
+		if removed >= 0 and removed < setting["windows"].size():
+			setting["windows"].remove_at(removed)
+		setting["rects"] = rects
+		_store_screen(screen, setting))
+	box.add_child(editor)
+	if setting["rects"].size() < ScreenConfig.MAX_CUSTOM_WINDOWS:
+		var add := menu._make_btn("Add a window")
+		add.custom_minimum_size = Vector2(200, 36)
+		add.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		add.pressed.connect(func():
+			# Nouvelle case décalée en cascade, pour ne pas recouvrir exactement la précédente.
+			var n: int = setting["rects"].size()
+			var r := ScreenConfig.snap_rect(Rect2(Vector2(0.05, 0.05) * (n % 6) + Vector2(0.1, 0.1), Vector2(0.4, 0.4)))
+			setting["rects"] = setting["rects"] + [r]
+			setting["windows"] = setting["windows"] + [{}]
+			_store_screen(screen, setting))
+		box.add_child(add)
 
 func _window_slot_option(screen: String, setting: Dictionary, slot: int, open: Array) -> OptionButton:
 	var opt := _option()
@@ -209,11 +262,18 @@ func _store_screen(screen: String, setting: Dictionary) -> void:
 	# disposition plus grande les retrouve.
 	var previous = all.get(screen, {})
 	var wins: Array = setting["windows"].duplicate(true)
-	if previous is Dictionary and previous.get("windows") is Array:
+	if setting["layout"] != "custom" and previous is Dictionary and previous.get("windows") is Array:
 		var old: Array = previous["windows"]
 		for i in range(wins.size(), old.size()):
 			wins.append(old[i])
-	all[screen] = {"layout": setting["layout"], "windows": wins}
+	var entry := {"layout": setting["layout"], "windows": wins}
+	# La disposition libre est gardée même sous une disposition prédéfinie :
+	# y revenir la retrouve.
+	if setting["layout"] == "custom" and not setting.get("rects", []).is_empty():
+		entry["rects"] = ScreenConfig.rects_to_json(setting["rects"])
+	elif previous is Dictionary and previous.has("rects"):
+		entry["rects"] = previous["rects"]
+	all[screen] = entry
 	menu._settings[ScreenConfig.SETTINGS_KEY] = all
 	menu._save_settings()
 	menu.secondary_screens_changed.emit(all)
@@ -238,7 +298,8 @@ func get_display_setting() -> Dictionary:
 		"mode": String(menu._settings.get("display_mode", "")),
 	}
 
-func _apply_display(output: String, size: Vector2i, refresh: float) -> void:
+# live = false : rien à changer à l'écran en cours (seul le réglage enregistré change).
+func _apply_display(output: String, size: Vector2i, refresh: float, live := true) -> void:
 	var mode := SystemConfig.format_mode(size.x, size.y, refresh)
 	menu._settings["display_output"] = output
 	menu._settings["display_mode"] = mode
@@ -246,7 +307,8 @@ func _apply_display(output: String, size: Vector2i, refresh: float) -> void:
 	var err := SystemConfig.write_kms_env(output, mode)
 	if err != OK:
 		push_error("page_system: écriture de %s impossible (%s)" % [SystemConfig.kms_env_path(), error_string(err)])
-	_apply_live(output, size, refresh)
+	if live:
+		_apply_live(output, size, refresh)
 	_show_display()
 
 # Écran réellement affiché par la session KMS (publié par le driver).

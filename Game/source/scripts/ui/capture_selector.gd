@@ -5,10 +5,12 @@ extends GameMenu
 ## et affiche ce sélecteur pour choisir entre l'écran et les fenêtres ouvertes.
 ## Le choix est écrit dans cyberrealm-capture-choice, consommé par portal-wlr.
 
-signal target_chosen(choice: String) # "screen" ou app_id/titre de fenêtre
+signal target_chosen(choice: String) # "screen", "screen:<output>" (écran secondaire) ou app_id/titre de fenêtre
 signal selector_cancelled
 
 var compositor: WlrCompositor
+## Écrans secondaires (session KMS) : Callable() -> [{label, choice}] (secondary_screens.gd).
+var extra_screens: Callable
 
 var _options_container: VBoxContainer
 var _title_label: Label
@@ -109,6 +111,12 @@ func _refresh_options() -> void:
 	var screen_btn := _make_button("SCREEN")
 	screen_btn.pressed.connect(func(): target_chosen.emit("screen"))
 	_options_container.add_child(screen_btn)
+	if extra_screens.is_valid():
+		for t in extra_screens.call():
+			var choice: String = t["choice"]
+			var btn := _make_button(String(t["label"]))
+			btn.pressed.connect(func(): target_chosen.emit(choice))
+			_options_container.add_child(btn)
 
 	if not compositor:
 		return

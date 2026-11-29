@@ -32,6 +32,10 @@ Changement de mode à chaud : si le processus modifie `CYBERREALM_KMS_MODE` pend
 display-plane pour ce mode sur le même écran, recrée la swapchain (le premier present fait le modeset),
 prévient la fenêtre racine (rect_changed_callback) et recadre le pointeur. L'ancienne surface est libérée
 2 s plus tard. Mode absent : rien ne change.
+Garde-fou : de 1 s à 2,5 s après le changement, les presents en échec de l'écran sont comptés
+(`surface_set_needs_resize`) ; au-delà de 30 (mode que l'écran n'affiche pas : il clignote à chaque frame),
+retour au mode précédent (`revert_mode`), `CYBERREALM_KMS_MODE` remis à ce mode. Journal :
+« KMS: N presents en échec après le changement de mode ».
 
 Changement d'écran : seulement au démarrage (`CYBERREALM_KMS_OUTPUT`). Le changement à chaud a été tenté
 (2026-11-29) puis retiré, car Mesa (wsi_display, 26.3) ne permet pas de revenir sur un écran déjà utilisé :
@@ -89,6 +93,17 @@ dans l'ordre des index) ; `CYBERREALM_KMS_SECONDARY_SCREENS=0` les ignore. Écra
   même écran : détruire sa swapchain remettrait le CRTC à zéro, et revenir ensuite sur l'écran échoue
   (voir « Changement d'écran »). Le jeu garde donc ses fenêtres secondaires ouvertes toute la partie.
 - Retour de VT : toutes les swapchains sont recréées (2 fois, comme l'écran principal).
+- Clignotement de l'eDP après un changement de mode avec DP-1 actif (2026-11-29, trace drm.debug=0x16) :
+  Godot présente toutes les swapchains en un seul vkQueuePresentKHR. Le patch « retour de VT » marquait
+  TOUTES les swapchains à recréer quand le résultat global valait VK_ERROR_SURFACE_LOST_KHR. Recréer une
+  swapchain qui allait bien retire son framebuffer affiché (`Disabling [CRTC] because [FB] is removed`), son
+  present suivant échoue (`requesting event but off`) ... et les deux écrans se relançaient l'un l'autre sans
+  fin (modesets alternés eDP/DP-1, eDP sous tension/coupé en boucle). Seules les swapchains dont le résultat
+  propre a échoué sont recréées ; « toutes » ne reste que si aucun écran n'a signalé d'échec. Écartés en
+  chemin : pause des autres écrans, extinction du CRTC avant le changement, PSR, capture d'écran.
 
 Côté jeu : `Game/source/scripts/windows/secondary_screens.gd` (fond d'écran = layer wlr background du
 compositeur, + 1 à 4 fenêtres en miroir), réglé dans menu pause > Graphics > Display.
+Partage d'écran : chaque écran secondaire a un output headless « SCREEN-<nom> » dans le compositeur,
+annoncé au seul xdg-desktop-portal-wlr (filtre de globals) ; le sélecteur de capture propose
+« SCREEN <nom> » (choix `screen:SCREEN-<nom>`), alimenté par relecture du viewport de sa fenêtre.

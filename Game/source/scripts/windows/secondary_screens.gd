@@ -30,6 +30,7 @@ void fragment() {
 """
 
 var compositor
+var privacy: Node = null # capture_privacy.gd : fenêtres privées noircies dans la capture
 var win3d: Node3D
 var focus: Node3D # focus_mode.gd : une fenêtre en mode focus n'est pas redimensionnée
 
@@ -91,6 +92,25 @@ func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dicti
 		compositor.set_background_layer_capture(true)
 	_queue_refresh()
 
+## Partage d'écran : un output du compositeur par écran secondaire, que le
+## sélecteur de capture propose (« screen:SCREEN-DP-1 »). Après start_headless.
+func start_capture_outputs() -> void:
+	if not compositor or not compositor.has_method("add_screen_output"):
+		return
+	for scr in _screens:
+		var w: Window = scr["window"]
+		scr["output"] = compositor.add_screen_output(scr["name"], w.size.x, w.size.y)
+	process_mode = Node.PROCESS_MODE_ALWAYS # la capture continue menu pause ouvert
+
+## Cibles du sélecteur de capture : [{label, choice}].
+func get_capture_targets() -> Array:
+	var out := []
+	for scr in _screens:
+		if int(scr["output"]) >= 0:
+			out.append({"label": "SCREEN %s" % scr["name"],
+				"choice": "screen:" + String(compositor.get_screen_output_name(scr["output"]))})
+	return out
+
 ## Nouveaux réglages (clé secondary_screens de settings.json).
 func apply(settings: Dictionary) -> void:
 	_settings = settings
@@ -136,7 +156,7 @@ func _create_screen(index: int, screen_name: String) -> void:
 		w.queue_free()
 		return
 	var scr := {"name": screen_name, "index": index, "window": w, "wallpaper": wallpaper,
-		"slots": slots, "setting": {}, "rects": [], "ids": []}
+		"slots": slots, "setting": {}, "rects": [], "ids": [], "output": -1}
 	w.size_changed.connect(func(): _layout_screen(scr))
 	_screens.append(scr)
 
@@ -159,7 +179,7 @@ func _refresh() -> void:
 			scr["setting"] = setting
 			_rebuild_slots(scr)
 		scr["ids"] = Config.match_windows(setting["windows"], open)
-		var cells := Config.layout_cells(setting["layout"], Vector2(scr["window"].size))
+		var cells := Config.setting_cells(setting, Vector2(scr["window"].size))
 		for i in scr["rects"].size():
 			var id: int = scr["ids"][i]
 			var rect: TextureRect = scr["rects"][i]
@@ -276,7 +296,7 @@ func _rebuild_slots(scr: Dictionary) -> void:
 	for r in scr["rects"]:
 		r.queue_free()
 	scr["rects"] = []
-	for i in Config.layout_count(scr["setting"]["layout"]):
+	for i in scr["setting"]["windows"].size():
 		var rect := TextureRect.new()
 		rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -294,7 +314,7 @@ func _rebuild_slots(scr: Dictionary) -> void:
 
 func _layout_screen(scr: Dictionary) -> void:
 	var w: Window = scr["window"]
-	var cells := Config.layout_cells(String(scr["setting"].get("layout", Config.DEFAULT_LAYOUT)), Vector2(w.size))
+	var cells := Config.setting_cells(scr["setting"], Vector2(w.size))
 	for i in mini(cells.size(), scr["rects"].size()):
 		var rect: TextureRect = scr["rects"][i]
 		rect.position = cells[i].position
@@ -361,3 +381,77 @@ func _update_wallpapers() -> void:
 		var region := Rect2(0, 0, bg["width"], bg["height"]).intersection(full)
 		atlas.region = region if region.has_area() else full
 		rect.texture = atlas
+
+# ── Partage d'écran ──────────────────────────────────────────────────
+# Même principe que present_manager.gd pour l'écran du jeu : relecture
+# asynchrone du viewport de la fenêtre, à chaque frame tant qu'un client
+# capture l'output, sinon une fois par seconde (image fraîche au démarrage
+# d'une capture).
+
+const PRESENT_IDLE_FRAMES := 60
+const MAX_READBACKS_IN_FLIGHT := 2
+
+func _process(_delta: float) -> void:
+	for scr in _screens:
+		var idx: int = scr["output"]
+		if idx < 0:
+			continue
+		var idle: int = scr.get("idle", 0) + 1
+		if compositor.screen_output_has_active_capture(idx) or idle >= PRESENT_IDLE_FRAMES:
+			idle = 0
+			_present_screen(scr)
+		scr["idle"] = idle
+
+func _present_screen(scr: Dictionary) -> void:
+	var w: Window = scr["window"]
+	var now := Time.get_ticks_msec()
+	if scr.get("in_flight", 0) >= MAX_READBACKS_IN_FLIGHT:
+		# Relecture jamais rendue (callback perdu) : on ne bloque pas la capture pour toujours.
+		if now - int(scr.get("asked_ms", 0)) < 1000:
+			return
+		scr["in_flight"] = 0
+	scr["asked_ms"] = now
+	var rd := RenderingServer.get_rendering_device()
+	var tex := RID()
+	if rd != null:
+		tex = RenderingServer.texture_get_rd_texture(RenderingServer.viewport_get_texture(w.get_viewport_rid()))
+	if tex.is_valid():
+		var fmt := rd.texture_get_format(tex)
+		if fmt.format == RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM \
+				or fmt.format == RenderingDevice.DATA_FORMAT_R8G8B8A8_SRGB:
+			var masks := _private_masks(scr, Vector2(fmt.width, fmt.height))
+			if rd.texture_get_data_async(tex, 0, _on_screen_readback.bind(scr, fmt.width, fmt.height, masks)) == OK:
+				scr["in_flight"] = scr.get("in_flight", 0) + 1
+				return
+	# Repli synchrone (format inattendu) : plus coûteux, mais correct.
+	var img := w.get_texture().get_image()
+	if img == null or img.is_empty():
+		return
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	compositor.set_capture_masks(_private_masks(scr, Vector2(img.get_width(), img.get_height())))
+	compositor.present_screen_frame(scr["output"], img.get_data(), img.get_width(), img.get_height())
+
+func _on_screen_readback(data: PackedByteArray, scr: Dictionary, w: int, h: int, masks: Array) -> void:
+	scr["in_flight"] = maxi(int(scr.get("in_flight", 0)) - 1, 0)
+	if data.size() < w * h * 4:
+		return
+	compositor.set_capture_masks(masks)
+	compositor.present_screen_frame(scr["output"], data, w, h)
+
+# Fenêtres privées (Super+Ctrl+H) affichées sur cet écran : leur case en noir.
+func _private_masks(scr: Dictionary, frame_size: Vector2) -> Array:
+	var out := []
+	if privacy == null:
+		return out
+	var w: Window = scr["window"]
+	var k := frame_size / Vector2(maxi(w.size.x, 1), maxi(w.size.y, 1))
+	for i in mini(scr["ids"].size(), scr["rects"].size()):
+		var id: int = scr["ids"][i]
+		var rect: TextureRect = scr["rects"][i]
+		if id < 0 or not rect.visible or not privacy.is_private(id):
+			continue
+		var r := Rect2(rect.position * k, rect.size * k)
+		out.append(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
+	return out
+

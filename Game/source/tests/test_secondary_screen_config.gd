@@ -6,7 +6,7 @@ const Config := preload("res://scripts/secondary_screen_config.gd")
 
 func test_screen_setting_normalise() -> Variant:
 	var s := Config.screen_setting({}, "DP-1")
-	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": []}, "défaut : fond d'écran seul")
+	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": [], "rects": []}, "défaut : fond d'écran seul")
 	if r is String: return r
 	s = Config.screen_setting({"DP-1": {"layout": "columns_2", "windows": [{"app_id": "mpv", "title": "a"}]}}, "DP-1")
 	r = Runner.assert_eq(s["windows"], [{"app_id": "mpv", "title": "a"}, {}], "case manquante complétée")
@@ -20,6 +20,8 @@ func test_screen_setting_normalise() -> Variant:
 func test_layout_cells() -> Variant:
 	var size := Vector2(1920, 1080)
 	for l in Config.LAYOUTS:
+		if l["count"] < 0:
+			continue # disposition libre : testée à part
 		var cells := Config.layout_cells(l["id"], size, 10.0)
 		var r = Runner.assert_eq(cells.size(), l["count"], "%s : nombre de cases" % l["id"])
 		if r is String: return r
@@ -27,6 +29,8 @@ func test_layout_cells() -> Variant:
 		for i in cells.size():
 			r = Runner.assert_true(screen.encloses(cells[i]), "%s : case %d dans l'écran" % [l["id"], i])
 			if r is String: return r
+			if l["id"] == "pip_2":
+				continue # vignette volontairement par-dessus
 			for j in range(i + 1, cells.size()):
 				r = Runner.assert_true(not cells[i].intersects(cells[j]), "%s : cases %d/%d disjointes" % [l["id"], i, j])
 				if r is String: return r
@@ -57,3 +61,25 @@ func test_request_size() -> Variant:
 	r = Runner.assert_true(s.x >= 940 and s.y >= 500, "minimum respecté")
 	if r is String: return r
 	return Runner.assert_approx(float(s.x) / s.y, 636.0 / 534.0, 0.005, "même ratio que la case")
+
+func test_presets_et_libre() -> Variant:
+	var size := Vector2(1920, 1080)
+	for l in Config.LAYOUTS:
+		if l["count"] < 0:
+			continue
+		var r = Runner.assert_eq(Config.layout_cells(l["id"], size).size(), l["count"], "%s : nombre de cases" % l["id"])
+		if r is String: return r
+	var s := Config.screen_setting({"DP-1": {"layout": "custom", "rects": [[0.0, 0.0, 0.5, 1.0], [0.5, 0.5, 0.5, 0.5]], "windows": [{"app_id": "a"}]}}, "DP-1")
+	var r = Runner.assert_eq(s["windows"].size(), 2, "libre : une case par rectangle")
+	if r is String: return r
+	r = Runner.assert_eq(Config.setting_cells(s, size, 0.0), [Rect2(0, 0, 960, 1080), Rect2(960, 540, 960, 540)], "libre : cases en pixels")
+	if r is String: return r
+	s = Config.screen_setting({"DP-1": {"layout": "custom"}}, "DP-1")
+	r = Runner.assert_eq(s["rects"], [Rect2(0, 0, 1, 1)], "libre sans rectangles : plein écran")
+	if r is String: return r
+	r = Runner.assert_eq(Config.snap_rect(Rect2(0.93, -0.1, 0.33, 0.01)), Rect2(0.65, 0.0, 0.35, 0.05), "aimanté et ramené dans l'écran")
+	if r is String: return r
+	r = Runner.assert_eq(Config.preset_rects("columns_2"), [Rect2(0, 0, 0.5, 1), Rect2(0.5, 0, 0.5, 1)], "départ depuis un préréglage")
+	if r is String: return r
+	var json := Config.rects_to_json([Rect2(0.1, 0.2, 0.3, 0.4)])
+	return Runner.assert_eq(Config.screen_setting({"s": {"layout": "custom", "rects": json}}, "s")["rects"], [Rect2(0.1, 0.2, 0.3, 0.4)], "aller-retour JSON")
