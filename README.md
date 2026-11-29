@@ -83,7 +83,8 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   buffer; such surfaces skip the zero-copy focus path (Godot cannot wait on an
   external semaphore). The log line `explicit sync — renderer timeline=…` tells
   what the machine supports. Useful mostly for NVIDIA; on Mesa (RADV), implicit
-  sync already works.
+  sync already works. On NVIDIA the focus zero-copy path is disabled entirely:
+  without implicit sync, no surface can be sampled safely in place.
 - **Spatial window sound** (pause menu → General → *Window sound*) — in
   *Spatial* mode the sound of each app comes from its window in the room (3D,
   fading out with distance); in focus mode the focused window plays at full

@@ -80,6 +80,7 @@ void WlrCompositor::setup_explicit_sync() {
         }
     }
     const bool nvidia = drm_driver == "nvidia-drm";
+    implicit_sync_unreliable = nvidia;
     const char *env = getenv("CYBERREALM_EXPLICIT_SYNC");
     const bool forced_on = env && strcmp(env, "1") == 0;
     const bool forced_off = env && strcmp(env, "0") == 0;

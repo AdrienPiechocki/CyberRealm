@@ -723,6 +723,10 @@ class WlrCompositor : public Node {
     // ── Synchronisation explicite (lot M, explicit_sync.cpp) ────────────
     wlr_linux_drm_syncobj_manager_v1 *syncobj_manager = nullptr;
     bool explicit_sync = false;
+    // Pilote sans synchronisation implicite fiable (NVIDIA propriétaire) : le
+    // zéro-copie du focus lirait le buffer du client sans attendre la fin de
+    // son rendu (scintillement). Fixé par setup_explicit_sync().
+    bool implicit_sync_unreliable = false;
     Dictionary explicit_sync_info;
     wl_listener new_surface_sync_listener{};
     bool new_surface_sync_listening = false;

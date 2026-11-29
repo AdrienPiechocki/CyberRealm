@@ -1358,6 +1358,12 @@ bool WlrCompositor::capture_surface_zero_copy(wlr_surface *surface, Ref<Texture2
         diag_focus("fallback(synchronisation explicite)");
         return false;
     }
+    // Sans synchro implicite (NVIDIA), un client sans syncobj n'offre aucun moyen
+    // de savoir que son rendu est fini : aucune surface n'est sûre en zéro-copie.
+    if (implicit_sync_unreliable) {
+        diag_focus("fallback(pilote sans synchro implicite)");
+        return false;
+    }
     // Pas de partage LAN ni de readback CPU : le zéro-copy n'expose ni mmap
     // (cache.data), ni dma_fd de capture (submit_video_frame). Une fenêtre
     // partagée vidéo / demandée en CPU retombe sur le chemin vulkan.
