@@ -31,10 +31,13 @@ const ARROW_POINTS: Array[Vector2] = [
 	Vector2(0, 0), Vector2(0, 17), Vector2(4, 13), Vector2(7, 20),
 	Vector2(10, 19), Vector2(7, 12), Vector2(12, 12)]
 const ARROW_OUTLINE := 1.5
+# Noir à contour blanc, comme le curseur des applications dans les fenêtres.
+const ARROW_FILL := Color.BLACK
+const ARROW_EDGE := Color.WHITE
 
 class _CursorShape extends Node2D:
 	var points := PackedVector2Array(ARROW_POINTS)
 
 	func _draw() -> void:
-		draw_colored_polygon(points, Color.WHITE)
-		draw_polyline(points + PackedVector2Array([points[0]]), Color.BLACK, ARROW_OUTLINE, true)
+		draw_colored_polygon(points, ARROW_FILL)
+		draw_polyline(points + PackedVector2Array([points[0]]), ARROW_EDGE, ARROW_OUTLINE, true)

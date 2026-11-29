@@ -14,8 +14,8 @@ const CURSOR_SS := 4            # sur-échantillonnage du rendu de la flèche (b
 # 0 / 1 = forcé par l'action force_game. Remis à -1 à chaque entrée en focus distant.
 var game_override := -1
 
-# Flèche de secours : la flèche de BASE du jeu (kms_cursor.gd), rendue une fois en image lissée (contour noir,
-# intérieur blanc, hotspot (0,0)). Affichée pour le pointeur de l'invité sous contrôle, et quand l'application du
+# Flèche de secours : la flèche de BASE du jeu (kms_cursor.gd), rendue une fois en image lissée (couleurs
+# ARROW_FILL / ARROW_EDGE, hotspot (0,0)). Affichée pour le pointeur de l'invité sous contrôle, et quand l'application du
 # propriétaire utilise le curseur système (aucun set_cursor custom) — le cas le plus courant.
 func _make_remote_cursor_fallback() -> ImageTexture:
 	var pts := PackedVector2Array(KmsCursor.ARROW_POINTS)
@@ -25,20 +25,21 @@ func _make_remote_cursor_fallback() -> ImageTexture:
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	for y in h:
 		for x in w:
-			var white := 0
-			var black := 0
+			var fill := 0
+			var edge := 0
 			for sy in CURSOR_SS:
 				for sx in CURSOR_SS:
 					var p := Vector2(x + (sx + 0.5) / CURSOR_SS, y + (sy + 0.5) / CURSOR_SS) - Vector2(1, 1)
 					if _edge_distance(pts, p) <= half:
-						black += 1
+						edge += 1
 					elif Geometry2D.is_point_in_polygon(p, pts):
-						white += 1
+						fill += 1
 			var n := float(CURSOR_SS * CURSOR_SS)
-			var a := (white + black) / n
+			var a := (fill + edge) / n
 			if a > 0.0:
-				var c := white / float(white + black)
-				img.set_pixel(x, y, Color(c, c, c, a))
+				var c := KmsCursor.ARROW_EDGE.lerp(KmsCursor.ARROW_FILL, fill / float(fill + edge))
+				c.a = a
+				img.set_pixel(x, y, c)
 	return ImageTexture.create_from_image(img)
 
 static func _edge_distance(pts: PackedVector2Array, p: Vector2) -> float:
