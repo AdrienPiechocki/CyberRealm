@@ -284,7 +284,7 @@ void WlrCompositor::on_surface_commit(wl_listener *listener, void *data) {
             // (ex. Firefox), sinon on l'écraserait avec la taille par défaut.
             wlr_xdg_toplevel_set_fullscreen(ws->toplevel, true);
             wlr_xdg_toplevel_set_size(ws->toplevel, vw, vh);
-        } else if (ws->toplevel->requested.maximized) {
+        } else if (ws->toplevel->requested.maximized && !self->deny_maximize) {
             // Le client a lui-même demandé d'ouvrir maximisé avant le commit
             // initial (restauration d'une session) : on l'honore.
             wlr_xdg_toplevel_set_maximized(ws->toplevel, true);
@@ -295,6 +295,8 @@ void WlrCompositor::on_surface_commit(wl_listener *listener, void *data) {
             // propre taille préférée (ex. un dialogue polkit s'ouvre petit,
             // pas en plein viewport). Ne plus imposer maximize + taille du
             // viewport, sinon TOUTES les fenêtres s'ouvrent plein écran.
+            // Même chemin pour un maximize demandé en mode focus (refusé,
+            // cf. set_deny_maximize) : le client reprend sa taille normale.
         }
         // Si une décoration xdg-decoration-v1 attend encore sa confirmation
         // de mode (request_mode reçu avant le premier commit), c'est ici
@@ -386,8 +388,10 @@ void WlrCompositor::on_request_maximize(wl_listener *listener, void *data) {
         mh = (int)vr.size.y;
     }
 
-    wlr_xdg_toplevel_set_maximized(toplevel, toplevel->requested.maximized);
-    if (toplevel->requested.maximized) {
+    // Mode focus : refus (le configure répond « non maximisé »).
+    bool maximized = toplevel->requested.maximized && !ws->owner->deny_maximize;
+    wlr_xdg_toplevel_set_maximized(toplevel, maximized);
+    if (maximized) {
         wlr_xdg_toplevel_set_size(toplevel, mw, mh);
     }
     wlr_xdg_surface_schedule_configure(toplevel->base);
@@ -737,6 +741,10 @@ bool WlrCompositor::is_window_fullscreen_requested(int window_id) {
         return false;
     }
     return ws->toplevel->requested.fullscreen;
+}
+
+void WlrCompositor::set_deny_maximize(bool deny) {
+    deny_maximize = deny;
 }
 
 int WlrCompositor::get_window_parent_id(int window_id) {

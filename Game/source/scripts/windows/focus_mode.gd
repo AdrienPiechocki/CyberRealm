@@ -296,6 +296,39 @@ func _maximize_window(id: int) -> void:
 	compositor.set_window_size(id, int(vp_size.x), int(vp_size.y))
 	focus_maximized[id] = true
 
+# Part du viewport que vise une fenêtre ouverte pendant le focus trop grande
+# pour y tenir.
+const OPENED_DURING_FIT_RATIO := 0.85
+
+# Fenêtre ouverte PENDANT le focus : elle s'affiche flottante, à sa taille
+# propre, sous sa barre de titre. Un client qui s'ouvre à la taille de l'écran
+# (Kate, Dolphin… restaurent leur dernière taille, sans état maximisé xdg)
+# dépasse la zone disponible : l'overlay le réduirait (image floue) et le
+# décalerait. On lui demande une fois une taille qui tient dans le viewport.
+func _fit_opened_during(id: int) -> void:
+	if not focus_opened_during.has(id) or id == focus_fullscreen_id:
+		return
+	var st := _state(id)
+	if st.get("fit_requested", false):
+		return
+	var geo: Dictionary = compositor.get_window_geometry(id)
+	var content := Vector2(geo.get("width", 0), geo.get("height", 0))
+	if content.x <= 0.0 or content.y <= 0.0:
+		return
+	var scale := 1.0
+	if windows != null and windows.has_method("window_capture_scale"):
+		scale = windows.window_capture_scale(id)
+	var fit := get_viewport().get_visible_rect().size
+	fit.y -= TitlebarModule.titlebar_h()
+	var logical := content / scale
+	if logical.x <= fit.x and logical.y <= fit.y:
+		return
+	st["fit_requested"] = true
+	var target := Vector2(
+		minf(logical.x, fit.x * OPENED_DURING_FIT_RATIO),
+		minf(logical.y, fit.y * OPENED_DURING_FIT_RATIO)) * scale
+	compositor.set_window_size(id, int(target.x), int(target.y))
+
 # Restaure la taille d'origine d'une fenêtre maximisée (no-op sinon).
 func _restore_window_size(id: int) -> void:
 	if not focus_maximized.has(id):
@@ -316,6 +349,11 @@ func enter_focus(id: int) -> void:
 	var entering := not focus_mode
 	if not entering:
 		focus_opened_during[id] = true
+	else:
+		# Les fenêtres ouvertes pendant le focus s'affichent à leur taille
+		# propre : une ouverture maximisée (taille du viewport) serait réduite
+		# à l'affichage. Le compositeur refuse le maximize jusqu'à la sortie.
+		compositor.set_deny_maximize(true)
 	focus_mode = true
 	focus_stack.append(id)
 	# Le quad 3D garde sa taille pendant le focus (voir windows.focus_frozen).
@@ -406,6 +444,7 @@ func enter_focus(id: int) -> void:
 	# Le premier layout a eu lieu avant la barre : le refaire pour que le
 	# centrage de l'ensemble (barre + contenu) s'applique dès l'ouverture.
 	_refresh_rect_layout(id)
+	_fit_opened_during(id)
 
 	# Cacher le quad 3D, l'overlay 2D prend le relais
 	# windows.set_quad_visible(id, false)
@@ -591,6 +630,7 @@ func on_window_texture_updated(id: int, texture: Texture2D, width: int, height: 
 		if fmat:
 			fmat.set_shader_parameter("content_size", st["content_size"])
 			fmat.set_shader_parameter("opaque_mode", windows.get_window_translucent(id) != 1)
+	_fit_opened_during(id)
 	# Nouvelle fenêtre / resize : ajuster la taille de l'overlay des fenêtres
 	# non plein écran à la nouvelle taille de surface.
 	_refresh_rect_layout(id)
@@ -886,6 +926,7 @@ func _raise_window(id: int) -> void:
 			bar.z_index = FOCUS_Z_BASE + i + 1
 
 func _reset_focus_ui() -> void:
+	compositor.set_deny_maximize(false)
 	# Une sélection de zone en cours est annulée : la sortie du mode focus
 	# doit remettre l'écran (et le pointer-lock) dans son état normal.
 	if zone_select_active:

@@ -1048,6 +1048,11 @@ private:
     void set_window_size(int window_id, int width, int height);
     void set_window_fullscreen(int window_id, bool fullscreen);
     bool is_window_fullscreen_requested(int window_id);
+    // Mode focus : les fenêtres y sont affichées en overlay à leur taille
+    // propre. Une fenêtre qui s'ouvre (ou se met) maximisée prendrait la
+    // taille du viewport et serait réduite à l'affichage : tant que ce
+    // drapeau est levé, la demande de maximize du client est refusée.
+    void set_deny_maximize(bool deny);
     // Fenêtre parente (xdg_toplevel.set_parent : boîte de dialogue…), -1 si aucune.
     int get_window_parent_id(int window_id);
     // Comment relancer le processus `pid` (reprise de session) : argv, cwd, exe,
@@ -1104,6 +1109,8 @@ private:
     // qui écrase le FPS. Désactivée par défaut, activée par lan_manager dès
     // qu'une fenêtre partagée est réellement streamée.
     bool cpu_capture_requested = false;
+    // Cf. set_deny_maximize.
+    bool deny_maximize = false;
 
     // --- Portal backend (XDG_CURRENT_DESKTOP) ---------------------------
     // "dwl:wlr" : le daemon xdg-desktop-portal split sur ':' et cherche

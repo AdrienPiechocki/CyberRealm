@@ -41,6 +41,11 @@ func is_window_fullscreen_requested(id: int) -> bool:
 func set_window_fullscreen(id: int, fs: bool) -> void:
 	fullscreen_calls.append([id, fs])
 
+var deny_maximize := false
+
+func set_deny_maximize(deny: bool) -> void:
+	deny_maximize = deny
+
 func set_window_keyboard_focus(_id: int) -> void:
 	pass
 
@@ -77,8 +82,13 @@ func is_drag_active() -> bool:
 func get_popup_geometry(_id: int) -> Dictionary:
 	return {"x": 0, "y": 0}
 
-func get_window_geometry(_id: int) -> Dictionary:
-	return {"x": 0, "y": 0, "width": 800, "height": 600}
+# id -> Vector2 : taille de contenu imposée (sinon 800x600).
+var geometry_sizes: Dictionary = {}
+var size_calls: Array = []
+
+func get_window_geometry(id: int) -> Dictionary:
+	var sz: Vector2 = geometry_sizes.get(id, Vector2(800, 600))
+	return {"x": 0, "y": 0, "width": int(sz.x), "height": int(sz.y)}
 
 func get_window_cursor(_id: int) -> int:
 	return 0
@@ -86,8 +96,8 @@ func get_window_cursor(_id: int) -> int:
 func set_window_pointer(_window_id: int, _hotspot_x: float, _hotspot_y: float, _locked: bool) -> void:
 	pass
 
-func set_window_size(_id: int, _w: int, _h: int) -> void:
-	pass
+func set_window_size(id: int, w: int, h: int) -> void:
+	size_calls.append([id, w, h])
 
 func shutdown_apps() -> void:
 	pass

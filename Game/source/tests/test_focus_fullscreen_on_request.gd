@@ -476,3 +476,36 @@ func test_promotion_si_sommet_demande() -> Variant:
 	if _fail(r): return r
 	_teardown()
 	return true
+
+## Fenêtre ouverte pendant le focus à la taille de l'écran (Kate restaure sa
+## dernière taille) : redimensionnée UNE fois pour tenir sous sa barre de titre.
+func test_fenetre_ouverte_pendant_trop_grande_est_reduite() -> Variant:
+	if _setup() != true: return "setup"
+	var vp: Vector2 = focus.get_viewport().get_visible_rect().size
+	var id := 70
+	focus.focus_opened_during[id] = true
+	comp.geometry_sizes[id] = vp
+	focus._fit_opened_during(id)
+	var r = Runner.assert_eq(comp.size_calls.size(), 1, "un redimensionnement demandé")
+	if _fail(r): _teardown(); return r
+	var call: Array = comp.size_calls[0]
+	r = Runner.assert_true(call[1] < vp.x and call[2] < vp.y - focus.titlebar_h(),
+		"la nouvelle taille tient dans le viewport sous la barre : %s" % [call])
+	if _fail(r): _teardown(); return r
+	focus._fit_opened_during(id)
+	r = Runner.assert_eq(comp.size_calls.size(), 1, "pas de nouvelle demande ensuite")
+	_teardown()
+	return r
+
+## Petite fenêtre ouverte pendant le focus, ou fenêtre déjà là avant : intacte.
+func test_fenetre_qui_tient_ou_d_avant_le_focus_intacte() -> Variant:
+	if _setup() != true: return "setup"
+	var vp: Vector2 = focus.get_viewport().get_visible_rect().size
+	focus.focus_opened_during[71] = true
+	comp.geometry_sizes[71] = vp * 0.5
+	focus._fit_opened_during(71)
+	comp.geometry_sizes[72] = vp * 2.0
+	focus._fit_opened_during(72)
+	var r = Runner.assert_eq(comp.size_calls.size(), 0, "aucun redimensionnement")
+	_teardown()
+	return r
