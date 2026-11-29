@@ -295,3 +295,25 @@ func test_radial_share_only_in_session():
 	if not session.has("share"):
 		return "SHARE absent en session"
 	return true
+
+## Menu des fenêtres : bouton SHARE masqué et action ignorée hors session ; visible et active en session.
+func test_window_menu_share_only_in_session():
+	var player: Node = (load("res://scenes/player.tscn") as PackedScene).instantiate()
+	add_child(player)
+	var menu: Node = player.get_node("WindowMenuLayer/WindowMenu")
+	var shared: Array = []
+	menu.action_share.connect(func(wid): shared.append(wid))
+	menu.selected_window_id = 5
+	menu.set_share_available(false)
+	var solo_visible: bool = menu._share_button.visible
+	menu._on_action("action_share")
+	var solo_shared := shared.duplicate()
+	menu.set_share_available(true)
+	var session_visible: bool = menu._share_button.visible
+	menu._on_action("action_share")
+	player.free()
+	if solo_visible or not solo_shared.is_empty():
+		return "SHARE proposé ou actif hors session"
+	if not session_visible or shared != [5]:
+		return "SHARE absent ou inactif en session (%s)" % [shared]
+	return true

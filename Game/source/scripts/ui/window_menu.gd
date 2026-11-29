@@ -23,6 +23,8 @@ var selected_window_id := -1
 var tab_buttons: Dictionary = {} # window_id -> Button
 var action_buttons: Array[Button] = []
 var _share_button: Button
+## Session multijoueur en cours : le bouton SHARE n'existe qu'en session (aucun pair à qui partager en solo).
+var share_available := false
 var _grab_button: Button
 
 var _get_texture_func: Callable # Callable(window_id) -> Texture2D
@@ -115,10 +117,17 @@ func _build_action_buttons() -> void:
 		btn.pressed.connect(func(): _on_action(sig_name))
 		if sig_name == "action_share":
 			_share_button = btn
+			btn.visible = share_available
 		elif sig_name == "action_grab":
 			_grab_button = btn
 		actions_container.add_child(btn)
 		action_buttons.append(btn)
+
+## Posé par wayland_room à chaque changement d'état de la session.
+func set_share_available(on: bool) -> void:
+	share_available = on
+	if _share_button != null:
+		_share_button.visible = on
 
 func _on_action(sig_name: String) -> void:
 	# La capture ne dépend d'aucune fenêtre : fonctionne même sans sélection.
@@ -140,6 +149,8 @@ func _on_action(sig_name: String) -> void:
 		"action_pin":
 			action_pin.emit(selected_window_id)
 		"action_share":
+			if not share_available:
+				return
 			action_share.emit(selected_window_id)
 			_update_share_label()
 		"action_quit":

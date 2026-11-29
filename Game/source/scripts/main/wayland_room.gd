@@ -850,6 +850,9 @@ func _ready() -> void:
 	chat_box.bubbles_enabled = Callable(pause_menu, "is_chat_bubbles_enabled")
 	chat_box.typing_changed.connect(func(typing: bool): player.chat_typing = typing)
 	lan.session_state_changed.connect(func(active: bool): radial_menu.social_available = active)
+	# Partage de fenêtre : seulement en session (bouton SHARE du menu fenêtres, raccourci share_window, radial).
+	window_menu.set_share_available(lan.is_session_active())
+	lan.session_state_changed.connect(window_menu.set_share_available)
 	# Son des fenêtres : spatialisé (option) et partagé par fenêtre (scripts/main/window_audio.gd).
 	window_audio = Node.new()
 	window_audio.name = "WindowAudio"
@@ -1348,7 +1351,8 @@ func _process(delta: float) -> void:
 			compositor.close_window(focus.get_focus_window_id())
 			return
 		# Partage de la fenêtre focalisée (locale seulement : une fenêtre distante n'est pas la nôtre).
-		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("share_window", true):
+		if not inhibited and not focus.is_remote() and lan.is_session_active() \
+				and Input.is_action_just_pressed("share_window", true):
 			var fid: int = focus.get_focus_window_id()
 			if fid != -1:
 				var on: bool = not win3d.is_window_shared(fid)
@@ -1483,7 +1487,7 @@ func _process(delta: float) -> void:
 
 	# S en visant une fenêtre LOCALE → basculer le partage screenshare
 	# (visibilité chez les autres joueurs, aucune interaction distante).
-	if Input.is_action_just_pressed("share_window", true) and not interact_mode_active:
+	if lan.is_session_active() and Input.is_action_just_pressed("share_window", true) and not interact_mode_active:
 		var target := _raycast_window_target(_aim_pos())
 		if target.has("local"):
 			win3d.set_window_shared(target["local"], not win3d.is_window_shared(target["local"]))
@@ -1728,7 +1732,9 @@ func _on_window_menu_pin(wid: int) -> void:
 
 func _on_window_menu_share(wid: int) -> void:
 	# Partage « screenshare » : on ne fait que basculer la visibilité du quad
-	# chez les autres joueurs — aucune interaction distante possible.
+	# chez les autres joueurs — aucune interaction distante possible. Seulement en session.
+	if not lan.is_session_active():
+		return
 	win3d.set_window_shared(wid, not win3d.is_window_shared(wid))
 	window_menu.hide_menu()
 
@@ -2108,7 +2114,7 @@ func _on_radial_action(action: String) -> void:
 			pins.toggle_zoom()
 		"share":
 			var target := _raycast_window_target(_aim_pos())
-			if target.has("local"):
+			if target.has("local") and lan.is_session_active():
 				win3d.set_window_shared(target["local"], not win3d.is_window_shared(target["local"]))
 		"hide":
 			var target := _raycast_window_target(_aim_pos())
