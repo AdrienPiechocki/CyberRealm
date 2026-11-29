@@ -215,6 +215,9 @@ func _init() -> void:
 	add_child(zone_select)
 
 func _process(delta: float) -> void:
+	# Hors du if : rétablit aussi le rendu 3D si le focus s'est terminé par
+	# un chemin qui n'est pas passé par _hide_world_occluder.
+	occlusion._sync_world_render()
 	if focus_mode:
 		titlebar._sync_active_fullscreen()
 		occlusion._update_world_occluder()

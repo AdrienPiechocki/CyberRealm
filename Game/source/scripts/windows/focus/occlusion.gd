@@ -48,6 +48,34 @@ var _alpha_probe_deadline := 0.0
 var _alpha_probing := false
 var _occluder_suspended := false
 
+# ── Coupure du rendu 3D derrière un focus opaque ─────────────────────
+# L'occludeur ne retire que la géométrie vue par la caméra : passes d'ombres,
+# tri, mise à jour d'occlusion (Embree) et soumission Vulkan continuaient de
+# tourner. Mesuré au profileur (perf, 2026-11-29) : ~60 % du thread principal
+# restait dans le rendu 3D en focus sur une fenêtre opaque, quasi autant que
+# monde visible. Tant que l'occludeur est actif (overlay opaque qui couvre la
+# vue), on coupe donc tout le rendu 3D du viewport principal ; la 2D
+# (overlays, PiP, curseur) et la relecture du viewport pour OBS continuent.
+# L'occludeur reste le seul signal « opaque plein écran » : sonde de
+# translucidité, fermeture de fenêtre et sortie du focus passent déjà par
+# _hide_world_occluder, qui rétablit le rendu dans la même frame.
+# Les zones non couvertes (letterbox du focus distant, fenêtre maximisée
+# déplacée) montrent la couleur de fond par défaut au lieu du ciel.
+const FOCUS_DISABLES_3D := true
+
+func _set_world_render_disabled(disabled: bool) -> void:
+	var vp := get_viewport()
+	if vp == null or vp.disable_3d == disabled:
+		return
+	vp.disable_3d = disabled
+	print("[focus] rendu 3D du monde %s" % ("coupé (overlay opaque)" if disabled else "rétabli"))
+
+# Appelé chaque frame par FocusMode._process.
+func _sync_world_render() -> void:
+	_set_world_render_disabled(FOCUS_DISABLES_3D and fm.focus_mode
+			and fm._world_occluder != null and is_instance_valid(fm._world_occluder)
+			and fm._world_occluder.visible)
+
 func _ensure_world_occluder() -> void:
 	if fm._world_occluder != null and is_instance_valid(fm._world_occluder):
 		return
@@ -280,6 +308,10 @@ func _suspend_occlusion_after_focus() -> void:
 # la sortie du focus (fenêtre fermée, sonde de translucidité). Sans la
 # suspension, le niveau disparaît pendant ces frames.
 func _hide_world_occluder() -> void:
+	# Rétablir le rendu 3D dès la frame où l'occludeur disparaît (et non à la
+	# frame suivante via _sync_world_render) : l'overlay peut être retiré
+	# dans cette même frame, le monde doit déjà être dessiné derrière.
+	_set_world_render_disabled(false)
 	if fm._world_occluder == null or not is_instance_valid(fm._world_occluder):
 		return
 	if fm._world_occluder.visible:
