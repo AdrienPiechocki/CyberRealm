@@ -125,10 +125,10 @@ index 0000000..1a056f2
 +Return("source_files")
 diff --git a/platform/linuxbsd/kms/display_server_kms.cpp b/platform/linuxbsd/kms/display_server_kms.cpp
 new file mode 100644
-index 0000000..36bd2d8
+index 0000000..889e507
 --- /dev/null
 +++ b/platform/linuxbsd/kms/display_server_kms.cpp
-@@ -0,0 +1,438 @@
+@@ -0,0 +1,509 @@
 +#ifdef KMS_ENABLED
 +
 +#include "display_server_kms.h"
@@ -263,6 +263,7 @@ index 0000000..36bd2d8
 +		seat.dispatch(0);
 +	}
 +	_try_reacquire_display();
++	_check_mode_request();
 +	if (seat.is_active()) {
 +		input.process();
 +	}
@@ -303,6 +304,78 @@ index 0000000..36bd2d8
 +#endif
 +}
 +
++static String _connector_name(drmModeConnector *p_connector) {
++	return vformat("%s-%d", String::utf8(drmModeGetConnectorTypeName(p_connector->connector_type)), (int)p_connector->connector_type_id);
++}
++
++String DisplayServerKMS::_connector_name_by_id(uint32_t p_connector_id) const {
++	String name;
++	if (drmModeConnector *c = drmModeGetConnectorCurrent(drm_fd, p_connector_id)) {
++		name = _connector_name(c);
++		drmModeFreeConnector(c);
++	}
++	return name;
++}
++
++void DisplayServerKMS::_publish_current_output() {
++	OS::get_singleton()->set_environment("CYBERREALM_KMS_CURRENT_OUTPUT", _connector_name_by_id(drm_connector_id));
++}
++
++void DisplayServerKMS::_check_mode_request() {
++#if defined(VULKAN_ENABLED) && defined(RD_ENABLED)
++	if (!rendering_context || rendering_driver != "vulkan") {
++		return;
++	}
++	RenderingContextDriverVulkanKMS *ctx = static_cast<RenderingContextDriverVulkanKMS *>(rendering_context);
++	uint64_t now = OS::get_singleton()->get_ticks_usec();
++	if (retired_surface_free_usec && now >= retired_surface_free_usec) {
++		// La swapchain a été recréée sur la nouvelle surface depuis longtemps.
++		retired_surface_free_usec = 0;
++		ctx->destroy_retired_surface();
++	}
++	const char *env = getenv("CYBERREALM_KMS_MODE");
++	String mode_str = String::utf8(env ? env : "");
++	if (mode_str == String::utf8(applied_mode_env.get_data() ? applied_mode_env.get_data() : "")) {
++		return;
++	}
++	// Hors session (VT), écran pas encore repris ou changement en cours : on réessaiera.
++	if (!seat.is_active() || display_pending || ctx->has_retired_surface()) {
++		return;
++	}
++	applied_mode_env = mode_str.utf8();
++	if (mode_str.is_empty()) {
++		return; // retour à l'automatique : appliqué au prochain démarrage
++	}
++	Vector<String> hz_split = mode_str.split("@");
++	Vector<String> wh = hz_split[0].split("x");
++	if (wh.size() != 2 || !wh[0].is_valid_int() || !wh[1].is_valid_int()) {
++		WARN_PRINT(vformat("KMS: CYBERREALM_KMS_MODE='%s' invalide (attendu WxH ou WxH@Hz).", mode_str));
++		return;
++	}
++	uint32_t refresh_mhz = 0;
++	if (hz_split.size() > 1 && hz_split[1].is_valid_float()) {
++		refresh_mhz = uint32_t(hz_split[1].to_float() * 1000.0);
++	}
++	if (!ctx->change_mode(DisplayServerEnums::MAIN_WINDOW_ID, wh[0].to_int(), wh[1].to_int(), refresh_mhz)) {
++		return;
++	}
++	display_size = ctx->get_display_size();
++	if (ctx->get_display_refresh_mhz() > 0) {
++		refresh_rate = ctx->get_display_refresh_mhz() / 1000.0f;
++	}
++	print_line(vformat("KMS: changement de mode -> %dx%d@%.2f Hz", display_size.x, display_size.y, refresh_rate));
++	// Recrée la swapchain sur la nouvelle surface ; même relance qu'au retour de VT
++	// (une swapchain recréée trop tôt n'était parfois pas modesettée).
++	rendering_context->window_set_size(DisplayServerEnums::MAIN_WINDOW_ID, display_size.x, display_size.y);
++	display_kick_usec = now + 700000;
++	retired_surface_free_usec = now + 2000000;
++	input.set_bounds(display_size);
++	if (rect_changed_callback.is_valid()) {
++		rect_changed_callback.call(Rect2i(Point2i(), display_size));
++	}
++#endif
++}
++
 +void DisplayServerKMS::_seat_disable(void *p_user) {
 +	DisplayServerKMS *self = static_cast<DisplayServerKMS *>(p_user);
 +	print_line("KMS: session désactivée (changement de VT)");
@@ -335,10 +408,6 @@ index 0000000..36bd2d8
 +		self->display_pending_since_usec = OS::get_singleton()->get_ticks_usec();
 +	}
 +#endif
-+}
-+
-+static String _connector_name(drmModeConnector *p_connector) {
-+	return vformat("%s-%d", String::utf8(drmModeGetConnectorTypeName(p_connector->connector_type)), (int)p_connector->connector_type_id);
 +}
 +
 +static bool _connector_is_internal(drmModeConnector *p_connector) {
@@ -490,6 +559,7 @@ index 0000000..36bd2d8
 +	// mode de l'écran est pris (les fenêtres clientes ne sont pas rééchelonnées : sur un écran
 +	// plus dense que d'habitude le texte des fenêtres paraît plus flou).
 +	String mode_env = OS::get_singleton()->get_environment("CYBERREALM_KMS_MODE");
++	applied_mode_env = mode_env.utf8(); // valeur de départ : pas un changement
 +	if (!mode_env.is_empty()) {
 +		Vector<String> hz_split = mode_env.split("@");
 +		Vector<String> wh = hz_split[0].split("x");
@@ -534,6 +604,7 @@ index 0000000..36bd2d8
 +	}
 +
 +	print_line(vformat("KMS: %dx%d@%.2f Hz", display_size.x, display_size.y, refresh_rate));
++	_publish_current_output();
 +	watchdog.start();
 +	r_error = OK;
 +#else
@@ -569,10 +640,10 @@ index 0000000..36bd2d8
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/display_server_kms.h b/platform/linuxbsd/kms/display_server_kms.h
 new file mode 100644
-index 0000000..c6b68a2
+index 0000000..6bb181e
 --- /dev/null
 +++ b/platform/linuxbsd/kms/display_server_kms.h
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,253 @@
 +/**************************************************************************/
 +/*  display_server_kms.h                                             */
 +/**************************************************************************/
@@ -639,6 +710,7 @@ index 0000000..c6b68a2
 +	NativeMenu *native_menu = nullptr;
 +	Callable input_event_callback;
 +	Callable window_event_callback;
++	Callable rect_changed_callback;
 +
 +	KMSSeat seat;
 +	KMSWatchdog watchdog; // filet contre les gels (retour de VT)
@@ -657,6 +729,16 @@ index 0000000..c6b68a2
 +	uint64_t display_pending_since_usec = 0;
 +	uint64_t display_kick_usec = 0; // 2e recréation de la swapchain, après le retour de VT
 +	void _try_reacquire_display();
++	// Changement de mode à chaud : le jeu modifie CYBERREALM_KMS_MODE (« WxH[@Hz] »,
++	// la même variable qu'au démarrage) ; process_events applique la nouvelle valeur.
++	CharString applied_mode_env;
++	uint64_t retired_surface_free_usec = 0; // libération de la surface de l'ancien mode
++	// L'écran ne change qu'au démarrage (CYBERREALM_KMS_OUTPUT) : à chaud, Mesa
++	// (wsi_display) refuse de revenir sur un écran déjà utilisé (cf. kms-display-driver.md).
++	String _connector_name_by_id(uint32_t p_connector_id) const;
++	// CYBERREALM_KMS_CURRENT_OUTPUT : écran réellement utilisé, lu par le jeu.
++	void _publish_current_output();
++	void _check_mode_request();
 +	String drm_path;
 +	uint32_t drm_connector_id = 0;
 +	Size2i display_size;
@@ -701,7 +783,7 @@ index 0000000..c6b68a2
 +	void window_attach_instance_id(ObjectID p_instance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override {}
 +	ObjectID window_get_attached_instance_id(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return ObjectID(); }
 +
-+	void window_set_rect_changed_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override {}
++	void window_set_rect_changed_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { rect_changed_callback = p_callable; }
 +
 +	void window_set_window_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override { window_event_callback = p_callable; }
 +
@@ -1341,10 +1423,10 @@ index 0000000..5508180
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/kms_input.h b/platform/linuxbsd/kms/kms_input.h
 new file mode 100644
-index 0000000..4cd80ca
+index 0000000..9c94a05
 --- /dev/null
 +++ b/platform/linuxbsd/kms/kms_input.h
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,107 @@
 +#pragma once
 +
 +#ifdef KMS_ENABLED
@@ -1435,6 +1517,14 @@ index 0000000..4cd80ca
 +		pointer_mode = p_mode;
 +	}
 +	Point2i get_pointer_position() const { return Point2i(pointer_pos); }
++	// Nouvelle taille d'écran (changement de mode) : pointeur gardé à la même
++	// position relative.
++	void set_bounds(const Vector2i &p_bounds) {
++		if (bounds.x > 0 && bounds.y > 0) {
++			pointer_pos = pointer_pos * Vector2(p_bounds) / Vector2(bounds);
++		}
++		bounds = p_bounds;
++	}
 +	// Input.warp_mouse : déplace le pointeur sans émettre de mouvement (comme
 +	// Wayland). Le curseur logiciel lit mouse_get_position() chaque frame.
 +	void warp_pointer(const Point2i &p_pos);
@@ -1825,10 +1915,10 @@ index 0000000..845ca10
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.cpp b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.cpp
 new file mode 100644
-index 0000000..a8ce27e
+index 0000000..732e3f0
 --- /dev/null
 +++ b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.cpp
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,229 @@
 +#ifdef VULKAN_ENABLED
 +#ifdef KMS_ENABLED
 +
@@ -1899,27 +1989,52 @@ index 0000000..a8ce27e
 +		ERR_FAIL_V_MSG(SurfaceID(), vformat("KMS: vkAcquireDrmDisplayEXT a échoué (%d). Le fd est-il DRM master ?", (int)err));
 +	}
 +
-+	// Choix du mode : demandé, sinon plus grande surface puis plus haut refresh.
-+	uint32_t mode_count = 0;
-+	vkGetDisplayModePropertiesKHR(pd, display, &mode_count, nullptr);
-+	TightLocalVector<VkDisplayModePropertiesKHR> modes;
-+	modes.resize(mode_count);
-+	vkGetDisplayModePropertiesKHR(pd, display, &mode_count, modes.ptr());
-+	ERR_FAIL_COND_V_MSG(mode_count == 0, SurfaceID(), "KMS: l'écran n'expose aucun mode.");
++	display_pd = pd;
++	int best = _pick_mode(display, wpd->width, wpd->height, wpd->refresh_mhz, true);
++	ERR_FAIL_COND_V_MSG(best < 0, SurfaceID(), "KMS: aucun mode utilisable.");
++	VkDisplayModeKHR mode = modes_cache[best].displayMode;
++	VkExtent2D extent = modes_cache[best].parameters.visibleRegion;
 +
++	display_plane_index = _find_plane(display);
++	ERR_FAIL_COND_V_MSG(display_plane_index == UINT32_MAX, SurfaceID(), "KMS: aucun plan DRM compatible.");
++
++	VkSurfaceKHR vk_surface = _create_plane_surface(mode, extent, display_plane_index);
++	ERR_FAIL_COND_V(vk_surface == VK_NULL_HANDLE, SurfaceID());
++
++	connector_id = connector;
++	display_device_index = pd_index;
++	display_size = Vector2i(extent.width, extent.height);
++	display_refresh_mhz = modes_cache[best].parameters.refreshRate;
++	current_mode = mode;
++
++	Surface *surface = memnew(Surface);
++	surface->vk_surface = vk_surface;
++	surface->width = extent.width;
++	surface->height = extent.height;
++	return SurfaceID(surface);
++}
++
++int RenderingContextDriverVulkanKMS::_pick_mode(VkDisplayKHR p_display, uint32_t p_width, uint32_t p_height, uint32_t p_refresh_mhz, bool p_fallback) {
++	uint32_t mode_count = 0;
++	vkGetDisplayModePropertiesKHR(display_pd, p_display, &mode_count, nullptr);
++	modes_cache.resize(mode_count);
++	vkGetDisplayModePropertiesKHR(display_pd, p_display, &mode_count, modes_cache.ptr());
++	ERR_FAIL_COND_V_MSG(mode_count == 0, -1, "KMS: l'écran n'expose aucun mode.");
++
++	// Mode demandé (fréquence la plus proche, sinon la plus haute), sinon,
++	// si p_fallback, plus grande surface puis plus haut refresh.
 +	int best = -1;
 +	uint64_t best_score = 0;
-+	for (int pass = 0; pass < 2 && best < 0; pass++) {
-+		// Passe 0 : mode demandé ; passe 1 : repli sur le meilleur mode disponible.
-+		bool constrained = pass == 0 && wpd->width && wpd->height;
++	for (int pass = 0; pass < (p_fallback ? 2 : 1) && best < 0; pass++) {
++		bool constrained = pass == 0 && p_width && p_height;
 +		for (uint32_t i = 0; i < mode_count; i++) {
-+			const VkDisplayModeParametersKHR &p = modes[i].parameters;
++			const VkDisplayModeParametersKHR &p = modes_cache[i].parameters;
 +			uint64_t score = (uint64_t)p.visibleRegion.width * p.visibleRegion.height * 1000000ULL + p.refreshRate;
 +			if (constrained) {
-+				if (p.visibleRegion.width != wpd->width || p.visibleRegion.height != wpd->height) {
++				if (p.visibleRegion.width != p_width || p.visibleRegion.height != p_height) {
 +					continue;
 +				}
-+				score = wpd->refresh_mhz ? (uint64_t)(1ULL << 62) - (uint64_t)abs((int)p.refreshRate - (int)wpd->refresh_mhz) : p.refreshRate;
++				score = p_refresh_mhz ? (uint64_t)(1ULL << 62) - (uint64_t)abs((int)p.refreshRate - (int)p_refresh_mhz) : p.refreshRate;
 +			}
 +			if (best < 0 || score > best_score) {
 +				best = (int)i;
@@ -1927,56 +2042,83 @@ index 0000000..a8ce27e
 +			}
 +		}
 +		if (best < 0 && constrained) {
-+			WARN_PRINT(vformat("KMS: mode %dx%d introuvable, repli sur le meilleur mode.", (int)wpd->width, (int)wpd->height));
++			WARN_PRINT(vformat("KMS: mode %dx%d introuvable%s.", (int)p_width, (int)p_height, p_fallback ? ", repli sur le meilleur mode" : ""));
 +		}
 +	}
-+	ERR_FAIL_COND_V_MSG(best < 0, SurfaceID(), "KMS: aucun mode utilisable.");
-+	VkDisplayModeKHR mode = modes[best].displayMode;
-+	VkExtent2D extent = modes[best].parameters.visibleRegion;
++	return best;
++}
 +
-+	// Plan compatible avec cet écran.
++uint32_t RenderingContextDriverVulkanKMS::_find_plane(VkDisplayKHR p_display) {
 +	uint32_t plane_count = 0;
-+	vkGetPhysicalDeviceDisplayPlanePropertiesKHR(pd, &plane_count, nullptr);
-+	uint32_t plane_index = UINT32_MAX;
-+	for (uint32_t i = 0; i < plane_count && plane_index == UINT32_MAX; i++) {
++	vkGetPhysicalDeviceDisplayPlanePropertiesKHR(display_pd, &plane_count, nullptr);
++	for (uint32_t i = 0; i < plane_count; i++) {
 +		uint32_t n = 0;
-+		vkGetDisplayPlaneSupportedDisplaysKHR(pd, i, &n, nullptr);
++		vkGetDisplayPlaneSupportedDisplaysKHR(display_pd, i, &n, nullptr);
 +		TightLocalVector<VkDisplayKHR> supported;
 +		supported.resize(n);
-+		vkGetDisplayPlaneSupportedDisplaysKHR(pd, i, &n, supported.ptr());
++		vkGetDisplayPlaneSupportedDisplaysKHR(display_pd, i, &n, supported.ptr());
 +		for (uint32_t j = 0; j < n; j++) {
-+			if (supported[j] == display) {
-+				plane_index = i;
-+				break;
++			if (supported[j] == p_display) {
++				return i;
 +			}
 +		}
 +	}
-+	ERR_FAIL_COND_V_MSG(plane_index == UINT32_MAX, SurfaceID(), "KMS: aucun plan DRM compatible.");
++	return UINT32_MAX;
++}
 +
++VkSurfaceKHR RenderingContextDriverVulkanKMS::_create_plane_surface(VkDisplayModeKHR p_mode, VkExtent2D p_extent, uint32_t p_plane_index) {
 +	VkDisplaySurfaceCreateInfoKHR info = {};
 +	info.sType = VK_STRUCTURE_TYPE_DISPLAY_SURFACE_CREATE_INFO_KHR;
-+	info.displayMode = mode;
-+	info.planeIndex = plane_index;
++	info.displayMode = p_mode;
++	info.planeIndex = p_plane_index;
 +	info.planeStackIndex = 0;
 +	info.transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 +	info.globalAlpha = 1.0f;
 +	info.alphaMode = VK_DISPLAY_PLANE_ALPHA_OPAQUE_BIT_KHR;
-+	info.imageExtent = extent;
++	info.imageExtent = p_extent;
 +
 +	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-+	err = vkCreateDisplayPlaneSurfaceKHR(instance_get(), &info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
-+	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, SurfaceID(), vformat("KMS: vkCreateDisplayPlaneSurfaceKHR a échoué (%d).", (int)err));
++	VkResult err = vkCreateDisplayPlaneSurfaceKHR(instance_get(), &info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
++	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, VK_NULL_HANDLE, vformat("KMS: vkCreateDisplayPlaneSurfaceKHR a échoué (%d).", (int)err));
++	return vk_surface;
++}
 +
-+	connector_id = connector;
-+	display_device_index = pd_index;
-+	display_size = Vector2i(extent.width, extent.height);
-+	display_refresh_mhz = modes[best].parameters.refreshRate;
++bool RenderingContextDriverVulkanKMS::change_mode(DisplayServerEnums::WindowID p_window, uint32_t p_width, uint32_t p_height, uint32_t p_refresh_mhz) {
++	ERR_FAIL_COND_V(display == VK_NULL_HANDLE, false);
++	ERR_FAIL_COND_V_MSG(retired_surface != VK_NULL_HANDLE, false, "KMS: changement de mode déjà en cours.");
++	Surface *surface = (Surface *)(surface_get_from_window(p_window));
++	ERR_FAIL_NULL_V(surface, false);
 +
-+	Surface *surface = memnew(Surface);
++	int best = _pick_mode(display, p_width, p_height, p_refresh_mhz, false);
++	if (best < 0) {
++		return false;
++	}
++	const VkDisplayModePropertiesKHR m = modes_cache[best];
++	if (m.displayMode == current_mode) {
++		return false; // déjà dans ce mode
++	}
++	VkSurfaceKHR vk_surface = _create_plane_surface(m.displayMode, m.parameters.visibleRegion, display_plane_index);
++	if (vk_surface == VK_NULL_HANDLE) {
++		return false;
++	}
++	// La swapchain courante appartient à l'ancienne surface : elle est détruite au
++	// prochain swap_chain_resize (déclenché par window_set_size), qui crée la
++	// nouvelle sur cette surface. L'ancienne VkSurfaceKHR n'est libérée qu'ensuite
++	// (destroy_retired_surface) ; le premier present de la nouvelle swapchain fait
++	// le modeset côté driver (wsi_display).
++	retired_surface = surface->vk_surface;
 +	surface->vk_surface = vk_surface;
-+	surface->width = extent.width;
-+	surface->height = extent.height;
-+	return SurfaceID(surface);
++	current_mode = m.displayMode;
++	display_size = Vector2i(m.parameters.visibleRegion.width, m.parameters.visibleRegion.height);
++	display_refresh_mhz = m.parameters.refreshRate;
++	return true;
++}
++
++void RenderingContextDriverVulkanKMS::destroy_retired_surface() {
++	if (retired_surface != VK_NULL_HANDLE) {
++		vkDestroySurfaceKHR(instance_get(), retired_surface, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR));
++		retired_surface = VK_NULL_HANDLE;
++	}
 +}
 +
 +bool RenderingContextDriverVulkanKMS::device_supports_present(uint32_t p_device_index, SurfaceID p_surface) const {
@@ -2000,6 +2142,7 @@ index 0000000..a8ce27e
 +}
 +
 +RenderingContextDriverVulkanKMS::~RenderingContextDriverVulkanKMS() {
++	destroy_retired_surface();
 +	release_display();
 +}
 +
@@ -2007,10 +2150,10 @@ index 0000000..a8ce27e
 +#endif // VULKAN_ENABLED
 diff --git a/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.h b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.h
 new file mode 100644
-index 0000000..5d8b4b9
+index 0000000..f9d9f91
 --- /dev/null
 +++ b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.h
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,81 @@
 +#pragma once
 +
 +#ifdef VULKAN_ENABLED
@@ -2029,6 +2172,19 @@ index 0000000..5d8b4b9
 +	Vector2i display_size;
 +	uint32_t display_refresh_mhz = 0;
 +	uint32_t connector_id = 0;
++	VkPhysicalDevice display_pd = VK_NULL_HANDLE;
++	uint32_t display_plane_index = UINT32_MAX;
++	VkDisplayModeKHR current_mode = VK_NULL_HANDLE;
++	// Surface de l'ancien mode, libérée une fois la swapchain recréée.
++	VkSurfaceKHR retired_surface = VK_NULL_HANDLE;
++	TightLocalVector<VkDisplayModePropertiesKHR> modes_cache;
++
++	// Index dans modes_cache du mode WxH (fréquence la plus proche de
++	// p_refresh_mhz, la plus haute si 0) ; -1 si absent et !p_fallback.
++	int _pick_mode(VkDisplayKHR p_display, uint32_t p_width, uint32_t p_height, uint32_t p_refresh_mhz, bool p_fallback);
++	// Premier plan qui peut afficher p_display ; UINT32_MAX si aucun.
++	uint32_t _find_plane(VkDisplayKHR p_display);
++	VkSurfaceKHR _create_plane_surface(VkDisplayModeKHR p_mode, VkExtent2D p_extent, uint32_t p_plane_index);
 +
 +	virtual const char *_get_platform_surface_extension() const override final;
 +	virtual void _register_platform_instance_extensions() override final;
@@ -2057,6 +2213,14 @@ index 0000000..5d8b4b9
 +	Vector2i get_display_size() const { return display_size; }
 +	// Fréquence du mode choisi, en mHz (60000 = 60 Hz).
 +	uint32_t get_display_refresh_mhz() const { return display_refresh_mhz; }
++
++	// Changement de mode à chaud : nouvelle surface (même écran, même plan) pour
++	// le mode WxH@refresh ; la swapchain doit ensuite être recréée
++	// (window_set_size). false si le mode est absent ou déjà courant.
++	bool change_mode(DisplayServerEnums::WindowID p_window, uint32_t p_width, uint32_t p_height, uint32_t p_refresh_mhz);
++	// Libère la surface de l'ancien mode (après recréation de la swapchain).
++	void destroy_retired_surface();
++	bool has_retired_surface() const { return retired_surface != VK_NULL_HANDLE; }
 +
 +	// Libère l'écran (vkReleaseDisplayEXT) — à appeler sur disable_seat.
 +	void release_display();

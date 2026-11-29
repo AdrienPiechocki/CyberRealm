@@ -658,8 +658,9 @@ func _ready() -> void:
 	desktop_bridge.start(_host_session_bus)
 	# Les layer surfaces sont ancrées à l'écran : le compositeur doit
 	# connaître la taille du viewport pour le layout (arrange_layer_surfaces).
-	compositor.set_output_size(int(get_viewport().get_visible_rect().size.x),
-		int(get_viewport().get_visible_rect().size.y))
+	_sync_output_size()
+	# Changement de mode à chaud (session KMS, menu Display) : nouvelle taille.
+	get_viewport().size_changed.connect(_sync_output_size)
 	# Layout clavier sauvegardé (menu pause) appliqué avant le lancement des apps.
 	var kl: Dictionary = pause_menu.get_keyboard_layout()
 	compositor.set_keyboard_layout(kl.get("layout", "fr"), kl.get("variant", ""))
@@ -2320,6 +2321,10 @@ func _restart_gnome_polkit_agent() -> void:
 	# Sinon : env actuel (Fallback X11, XDG_SESSION_TYPE, etc.).
 	argv.append(agent_path)
 	OS.create_process("env", argv)
+
+func _sync_output_size() -> void:
+	var sz := get_viewport().get_visible_rect().size
+	compositor.set_output_size(int(sz.x), int(sz.y))
 
 # Variables réglées par l'utilisateur, appliquées aux apps lancées ensuite : par
 # le jeu (compositor.set_app_env) et depuis le bureau (cyberrealm-launch lit

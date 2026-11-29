@@ -27,6 +27,26 @@ le force ; si le mode n'existe pas, repli sur le meilleur (avertissement). Les f
 compositeur embarqué ne sont pas rééchelonnées : sur un écran plus dense (ex. eDP 2560x1440 au lieu de
 1920x1080 sous KDE) leur texte paraît plus flou.
 
+Changement de mode à chaud : si le processus modifie `CYBERREALM_KMS_MODE` pendant la partie
+(`OS.set_environment`, menu pause > Graphics > Display), `process_events` crée une nouvelle surface
+display-plane pour ce mode sur le même écran, recrée la swapchain (le premier present fait le modeset),
+prévient la fenêtre racine (rect_changed_callback) et recadre le pointeur. L'ancienne surface est libérée
+2 s plus tard. Mode absent : rien ne change.
+
+Changement d'écran : seulement au démarrage (`CYBERREALM_KMS_OUTPUT`). Le changement à chaud a été tenté
+(2026-11-29) puis retiré, car Mesa (wsi_display, 26.3) ne permet pas de revenir sur un écran déjà utilisé :
+- aller vers un écran neuf pour Mesa marche (vkGetDrmDisplayEXT + nouvelle surface + nouvelle swapchain ;
+  le refus de vkAcquireDrmDisplayEXT est bénin, Mesa n'accepte qu'une acquisition par fd) ;
+- revenir sur un écran déjà utilisé fait échouer le commit atomique « test » de création de swapchain
+  (VK_ERROR_INITIALIZATION_FAILED) : Mesa le garde « actif » (pas de modeset ; il ne le remet inactif que
+  sur un present en échec) et, à la destruction de la swapchain, remet son CRTC à zéro mais garde son plan.
+  Éteindre l'écran avant de le quitter puis le rallumer sur son ancien CRTC n'a pas suffi ; la cause exacte
+  du refus n'a pas été trouvée (piste : trace noyau `echo 0x16 > /sys/module/drm/parameters/debug`). Après
+  l'échec, l'état de Mesa reste faussé (même le retour de VT échoue) et le jeu finit par planter.
+- ne jamais appeler vkReleaseDisplayEXT : Mesa y ferme le fd DRM passé à l'acquisition (celui de logind,
+  partagé avec le DisplayServer) et libère le VkDisplayKHR importé.
+L'écran affiché est publié dans `CYBERREALM_KMS_CURRENT_OUTPUT` pour le jeu.
+
 Retour au greeter plasmalogin : le kwin_wayland du greeter (kwin 6.8.3) peut segfaulter au démarrage si la
 souris bouge (InputRedirection::syncTabletWithMouse) — bug KDE, pas du driver. Le wrapper attend
 `CYBERREALM_KMS_LOGOUT_DELAY` secondes (3 par défaut) avant `loginctl terminate-session`.

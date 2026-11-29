@@ -42,10 +42,11 @@ func _show_display() -> void:
 	var in_kms := DisplayServer.get_name() == "kms"
 	if in_kms:
 		var sz := DisplayServer.screen_get_size()
-		menu.container.add_child(_hint("Current: %dx%d @ %s Hz" % [sz.x, sz.y,
+		menu.container.add_child(_hint("Current: %s %dx%d @ %s Hz" % [_current_output_name(), sz.x, sz.y,
 			_hz_text(DisplayServer.screen_get_refresh_rate())], Color(0.85, 0.87, 0.9)))
-	menu.container.add_child(_hint("Screen and mode of the CyberRealm (KMS) session, applied at its next start.%s" \
-		% ("" if in_kms else "\nOther sessions follow the host desktop settings.")))
+		menu.container.add_child(_hint("Resolution and refresh rate apply right away;\na different screen applies at the next start of the session."))
+	else:
+		menu.container.add_child(_hint("Screen and mode of the CyberRealm (KMS) session, applied at its next start.\nOther sessions follow the host desktop settings."))
 
 	if ClassDB.class_exists("WlrCompositor"):
 		_outputs = ClassDB.class_call_static("WlrCompositor", "list_drm_outputs")
@@ -64,8 +65,12 @@ func _show_display() -> void:
 	var out_opt := _option()
 	out_opt.add_item("Automatic (built-in screen first)")
 	out_opt.set_item_metadata(0, "")
+	var cur_out := _current_output_name()
 	for o in _outputs:
-		out_opt.add_item("%s%s" % [o["name"], "  (built-in)" if o["internal"] else ""])
+		var note := "  (built-in)" if o["internal"] else ""
+		if in_kms and o["name"] != cur_out:
+			note += "  (next start)"
+		out_opt.add_item("%s%s" % [o["name"], note])
 		out_opt.set_item_metadata(out_opt.item_count - 1, String(o["name"]))
 		if o["name"] == out_name:
 			out_opt.selected = out_opt.item_count - 1
@@ -143,7 +148,46 @@ func _apply_display(output: String, size: Vector2i, refresh: float) -> void:
 	var err := SystemConfig.write_kms_env(output, mode)
 	if err != OK:
 		push_error("page_system: écriture de %s impossible (%s)" % [SystemConfig.kms_env_path(), error_string(err)])
+	_apply_live(output, size, refresh)
 	_show_display()
+
+# Écran réellement affiché par la session KMS (publié par le driver).
+func _current_output_name() -> String:
+	var cur := OS.get_environment("CYBERREALM_KMS_CURRENT_OUTPUT")
+	if cur == "":
+		cur = String(_auto_output(OS.get_environment(SystemConfig.KMS_OUTPUT_KEY)).get("name", ""))
+	return cur
+
+# Session KMS : le driver change de mode à chaud quand CYBERREALM_KMS_MODE change
+# (même variable qu'au démarrage), sur l'écran courant seulement. Changer d'écran
+# attend le prochain démarrage : à chaud, Mesa refuse de revenir sur un écran déjà
+# utilisé (cf. compositors/godot-patches/kms-display-driver.md). « Automatique »
+# est résolu ici (plus grande résolution, plus haute fréquence) ; kms.env garde
+# l'automatique.
+func _apply_live(output: String, size: Vector2i, refresh: float) -> void:
+	if DisplayServer.get_name() != "kms":
+		return
+	var current := _auto_output(_current_output_name())
+	var target := _auto_output(output)
+	if current.is_empty() or target.get("name", "") != current.get("name", ""):
+		return
+	var groups := SystemConfig.group_modes(target.get("modes", []))
+	if groups.is_empty():
+		return
+	var g: Dictionary = groups[0]
+	if size != Vector2i.ZERO:
+		g = {}
+		for cand in groups:
+			if cand["width"] == size.x and cand["height"] == size.y:
+				g = cand
+		if g.is_empty():
+			return
+	var hz := refresh if refresh > 0.0 else float(g["rates"][0])
+	OS.set_environment(SystemConfig.KMS_MODE_KEY, SystemConfig.format_mode(g["width"], g["height"], hz))
+	# Le driver applique au prochain tour d'événements : « Current » à jour ensuite.
+	get_tree().create_timer(0.5).timeout.connect(func():
+		if menu.visible and menu._current_view == "display":
+			_show_display())
 
 # ── Environment variables ────────────────────────────────────────────
 
