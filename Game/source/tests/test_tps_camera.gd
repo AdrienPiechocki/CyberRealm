@@ -67,3 +67,38 @@ func test_stick_speed_curve():
 		if P.stick_speed_factor(i / 100.0, walk) >= run_fraction:
 			return "vitesse de course déjà atteinte à %d %% du stick" % i
 	return true
+
+## Clavier virtuel affiché (mode interaction à la manette) : le stick droit envoie les flèches et ne tourne plus la
+## caméra ; clavier fermé, il la tourne de nouveau.
+func test_right_stick_ignored_by_camera_while_virtual_keyboard():
+	var p: CharacterBody3D = (load("res://scenes/player.tscn") as PackedScene).instantiate()
+	add_child(p)
+	var kb: Control = p.get_node("KeyboardLayer/VirtualKeyboard")
+	await get_tree().physics_frame
+	kb.show_menu(null, false)
+	var ev := InputEventJoypadMotion.new()
+	ev.device = 0
+	ev.axis = JOY_AXIS_RIGHT_X
+	ev.axis_value = 1.0
+	Input.parse_input_event(ev)
+	Input.flush_buffered_events()
+	var yaw0 := p.rotation.y
+	for i in 10:
+		await get_tree().physics_frame
+	var yaw_kb := p.rotation.y
+	kb.hide_menu(false)
+	for i in 10:
+		await get_tree().physics_frame
+	var yaw_after := p.rotation.y
+	ev = InputEventJoypadMotion.new()
+	ev.device = 0
+	ev.axis = JOY_AXIS_RIGHT_X
+	ev.axis_value = 0.0
+	Input.parse_input_event(ev)
+	Input.flush_buffered_events()
+	p.free()
+	if not is_equal_approx(yaw_kb, yaw0):
+		return "la caméra a tourné au stick droit avec le clavier virtuel affiché"
+	if is_equal_approx(yaw_after, yaw_kb):
+		return "clavier fermé : le stick droit devrait de nouveau tourner la caméra"
+	return true

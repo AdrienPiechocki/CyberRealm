@@ -174,7 +174,9 @@ func _physics_process(delta):
 	# Réponse quadratique : précision près du centre, vitesse pleine en bord.
 	# RT tenu (mode curseur pad) ou layer focus actif : le stick gauche
 	# appartient au curseur souris, pas au joueur ; la caméra reste libre.
-	if not pad_cursor_active:
+	# Clavier virtuel affiché (mode interaction à la manette) : le stick droit envoie les flèches, pas la caméra.
+	var osk_visible: bool = ($KeyboardLayer/VirtualKeyboard as Control).visible
+	if not pad_cursor_active and not osk_visible:
 		var look := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)).limit_length(1.0)
 		if look != Vector2.ZERO:
 			var look_amt: Vector2 = look * look.length()

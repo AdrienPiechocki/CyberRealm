@@ -210,6 +210,18 @@ const SPECIAL_LABELS := {
 
 const MODIFIER_KEYS := [KEY_SHIFT, KEY_CTRL, KEY_ALT]
 
+# ── Raccourcis manette (sans sélectionner de touche) ───────────────────
+# Stick droit : flèches (répétées au maintien, même cadence que les touches) ; RT : ENTER. Les modificateurs verrouillés
+# s'appliquent (SHIFT + flèche : sélection). Le stick droit ne pilote plus la caméra tant que le clavier est affiché
+# (player.gd).
+const ARROW_STICK_DEADZONE := 0.6
+const RT_PRESS := 0.6
+const RT_RELEASE := 0.3
+var _arrow_kc := 0                  # flèche tenue au stick droit (0 : aucune ; -1 : bloqué jusqu'au retour au centre)
+var _arrow_elapsed := 0.0
+var _arrow_repeated := false
+var _rt_down := false
+
 
 func _ready() -> void:
 	visible = false
@@ -261,7 +273,7 @@ func _rebuild_keys() -> void:
 			c.queue_free()
 
 	var layout_data := _get_current_layout()
-	_title_label.text = "VIRTUAL KEYBOARD"
+	_title_label.text = "VIRTUAL KEYBOARD   ·   R-stick: arrows   RT: enter   X: ⌫   Y: space"
 
 	var row_index := 0
 	for row in ROWS:
@@ -347,16 +359,16 @@ func _on_key_pressed(keycode: int, btn: Button) -> void:
 	match keycode:
 		KEY_SHIFT:
 			_shift_locked = not _shift_locked
-			_update_mod_button_style(btn, _shift_locked)
+			_sync_mod_buttons(KEY_SHIFT, _shift_locked)
 			_update_all_labels(layout_data)
 			return
 		KEY_CTRL:
 			_ctrl_locked = not _ctrl_locked
-			_update_mod_button_style(btn, _ctrl_locked)
+			_sync_mod_buttons(KEY_CTRL, _ctrl_locked)
 			return
 		KEY_ALT:
 			_alt_locked = not _alt_locked
-			_update_mod_button_style(btn, _alt_locked)
+			_sync_mod_buttons(KEY_ALT, _alt_locked)
 			return
 
 	# Démarrer le maintien si aucun n'est actif — couvre le cas du gamepad A
@@ -463,25 +475,83 @@ func _try_forward_to_line_edit(keycode: int, layout_data: Dictionary) -> bool:
 	if _target_line_edit == null or not is_instance_valid(_target_line_edit):
 		return false
 	var le := _target_line_edit
+	# Saisie et effacement à la position du curseur (déplacé par les flèches gauche/droite du stick droit).
 	match keycode:
 		KEY_BACKSPACE:
-			if not le.text.is_empty():
-				le.text = le.text.left(le.text.length() - 1)
-				le.caret_column = le.text.length()
+			var c := le.caret_column
+			if c > 0:
+				le.text = le.text.left(c - 1) + le.text.substr(c)
+				le.caret_column = c - 1
 		KEY_ENTER:
 			le.text_submitted.emit(le.text)
 			le.release_focus()
+		KEY_LEFT:
+			le.caret_column = maxi(le.caret_column - 1, 0)
+		KEY_RIGHT:
+			le.caret_column = mini(le.caret_column + 1, le.text.length())
+		KEY_UP, KEY_DOWN:
+			pass
 		KEY_SPACE:
-			le.text += " "
-			le.caret_column = le.text.length()
+			_insert_at_caret(le, " ")
 		_:
 			var entry: Dictionary = layout_data.get(keycode, {})
 			if not entry.is_empty():
 				var ch: String = entry.get("s", "") if _shift_locked else entry.get("n", "")
 				if not ch.is_empty():
-					le.text += ch
-					le.caret_column = le.text.length()
+					_insert_at_caret(le, ch)
 	return true
+
+
+func _insert_at_caret(le: LineEdit, s: String) -> void:
+	var c := le.caret_column
+	le.text = le.text.left(c) + s + le.text.substr(c)
+	le.caret_column = c + s.length()
+
+
+## Les deux touches d'un même modificateur (SHIFT, CTRL, ALT gauche et droite) partagent son état.
+func _sync_mod_buttons(keycode: int, active: bool) -> void:
+	for b in _key_buttons:
+		if is_instance_valid(b) and b.get_meta("keycode", -1) == keycode:
+			_update_mod_button_style(b, active)
+
+
+## Flèche désignée par le stick droit (direction dominante), 0 sous la zone morte.
+static func arrow_for_stick(rs: Vector2) -> int:
+	if rs.length() < ARROW_STICK_DEADZONE:
+		return 0
+	if absf(rs.x) >= absf(rs.y):
+		return KEY_RIGHT if rs.x > 0.0 else KEY_LEFT
+	return KEY_DOWN if rs.y > 0.0 else KEY_UP
+
+
+func _stick_arrow() -> int:
+	return arrow_for_stick(Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)))
+
+
+## Stick droit (flèches) et RT (ENTER), appelé chaque frame tant que le clavier est affiché.
+func _update_pad_shortcuts(delta: float) -> void:
+	var kc := _stick_arrow()
+	if _arrow_kc == -1:
+		if kc == 0:
+			_arrow_kc = 0
+	elif kc != _arrow_kc:
+		_arrow_kc = kc
+		_arrow_elapsed = 0.0
+		_arrow_repeated = false
+		if kc != 0:
+			_send_character(kc)
+	elif kc != 0:
+		_arrow_elapsed += delta
+		if _arrow_elapsed >= (REPEAT_INTERVAL if _arrow_repeated else REPEAT_DELAY):
+			_send_character(kc)
+			_arrow_repeated = true
+			_arrow_elapsed = 0.0
+	var rt := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT)
+	if not _rt_down and rt >= RT_PRESS:
+		_rt_down = true
+		_send_character(KEY_ENTER)
+	elif _rt_down and rt <= RT_RELEASE:
+		_rt_down = false
 
 
 func _update_mod_button_style(btn: Button, active: bool) -> void:
@@ -511,6 +581,8 @@ func _can_stick_input() -> bool:
 func _process(delta: float) -> void:
 	if visible:
 		_update_hold(delta)
+		if _radial_menu == null or not _radial_menu.visible:
+			_update_pad_shortcuts(delta)
 	if _radial_menu != null and _radial_menu.visible:
 		var current := get_viewport().gui_get_focus_owner()
 		if current != null and current in _key_buttons:
@@ -564,6 +636,11 @@ func show_menu(target_line_edit: LineEdit = null, focus_first_key: bool = true) 
 	_ctrl_locked = false
 	_alt_locked = false
 	_target_line_edit = target_line_edit
+	# Stick droit / RT déjà tenus à l'ouverture (caméra, autre usage) : rien n'est envoyé avant leur relâchement.
+	_arrow_kc = -1 if _stick_arrow() != 0 else 0
+	_arrow_elapsed = 0.0
+	_arrow_repeated = false
+	_rt_down = Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > RT_RELEASE
 	var layout_data := _get_current_layout()
 	_update_all_labels(layout_data)
 	# Reset mod button styles
