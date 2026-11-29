@@ -70,6 +70,10 @@ func setup(p_lan: Node, p_keyboard: Node) -> void:
 	lan.chat.emote_received.connect(_on_emote)
 	lan.players_changed.connect(_on_roster)
 	lan.session_state_changed.connect(_on_session_state)
+	# Clavier virtuel fermé (B / Start à la manette) : la saisie se ferme avec lui, sinon le joueur resterait figé
+	# en saisie sans aucun moyen de taper.
+	if keyboard != null and keyboard.has_signal("keyboard_closed"):
+		keyboard.keyboard_closed.connect(func(): if _typing: close())
 
 func is_typing() -> bool:
 	return _typing

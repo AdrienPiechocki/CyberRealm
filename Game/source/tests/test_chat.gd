@@ -317,3 +317,64 @@ func test_window_menu_share_only_in_session():
 	if not session_visible or shared != [5]:
 		return "SHARE absent ou inactif en session (%s)" % [shared]
 	return true
+
+# ── Chat à la manette (clavier virtuel) ────────────────────────────────────
+
+func _pad(button: int, pressed: bool) -> void:
+	var ev := InputEventJoypadButton.new()
+	ev.button_index = button
+	ev.pressed = pressed
+	ev.device = 0
+	Input.parse_input_event(ev)
+
+## Saisie du chat ouverte à la manette : A active la touche focalisée du clavier virtuel (le joueur ne doit pas
+## avaler l'événement parce que le chat est en saisie), X efface.
+func test_gamepad_types_in_chat():
+	var player: Node = (load("res://scenes/player.tscn") as PackedScene).instantiate()
+	add_child(player)
+	await get_tree().process_frame
+	var kb: Node = player.get_node("KeyboardLayer/VirtualKeyboard")
+	var le := LineEdit.new()
+	player.get_node("UI").add_child(le)
+	player.chat_typing = true
+	kb.show_menu(le)
+	await get_tree().process_frame
+	for k in 2:
+		_pad(JOY_BUTTON_A, true)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_pad(JOY_BUTTON_A, false)
+		await get_tree().process_frame
+		await get_tree().process_frame
+	var typed := le.text
+	_pad(JOY_BUTTON_X, true)
+	await get_tree().process_frame
+	_pad(JOY_BUTTON_X, false)
+	await get_tree().process_frame
+	var erased := le.text
+	kb.hide_menu()
+	player.free()
+	if typed != "aa":
+		return "A pendant la saisie du chat : '%s' (attendu 'aa')" % typed
+	return Runner.assert_eq(erased, "a", "X efface un caractère")
+
+## Fermer le clavier virtuel (B / Start) ferme aussi la saisie du chat : sinon le joueur reste figé en saisie.
+func test_closing_virtual_keyboard_closes_chat():
+	var player: Node = (load("res://scenes/player.tscn") as PackedScene).instantiate()
+	add_child(player)
+	var kb: Node = player.get_node("KeyboardLayer/VirtualKeyboard")
+	var lan := FakeLanUi.new()
+	var box: Control = ChatBox.new()
+	add_child(box)
+	box.setup(lan, kb)
+	box.open(true)
+	var opened: bool = box.is_typing() and kb.visible
+	kb.hide_menu()
+	var still_typing: bool = box.is_typing()
+	box.free()
+	lan.chat.free()
+	lan.free()
+	player.free()
+	if not opened:
+		return "ouverture à la manette : saisie + clavier virtuel attendus"
+	return Runner.assert_true(not still_typing, "clavier fermé -> saisie du chat fermée")

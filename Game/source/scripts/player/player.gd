@@ -467,8 +467,11 @@ func _on_menu_visibility_changed() -> void:
 func _input(event):
 	if _pad_diag:
 		_pad_diag_event(event)
-	# Saisie du chat : les touches vont à la ligne de saisie (Échap la ferme, cf. chat_box.gd).
+	# Saisie du chat : les touches vont à la ligne de saisie (Échap la ferme, cf. chat_box.gd). À la manette, la
+	# saisie passe par le clavier virtuel : A doit encore activer la touche focalisée (seul chemin qui l'active).
 	if chat_typing:
+		if event is InputEventJoypadButton and event.pressed:
+			_pad_menu_activate(event)
 		return
 	# Caméra libre : le joueur n'est plus pilotable — seuls la gestion du
 	# menu pause (Escape) reste ici, tout le reste de l'input est géré par
