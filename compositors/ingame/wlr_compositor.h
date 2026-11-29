@@ -16,6 +16,7 @@
 
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "vulkan_dmauf.h"
@@ -1001,6 +1002,10 @@ private:
     // le double/triple buffering du client : le même BO re-committé est
     // réutilisé SANS réimport. Fallback intégral sinon.
     bool capture_surface_zero_copy(wlr_surface *surface, Ref<Texture2D> &tex, int &out_w, int &out_h, CaptureCache &cache);
+    // Combinaisons (format DRM, modifier, stride) dont l'import zéro-copie a
+    // échoué : jamais retentées (chaque essai coûte un vkDeviceWaitIdle et une
+    // erreur dans le journal, à chaque frame du focus).
+    std::set<std::tuple<uint32_t, uint64_t, uint32_t>> zero_copy_failed_layouts;
 
     // Chemin dmabuf: rendu GPU (GLES2) vers buffer offscreen dmabuf,
     // puis mmap du fd pour accès direct à la mémoire. Évite le readback

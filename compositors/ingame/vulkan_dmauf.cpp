@@ -1,5 +1,7 @@
 #include "vulkan_dmauf.h"
 
+#include <godot_cpp/classes/rd_texture_view.hpp>
+
 #include <dlfcn.h>
 #include <unistd.h>
 #include <libdrm/drm_fourcc.h>
@@ -22,8 +24,32 @@ uint32_t VulkanDmaBufImport::drm_to_rd_format(uint32_t drm_format) {
         case DRM_FORMAT_ARGB8888:
         case DRM_FORMAT_XRGB8888:
             return RenderingDevice::DATA_FORMAT_B8G8R8A8_UNORM;
+        // 10 bits par composante : EGL (eglChooseConfig classe les configs par
+        // nombre de bits décroissant) et Vulkan les choisissent dès que le
+        // compositeur les annonce. Même disposition que le VkFormat PACK32.
+        case DRM_FORMAT_ARGB2101010:
+        case DRM_FORMAT_XRGB2101010:
+            return RenderingDevice::DATA_FORMAT_A2R10G10B10_UNORM_PACK32;
+        case DRM_FORMAT_ABGR2101010:
+        case DRM_FORMAT_XBGR2101010:
+            return RenderingDevice::DATA_FORMAT_A2B10G10R10_UNORM_PACK32;
         default:
             return RenderingDevice::DATA_FORMAT_MAX;
+    }
+}
+
+// Formats « X » : le canal alpha est du remplissage au contenu indéfini (2 bits
+// seulement en 10 bits) ; le shader 3D jette les pixels à alpha ≈ 0, donc la
+// vue échantillonnée force alpha = 1.
+bool VulkanDmaBufImport::drm_format_has_undefined_alpha(uint32_t drm_format) {
+    switch (drm_format) {
+        case DRM_FORMAT_XBGR8888:
+        case DRM_FORMAT_XRGB8888:
+        case DRM_FORMAT_XRGB2101010:
+        case DRM_FORMAT_XBGR2101010:
+            return true;
+        default:
+            return false;
     }
 }
 
@@ -302,7 +328,8 @@ VulkanDmaBufTexture VulkanDmaBufImport::import_dma_buf(int fd,
     res = p_CreateImage(vk_device, &image_info, nullptr, &vk_image);
     if (res != VK_SUCCESS) {
         UtilityFunctions::printerr("waylandgodot: Vulkan: vkCreateImage failed: ",
-            String::num_int64(res), " modifier=0x", String::num_uint64(modifier, 16));
+            String::num_int64(res), " modifier=0x", String::num_uint64(modifier, 16),
+            " ", width, "x", height, " offset=", plane_offset, " stride=", plane_stride);
         close(dup_fd);
         return result;
     }
@@ -426,10 +453,27 @@ VulkanDmaBufTexture VulkanDmaBufImport::import_dma_buf(int fd,
         return result;
     }
 
+    // --- Format « X » : vue partagée avec alpha forcé à 1 -------------
+    //     result.rid reste la texture de base (copies, libération) : la
+    //     libérer libère aussi la vue, dépendance de la base dans le RD.
+    RID sampled_rid = rid;
+    if (drm_format_has_undefined_alpha(drm_format)) {
+        Ref<RDTextureView> view;
+        view.instantiate();
+        view->set_swizzle_a(RenderingDevice::TEXTURE_SWIZZLE_ONE);
+        RID opaque_rid = rd->texture_create_shared(view, rid);
+        if (opaque_rid.is_valid()) {
+            sampled_rid = opaque_rid;
+        } else {
+            UtilityFunctions::printerr("waylandgodot: Vulkan: "
+                "texture_create_shared (opaque alpha) failed, raw alpha kept");
+        }
+    }
+
     // --- Wrap RID in a Texture2DRD (a Texture2D subclass) ------------
     Ref<Texture2DRD> tex_rd;
     tex_rd.instantiate();
-    tex_rd->set_texture_rd_rid(rid);
+    tex_rd->set_texture_rd_rid(sampled_rid);
 
     result.rid = rid;
     result.texture = tex_rd;

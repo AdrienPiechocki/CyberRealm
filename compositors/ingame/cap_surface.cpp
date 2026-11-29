@@ -1422,7 +1422,19 @@ bool WlrCompositor::capture_surface_zero_copy(wlr_surface *surface, Ref<Texture2
     // Format mappable par notre import Vulkan ?
     if (VulkanDmaBufImport::drm_to_rd_format(attribs.format) ==
         RenderingDevice::DATA_FORMAT_MAX) {
-        diag_focus("fallback(format dmabuf non mappable)");
+        char fourcc[5] = {(char)(attribs.format & 0xff), (char)((attribs.format >> 8) & 0xff),
+            (char)((attribs.format >> 16) & 0xff), (char)((attribs.format >> 24) & 0xff), 0};
+        diag_focus("fallback(format dmabuf non mappable, format=" + String(fourcc) +
+            " modifier=0x" + String::num_uint64(attribs.modifier, 16) + ")");
+        wlr_buffer_unlock(&cb->base);
+        return false;
+    }
+
+    // Import déjà en échec pour cette disposition : chemin vulkan directement.
+    const auto layout_key = std::make_tuple(attribs.format, attribs.modifier, attribs.stride[0]);
+    if (zero_copy_failed_layouts.count(layout_key)) {
+        diag_focus("fallback(import Vulkan en échec mémorisé, modifier=0x" +
+                    String::num_uint64(attribs.modifier, 16) + ")");
         wlr_buffer_unlock(&cb->base);
         return false;
     }
@@ -1466,8 +1478,9 @@ bool WlrCompositor::capture_surface_zero_copy(wlr_surface *surface, Ref<Texture2
     if (vt.vk_image == VK_NULL_HANDLE) {
         // Godot n'a pas l'extension VK_EXT_image_drm_format_modifier (tiled)
         // ou l'import échoue → fallback intégral vers le chemin vulkan.
-        diag_focus("fallback(import Vulkan échoué, modifier=" +
-                    String::num_uint64(attribs.modifier) + ")");
+        zero_copy_failed_layouts.insert(layout_key);
+        diag_focus("fallback(import Vulkan échoué, modifier=0x" +
+                    String::num_uint64(attribs.modifier, 16) + ", plus retenté)");
         wlr_buffer_unlock(&cb->base);
         return false;
     }

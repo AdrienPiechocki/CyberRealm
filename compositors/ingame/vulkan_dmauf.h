@@ -147,6 +147,7 @@ public:
 
     // DRM fourcc → Godot RenderingDevice::DataFormat.
     static uint32_t drm_to_rd_format(uint32_t drm_format);
+    static bool drm_format_has_undefined_alpha(uint32_t drm_format);
 };
 
 } // namespace godot
