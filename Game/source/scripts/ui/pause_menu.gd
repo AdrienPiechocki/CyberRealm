@@ -55,12 +55,14 @@ const PageKeybindsModule := preload("res://scripts/ui/pause/page_keybinds.gd")
 const PageStartupAppsModule := preload("res://scripts/ui/pause/page_startup_apps.gd")
 const PageMultiplayerModule := preload("res://scripts/ui/pause/page_multiplayer.gd")
 const PageWorldModule := preload("res://scripts/ui/pause/page_world.gd")
+const PageSystemModule := preload("res://scripts/ui/pause/page_system.gd")
 var shell: ShellModule = null
 var page_general: PageGeneralModule = null
 var page_keybinds: PageKeybindsModule = null
 var page_startup_apps: PageStartupAppsModule = null
 var page_multiplayer: PageMultiplayerModule = null
 var page_world: PageWorldModule = null
+var page_system: PageSystemModule = null
 
 func _init() -> void:
 	shell = ShellModule.new()
@@ -87,6 +89,10 @@ func _init() -> void:
 	page_world.name = "PageWorld"
 	page_world.menu = self
 	add_child(page_world)
+	page_system = PageSystemModule.new()
+	page_system.name = "PageSystem"
+	page_system.menu = self
+	add_child(page_system)
 
 ## Réf. directe vers le lan_manager (retour de get_banned_ips/unban_ip dans
 ## la page admin). Injectée par wayland_room au setup LAN.
@@ -116,6 +122,7 @@ const _PARENT_VIEW := {
 	"polkit": "general",
 	"screenshots": "general",
 	"cursor": "general",
+	"display": "graphics",
 	"graphics_general": "graphics",
 	"pins": "graphics",
 	"controls_general": "controls",

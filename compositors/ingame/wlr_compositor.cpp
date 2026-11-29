@@ -156,6 +156,7 @@ void WlrCompositor::_bind_methods() {
     ClassDB::bind_method(D_METHOD("is_window_fullscreen_requested", "window_id"), &WlrCompositor::is_window_fullscreen_requested);
     ClassDB::bind_method(D_METHOD("set_deny_maximize", "deny"), &WlrCompositor::set_deny_maximize);
     ClassDB::bind_method(D_METHOD("set_cursor_theme", "theme", "size"), &WlrCompositor::set_cursor_theme);
+    ClassDB::bind_static_method("WlrCompositor", D_METHOD("list_drm_outputs"), &WlrCompositor::list_drm_outputs);
     ClassDB::bind_method(D_METHOD("get_window_parent_id", "window_id"), &WlrCompositor::get_window_parent_id);
     ClassDB::bind_method(D_METHOD("get_process_info", "pid"), &WlrCompositor::get_process_info);
     ClassDB::bind_method(D_METHOD("voice_start", "target"), &WlrCompositor::voice_start);

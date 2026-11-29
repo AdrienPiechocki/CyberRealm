@@ -1058,6 +1058,9 @@ private:
     // des fenêtres ; exporté aussi (XCURSOR_THEME/SIZE) aux applications
     // lancées ensuite.
     void set_cursor_theme(const godot::String &theme, int size);
+    // Sorties DRM connectées : [{name, card, internal, modes: [{width, height,
+    // refresh, preferred}]}] (drm_outputs.cpp). Statique : sans compositeur.
+    static godot::Array list_drm_outputs();
     // Fenêtre parente (xdg_toplevel.set_parent : boîte de dialogue…), -1 si aucune.
     int get_window_parent_id(int window_id);
     // Comment relancer le processus `pid` (reprise de session) : argv, cwd, exe,
