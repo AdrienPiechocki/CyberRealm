@@ -44,3 +44,26 @@ func test_tps_camera_stays_still_while_body_turns():
 	if worst_pos > 0.001 or worst_rot > deg_to_rad(0.05):
 		return "la caméra bouge pendant que le corps pivote (%.4f m, %.3f°)" % [worst_pos, rad_to_deg(worst_rot)]
 	return true
+
+## Stick analogique : marche sur les 3/4 de la course du stick, course sur le dernier quart ; clavier inchangé.
+func test_stick_speed_curve():
+	var P := preload("res://scripts/player/player.gd")
+	var walk := 1.8 / 5.0
+	if not is_equal_approx(P.stick_speed_factor(1.0, walk), 1.0):
+		return "stick à fond / clavier : pleine vitesse attendue"
+	if not is_equal_approx(P.stick_speed_factor(0.75, walk), walk):
+		return "fin de la zone de marche : vitesse de marche attendue"
+	if P.stick_speed_factor(0.0, walk) != 0.0:
+		return "stick au repos : vitesse nulle"
+	var prev := 0.0
+	for i in 101:
+		var f := P.stick_speed_factor(i / 100.0, walk)
+		if f < prev - 1e-6:
+			return "courbe non monotone à %d %%" % i
+		prev = f
+	# Jiub court naturellement à 2,67 m/s : avant, atteint à 53 % du stick ; désormais seulement au-delà de 75 %.
+	var run_fraction := 2.67 / 5.0
+	for i in 76:
+		if P.stick_speed_factor(i / 100.0, walk) >= run_fraction:
+			return "vitesse de course déjà atteinte à %d %% du stick" % i
+	return true

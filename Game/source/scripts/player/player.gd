@@ -14,6 +14,11 @@ var _floor_grace := 0.0
 
 const PROP_LAYER := 1 << 20   # couche physique des objets de décor (props.gd du niveau)
 var speed = 5
+## Stick analogique : les 3/4 de la course du stick couvrent la marche (jusqu'à WALK_SPEED), le dernier quart monte
+## jusqu'à la course (speed). Sans cette courbe, la vitesse suivait linéairement l'inclinaison et l'avatar passait de
+## la marche à la course dans une bande étroite au milieu du stick. Le clavier (0 ou 1) n'est pas concerné.
+const WALK_SPEED := 1.8
+const STICK_WALK_ZONE := 0.75
 var jump_speed = 3
 var mouse_sensitivity = 0.002
 
@@ -143,6 +148,8 @@ func _physics_process(delta):
 		move_and_slide()
 		return
 	var input := Input.get_vector("left", "right", "forward", "back")
+	if input != Vector2.ZERO:
+		input = input.normalized() * stick_speed_factor(input.length(), WALK_SPEED / float(speed))
 	var movement_dir: Vector3
 	if tps_active:
 		# TPS, déplacement directionnel : l'entrée est lue dans le repère de la caméra (lacet du corps + orbite),
@@ -253,6 +260,14 @@ const TPS_TURN_RATE := 12.0
 ## Positionné par wayland_room.gd : en TPS, le personnage se tourne vers la caméra (mode interaction, fenêtre
 ## saisie ou redimensionnée), car la caméra « tête » sert alors de repère aux fenêtres.
 var tps_face_view := false
+
+## Fraction de la vitesse maximale pour une inclinaison `m` (0..1) du stick : jusqu'à STICK_WALK_ZONE, marche (de 0
+## à `walk_fraction`) ; au-delà, montée linéaire jusqu'à la course (1). m = 1 (clavier, stick à fond) -> 1.
+static func stick_speed_factor(m: float, walk_fraction: float) -> float:
+	m = clampf(m, 0.0, 1.0)
+	if m <= STICK_WALK_ZONE:
+		return m / STICK_WALK_ZONE * walk_fraction
+	return lerpf(walk_fraction, 1.0, (m - STICK_WALK_ZONE) / (1.0 - STICK_WALK_ZONE))
 
 ## Lacet de la vue : en TPS, la caméra orbite librement autour du personnage, qui ne s'oriente que d'après son
 ## déplacement (mouvement directionnel). Sinon, la vue fait pivoter le corps.
