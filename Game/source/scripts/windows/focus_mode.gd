@@ -146,6 +146,9 @@ var _hw_cursor_key := 0 # 0 = aucun curseur matériel appliqué
 var remote_cursor_overlay: TextureRect
 var remote_cursor_state: Dictionary = {}
 var remote_cursor_fallback_tex: ImageTexture
+# Pointe de la flèche de base dans son image (hotspot du thème, ou (1, 1) pour
+# la flèche dessinée : décalée d'1 px pour le contour).
+var remote_cursor_fallback_hotspot := Vector2(1, 1)
 
 # Focus d'une fenêtre DISTANTE (streamée par un autre joueur) : affichage plein
 # écran VUE SEULE. Aucun input (clavier/souris) n'est forwardé, pas de kill.
@@ -178,6 +181,7 @@ const InputModule := preload("res://scripts/windows/focus/input.gd")
 const OcclusionModule := preload("res://scripts/windows/focus/occlusion.gd")
 const RemoteModule := preload("res://scripts/windows/focus/remote.gd")
 const TitlebarModule := preload("res://scripts/windows/focus/titlebar.gd")
+const KmsCursorScript := preload("res://scripts/kms_cursor.gd")
 const PopupsModule := preload("res://scripts/windows/focus/popups.gd")
 const ZoneSelectModule := preload("res://scripts/windows/focus/zone_select.gd")
 var input: InputModule = null
@@ -250,7 +254,12 @@ func setup(compositor_ref, player_ref: Node3D, ui_ref: CanvasLayer, windows_ref:
 	remote_cursor_overlay.z_index = FOCUS_POPUP_Z + 51
 	remote_cursor_overlay.visible = false
 	ui.add_child(remote_cursor_overlay)
-	remote_cursor_fallback_tex = remote._make_remote_cursor_fallback()
+	var themed := KmsCursorScript.theme_arrow()
+	if themed.is_empty():
+		remote_cursor_fallback_tex = remote._make_remote_cursor_fallback()
+	else:
+		remote_cursor_fallback_tex = themed["texture"]
+		remote_cursor_fallback_hotspot = themed["hotspot"]
 
 func is_active() -> bool:
 	return focus_mode
