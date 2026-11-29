@@ -32,6 +32,12 @@ TMP="$(mktemp)"
 trap 'rm -f "$TMP"; rm -rf "${CHECK_DIR:-}"' EXIT
 git diff -- "${PATHS[@]}" > "$TMP"
 [[ -s "$TMP" ]] || { echo "make-patch: aucun changement à exporter." >&2; exit 1; }
+# enable-dmabuf-extensions.sh modifie aussi drivers/vulkan (arbre de install.sh) :
+# ses lignes ne doivent pas entrer dans le patch KMS.
+if grep -q 'enable-dmabuf-extensions.sh' "$TMP"; then
+    echo "make-patch: l'arbre contient les lignes de enable-dmabuf-extensions.sh — retire-les avant (git diff drivers/vulkan/rendering_device_driver_vulkan.cpp)." >&2
+    exit 1
+fi
 
 # Vérification : le patch doit s'appliquer sur le commit de base, tel quel.
 CHECK_DIR="$(mktemp -d)"

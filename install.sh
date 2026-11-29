@@ -415,6 +415,11 @@ GODOT_PATCH_STAMP="$TEMPLATES_DIR/linux_release.x86_64.shortcuts-inhibit"
 SHM_FIX="$SCRIPT_DIR/compositors/godot-patches/fix-wayland-shm-fd-leak.sh"
 SHM_FIX_STAMP="$TEMPLATES_DIR/linux_release.x86_64.shm-fd-fix"
 
+# Extensions Vulkan de l'import DMA-BUF zéro-copie (VK_EXT_external_memory_dma_buf,
+# VK_EXT_image_drm_format_modifier), demandées en optionnel au device de Godot.
+DMABUF_EXT="$SCRIPT_DIR/compositors/godot-patches/enable-dmabuf-extensions.sh"
+DMABUF_EXT_STAMP="$TEMPLATES_DIR/linux_release.x86_64.dmabuf-ext"
+
 # -- Driver d'affichage KMS (compositors/godot-patches/kms-display-driver.patch)
 # Activé par défaut (--without-kms pour s'en passer) : DisplayServer "kms" (libseat + VK_KHR_display + libinput).
 # Le template est alors compilé avec kms=yes (liaison dynamique avec libseat,
@@ -434,6 +439,8 @@ elif [[ "$GNOME_INSTALL" -eq 1 ]] \
     && ( [[ ! -f "$GODOT_PATCH_STAMP" ]] || ! cmp -s "$GODOT_PATCH" "$GODOT_PATCH_STAMP" ); then
     REBUILD_TEMPLATE=1
 elif [[ ! -f "$SHM_FIX_STAMP" ]] || ! cmp -s "$SHM_FIX" "$SHM_FIX_STAMP"; then
+    REBUILD_TEMPLATE=1
+elif [[ ! -f "$DMABUF_EXT_STAMP" ]] || ! cmp -s "$DMABUF_EXT" "$DMABUF_EXT_STAMP"; then
     REBUILD_TEMPLATE=1
 elif [[ "$KMS_WANTED" -eq 1 ]] \
     && { [[ ! -f "$KMS_STAMP" ]] || ! cmp -s "$KMS_PATCH" "$KMS_STAMP"; }; then
@@ -477,6 +484,7 @@ if [[ "$REBUILD_TEMPLATE" -eq 1 ]]; then
         fi
     fi
     "$SHM_FIX" "$GODOT_SRC"
+    "$DMABUF_EXT" "$GODOT_SRC"
     # Une version précédente du patch KMS (celle du stamp) peut être appliquée
     # dans l'arbre : on la retire si elle diffère de la version voulue (ou si
     # KMS n'est plus demandé), sinon le nouveau patch tombe en conflit.
@@ -501,6 +509,7 @@ if [[ "$REBUILD_TEMPLATE" -eq 1 ]]; then
     install -m644 "$GODOT_SRC/bin/godot.linuxbsd.template_release.x86_64" "$TEMPLATES_DIR/linux_release.x86_64"
     install -m644 "$GODOT_SRC/bin/godot.linuxbsd.template_release.x86_64" "$TEMPLATES_DIR/linux_debug.x86_64"
     cp "$SHM_FIX" "$SHM_FIX_STAMP"
+    cp "$DMABUF_EXT" "$DMABUF_EXT_STAMP"
     if [[ "$KMS_WANTED" -eq 1 ]]; then
         cp "$KMS_PATCH" "$KMS_STAMP"
     else
