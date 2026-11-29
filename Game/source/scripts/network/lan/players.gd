@@ -53,7 +53,7 @@ var _avatar_send_queue: Dictionary = {} # peer_id -> {bytes, total, sent}
 # réinitialisé à chaque entrelacement de transferts.
 var _avatar_receive_slots: Dictionary = {} # from_id -> {data, size, total, next}
 
-# Met à jour la couleur locale et la diffuse si une session est en cours.
+# Met à jour la couleur locale (couleur d'accentuation) et la diffuse si une session est en cours.
 func update_local_color(color: Color) -> void:
 	lan.player_color = color
 	if not LanManager.session_active:
@@ -66,7 +66,6 @@ func update_local_color(color: Color) -> void:
 		_broadcast_player_info()
 	else:
 		_update_player_info.rpc_id(1, my_id, lan.player_name, color)
-	update_local_avatar()
 
 func update_local_name(pname: String) -> void:
 	lan.player_name = pname
@@ -125,7 +124,7 @@ func _update_player_info(target_id: int, pname: String, color: Color) -> void:
 	if LanManager._remote_players.has(target_id):
 		var av: Node = LanManager._remote_players[target_id]
 		if is_instance_valid(av) and av.has_method("setup"):
-			av.setup(target_id, pname, color)
+			av.setup(target_id, pname)
 			if lan._level_stable and av.has_method("start_prewarm"):
 				av.start_prewarm()
 			if _arrived_peers.has(target_id) and av.has_method("set_arrived"):
@@ -143,7 +142,7 @@ func _relay_player_info(target_id: int, pname: String, color: Color) -> void:
 	if LanManager._remote_players.has(target_id):
 		var av: Node = LanManager._remote_players[target_id]
 		if is_instance_valid(av) and av.has_method("setup"):
-			av.setup(target_id, pname, color)
+			av.setup(target_id, pname)
 			if lan._level_stable and av.has_method("start_prewarm"):
 				av.start_prewarm()
 			if _arrived_peers.has(target_id) and av.has_method("set_arrived"):
@@ -232,7 +231,7 @@ func _spawn_player(peer_id: int, pname: String, color: Color) -> void:
 	if peer_id == multiplayer.get_unique_id() or lan.dedicated:
 		return      # (serveur dédié : pas de rendu, le roster vient de _register_player)
 	if LanManager._remote_players.has(peer_id):
-		LanManager._remote_players[peer_id].setup(peer_id, pname, color)
+		LanManager._remote_players[peer_id].setup(peer_id, pname)
 		if lan._level_stable and LanManager._remote_players[peer_id].has_method("start_prewarm"):
 			LanManager._remote_players[peer_id].start_prewarm()
 		if _arrived_peers.has(peer_id) and LanManager._remote_players[peer_id].has_method("set_arrived"):
@@ -269,7 +268,7 @@ func _spawn_player(peer_id: int, pname: String, color: Color) -> void:
 				_avatar_scene_cache[peer_id] = loaded
 	var avatar := scene.instantiate()
 	avatar.name = str(peer_id)
-	avatar.setup(peer_id, pname, color)
+	avatar.setup(peer_id, pname)
 	avatar.local_player = lan.local_player
 	# Utiliser la position préservée (respawn après changement d'avatar/couleur)
 	# sinon le spawn par défaut.
@@ -316,7 +315,7 @@ func spawn_freecam_avatar(player: Node3D) -> Node:
 	var av := scene.instantiate()
 	av.name = "FreeCamAvatar"
 	av.scale = lan._spawn_scale()
-	av.setup(0, lan.player_name, lan.player_color)
+	av.setup(0, lan.player_name)
 	av.follow_parent = true
 	player.add_child(av)
 	av._prev_pos = av.global_position

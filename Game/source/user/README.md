@@ -142,9 +142,10 @@ watch out for that on modest machines.
   node or any child).
 - **Mandatory NameLabel**: a `Label3D` named `NameLabel` (billboard). If it
   is missing, a dummy label is created automatically at `Y = 1.8`.
-- The player color is applied automatically to meshes that have **no**
-  material set. If you assign your own textured `StandardMaterial3D` to a
-  mesh in the editor, the player color will not override it.
+- Meshes with **no** material get a neutral default material; the avatar is
+  never tinted with a player color.
+- Head pitch: set `pitch_pivot_path` to a separate head node, or leave it
+  empty on a rigged avatar and the head bone is tilted instead.
 - Proximity transparency (< 1 m) works on every avatar mesh, including
   textured ones (their materials are duplicated automatically).
 - The player name (NameLabel) is visible through walls.

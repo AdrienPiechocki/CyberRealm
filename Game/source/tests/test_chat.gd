@@ -184,7 +184,7 @@ func test_avatar_plays_emote_animation_and_stops_when_walking():
 	ap.add_animation_library("", lib)
 	av.add_child(ap)
 	add_child(av)
-	av.setup(2, "Bob", Color.WHITE)
+	av.setup(2, "Bob")
 	av.play_emote("wave", "👋", false)
 	var r: Variant = Runner.assert_eq(String(ap.current_animation), "emote_wave", "animation emote_wave jouée")
 	if r is String: av.free(); return r
@@ -200,7 +200,7 @@ func test_avatar_plays_emote_animation_and_stops_when_walking():
 func test_avatar_without_emote_animation_only_shows_emoji():
 	var av: Node3D = AvatarScript.new()
 	add_child(av)
-	av.setup(2, "Bob", Color.WHITE)
+	av.setup(2, "Bob")
 	av.play_emote("clap", "👏", false)
 	var r: Variant = Runner.assert_true(av._emote_anim == &"" and av._emote_icon.text == "👏", "repli : emoji seul")
 	av.free()

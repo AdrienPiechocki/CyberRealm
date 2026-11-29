@@ -79,7 +79,6 @@ var _has_received_first_transform := false
 const FADE_DISTANCE := 2.0
 
 var _mesh_mats: Array[StandardMaterial3D] = []
-var _color_tint_mats: Array[StandardMaterial3D] = []
 var _label: Label3D = null
 var _anim_player: AnimationPlayer = null
 var _pitch_pivot: Node3D = null
@@ -97,6 +96,8 @@ var _fp := false
 var _fp_ready := false
 var _fp_supported := false
 var _head_hider: SkeletonModifier3D = null
+const HeadPitchScript := preload("res://scripts/player/head_pitch.gd")
+var _head_pitch: SkeletonModifier3D = null
 var _head_meshes: Array[MeshInstance3D] = []
 var _suppressed := false
 
@@ -107,20 +108,15 @@ var _last_ground_transform := Transform3D.IDENTITY
 func _ready() -> void:
 	process_physics_priority = 0
 
-func setup(id: int, pname: String, color: Color) -> void:
+func setup(id: int, pname: String) -> void:
 	peer_id = id
 	player_name = pname
 	visible = false
-	_color_tint_mats.clear()
 
 	var meshes: Array[MeshInstance3D] = []
 	_collect_meshes(self, meshes)
 	for mi in meshes:
 		if not mi.visible:
-			continue
-		if mi.material_override is StandardMaterial3D \
-				and mi.material_override in _color_tint_mats:
-			(mi.material_override as StandardMaterial3D).albedo_color = color
 			continue
 		_duplicate_material_for_fade(mi)
 		var has_any_mat := false
@@ -131,11 +127,11 @@ func setup(id: int, pname: String, color: Color) -> void:
 					has_any_mat = true
 					break
 		if not has_any_mat and mi.material_override == null:
+			# Mesh sans matériau : matériau neutre, pour qu'il suive quand même le fondu de proximité.
 			var mat := StandardMaterial3D.new()
-			mat.albedo_color = color
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 			mi.material_override = mat
-			_color_tint_mats.append(mat)
+			_mesh_mats.append(mat)
 
 	# Label du nom
 	_label = _find_label(self)
@@ -178,6 +174,8 @@ func setup(id: int, pname: String, color: Color) -> void:
 	_pitch_pivot = null
 	if not pitch_pivot_path.is_empty():
 		_pitch_pivot = get_node_or_null(pitch_pivot_path) as Node3D
+	else:
+		_setup_head_pitch()
 
 	_target_pos = position
 	_target_yaw = rotation.y
@@ -198,8 +196,7 @@ func apply_transform(pos: Vector3, yaw: float, pitch: float) -> void:
 		global_position = _target_pos
 		_prev_pos = _target_pos
 		rotation.y = _target_yaw
-		var pitch_node := _pitch_pivot if _pitch_pivot != null else self
-		pitch_node.rotation.x = _target_pitch
+		_set_pitch(_target_pitch)
 
 
 func _process(delta: float) -> void:
@@ -216,8 +213,7 @@ func _process(delta: float) -> void:
 	# Lissage des rotations (Yaw / Pitch)
 	rotation.y = lerp_angle(rotation.y, _target_yaw, t)
 
-	var pitch_node := _pitch_pivot if _pitch_pivot != null else self
-	pitch_node.rotation.x = lerp_angle(pitch_node.rotation.x, _target_pitch, t)
+	_set_pitch(lerp_angle(_get_pitch(), _target_pitch, t))
 
 	# Mises à jour visuelles
 	_update_animation(delta)
@@ -236,12 +232,40 @@ func _follow_parent_pitch(delta: float) -> void:
 		if _pitch_cam == null:
 			return
 		_target_pitch = _pitch_cam.rotation.x * pitch_scale * _orbit_pitch_sign()
-		(_pitch_pivot if _pitch_pivot != null else self).rotation.x = _target_pitch
+		_set_pitch(_target_pitch)
 		return
 	_target_pitch = _pitch_cam.rotation.x * pitch_scale * _orbit_pitch_sign()
-	var pitch_node := _pitch_pivot if _pitch_pivot != null else self
-	pitch_node.rotation.x = lerp_angle(pitch_node.rotation.x, _target_pitch,
-		1.0 - exp(-delta * lerp_speed))
+	_set_pitch(lerp_angle(_get_pitch(), _target_pitch, 1.0 - exp(-delta * lerp_speed)))
+
+## Pitch courant de la tête : nœud pivot, os de la tête (avatar skinné sans pivot) ou, à défaut, l'avatar entier.
+func _get_pitch() -> float:
+	if _pitch_pivot != null:
+		return _pitch_pivot.rotation.x
+	if _head_pitch != null:
+		return float(_head_pitch.get("pitch"))
+	return rotation.x
+
+func _set_pitch(v: float) -> void:
+	if _pitch_pivot != null:
+		_pitch_pivot.rotation.x = v
+	elif _head_pitch != null:
+		_head_pitch.set("pitch", v)
+	else:
+		rotation.x = v
+
+## Sans pivot de tête désigné, un avatar à squelette incline l'os de sa tête (sinon tout le corps basculerait).
+func _setup_head_pitch() -> void:
+	var sk := _find_skeleton(self)
+	if sk == null:
+		return
+	var bone := _find_head_bone(sk)
+	if bone < 0:
+		return
+	_head_pitch = HeadPitchScript.new()
+	_head_pitch.name = "HeadPitch"
+	_head_pitch.set("bone_name", sk.get_bone_name(bone))
+	_head_pitch.set("avatar", self)
+	sk.add_child(_head_pitch)
 
 ## Facteur du pitch selon la position de la caméra TPS autour du joueur : 1 derrière
 ## (la tête suit le regard), -1 devant (la tête suit la caméra qui la regarde),
@@ -829,9 +853,6 @@ func _update_transparency() -> void:
 	var dist := global_position.distance_to(local_player.global_position) - 1.0
 	var alpha := clampf(dist / FADE_DISTANCE, 0.0, 1.0)
 	for mat in _mesh_mats:
-		if mat != null and is_instance_valid(mat):
-			mat.albedo_color.a = alpha
-	for mat in _color_tint_mats:
 		if mat != null and is_instance_valid(mat):
 			mat.albedo_color.a = alpha
 

@@ -801,21 +801,27 @@ func _ready() -> void:
 	lan.name = "LAN"
 	lan.set_script(preload("res://scripts/network/lan_manager.gd"))
 	add_child(lan)
-	lan.setup(get_node("Level") as Node3D, pause_menu.get_lan_player_name(), pause_menu.get_lan_player_color())
+	# Couleur du joueur en LAN (pseudo du chat, annotations, contrôle à distance) : la couleur d'accentuation.
+	lan.setup(get_node("Level") as Node3D, pause_menu.get_lan_player_name(), pause_menu.get_accent_color())
 	lan.level_bake_provider = _bake_level_for_lan
 	lan.level_apply_requested.connect(apply_host_level)
 	lan.local_level_restore_requested.connect(restore_local_level)
 	lan.level_unload_requested.connect(unload_level_for_swap)
-	pause_menu.lan_color_changed.connect(lan.update_local_color)
+	# Diffusée après un court délai : le sélecteur de couleur émet en continu pendant le glissé.
+	var lan_color_timer := Timer.new()
+	lan_color_timer.one_shot = true
+	lan_color_timer.wait_time = 0.4
+	lan_color_timer.timeout.connect(func(): lan.update_local_color(pause_menu.get_accent_color()))
+	add_child(lan_color_timer)
+	pause_menu.accent_color_changed.connect(func(_c: Color): lan_color_timer.start())
 	pause_menu.lan_avatar_changed.connect(lan.set_selected_avatar)
 	pause_menu.level_change_requested.connect(change_level)
 	pause_menu.set_level_ref(self)
 	pause_menu.lan_name_changed.connect(lan.update_local_name)
 	# Avatar choisi au menu LAN (persisté) : appliqué avant tout host/join.
 	lan.set_selected_avatar(pause_menu.get_lan_avatar_path())
-	# Corps du joueur local (full body awareness) : reconstruit quand l'avatar, la couleur ou le nom changent.
+	# Corps du joueur local (full body awareness) : reconstruit quand l'avatar ou le nom changent.
 	pause_menu.lan_avatar_changed.connect(func(_p): _spawn_body_avatar.call_deferred())
-	pause_menu.lan_color_changed.connect(func(_c): _spawn_body_avatar.call_deferred())
 	pause_menu.fullbody_changed.connect(func(_on): _refresh_body_view())
 	_spawn_body_avatar.call_deferred()
 	pause_menu.lan_host_requested.connect(lan.host_game)

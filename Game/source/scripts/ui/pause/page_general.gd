@@ -217,38 +217,9 @@ func _add_profile_rows() -> void:
 	)
 	menu.container.add_child(name_edit)
 
-	var color_row := HBoxContainer.new()
-	color_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	color_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	var color_label := Label.new()
-	color_label.text = "Avatar color"
-	color_label.add_theme_font_size_override("font_size", 13)
-	color_label.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
-	color_row.add_child(color_label)
-	var color_btn := ColorPickerButton.new()
-	color_btn.focus_mode = Control.FOCUS_ALL
-	color_btn.color = menu.get_lan_player_color()
-	color_btn.custom_minimum_size = Vector2(64, 30)
-	color_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	color_row.add_child(color_btn)
-	var apply_color := func(c: Color) -> void:
-		menu._settings["lan_player_color"] = c.to_html(true)
-		menu._save_settings()
-		menu.lan_color_changed.emit(c)
-	if menu._lan_connected:
-		# Connecté : on n'envoie qu'à la fermeture du sélecteur, pour ne pas
-		# inonder le réseau pendant le glissé.
-		color_btn.popup_closed.connect(func():
-			if color_btn.color.to_html(true) != menu.get_lan_player_color().to_html(true):
-				apply_color.call(color_btn.color)
-		)
-	else:
-		color_btn.color_changed.connect(apply_color)
-	menu.container.add_child(color_row)
-
 	# Choix de l'avatar incarné : tous les avatar.tscn trouvés dans le
 	# projet, nommés d'après le nœud racine de chaque scène. Persisté comme
-	# le nom/couleur ; "" = avatar par défaut (auto).
+	# le nom ; "" = avatar par défaut (auto).
 	var avatar_row := HBoxContainer.new()
 	avatar_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	avatar_row.alignment = BoxContainer.ALIGNMENT_CENTER

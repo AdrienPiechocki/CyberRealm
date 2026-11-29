@@ -17,7 +17,6 @@ signal tutorial_requested
 signal respawn_requested
 signal lan_disconnect_requested
 signal lan_discover_requested
-signal lan_color_changed(color: Color)
 signal accent_color_changed(color: Color)
 signal color_scheme_changed(scheme: String)
 signal lan_avatar_changed(path: String)
@@ -648,30 +647,6 @@ func get_accent_color() -> Color:
 # Thème clair/sombre annoncé aux applications ; sombre par défaut (ambiance du jeu).
 func get_color_scheme() -> String:
 	return "light" if String(_settings.get("color_scheme", "dark")) == "light" else "dark"
-
-func get_lan_player_color() -> Color:
-	var fallback := Color(0.2, 0.6, 1.0)
-	var v = _settings.get("lan_player_color", fallback)
-	if v is Color:
-		return v
-	if v is String:
-		var s := (v as String).strip_edges()
-		# Nouveau format : hex "#rrggbbaa". NB : en Godot 4 Color.to_html()
-		# renvoie l'hex SANS '#' ("rrggbbaa") → accepter aussi ce format.
-		if s.begins_with("#"):
-			return Color.from_string(s, fallback)
-		if s.length() == 6 or s.length() == 8:
-			return Color.from_string("#" + s, fallback)
-		# Ancien format (Color stringifié par JSON) : "(r, g, b, a)".
-		if s.begins_with("(") and s.ends_with(")"):
-			var parts := s.substr(1, s.length() - 2).split(",")
-			if parts.size() >= 3:
-				return Color(
-					parts[0].strip_edges().to_float(),
-					parts[1].strip_edges().to_float(),
-					parts[2].strip_edges().to_float(),
-					1.0 if parts.size() < 4 else parts[3].strip_edges().to_float())
-	return fallback
 
 # Réglages environnement persistés (dictionnaire appliqué aux niveaux).
 func get_environment_settings() -> Dictionary:
