@@ -347,8 +347,10 @@ func toggle_window_fullscreen(id: int, fullscreen: bool) -> void:
 		shape.size = Vector3(mesh.size.x, mesh.size.y, shape.size.z)
 		w3d._sync_decorations(quad)
 
-		# Notify Wayland client buffer of target size
-		w3d.compositor.set_window_size(id, int(vp_size.x), int(vp_size.y))
+		# Notify Wayland client buffer of target size : pixels de l'écran, pas les
+		# unités du viewport (étirement canvas_items : 1920x1080 même en 2560x1440).
+		var px: Vector2i = get_window().size
+		w3d.compositor.set_window_size(id, px.x, px.y)
 
 	else:
 		# 1. Restore Quad Mesh Size

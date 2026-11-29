@@ -2,6 +2,7 @@
 
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/viewport.hpp>
+#include <godot_cpp/classes/window.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <chrono>
@@ -723,11 +724,19 @@ void WlrCompositor::set_window_fullscreen(int window_id, bool fullscreen) {
 
     wlr_xdg_toplevel_set_fullscreen(ws->toplevel, fullscreen);
     if (fullscreen) {
+        // Taille de l'écran en pixels (fenêtre racine) : get_visible_rect() est en
+        // unités de la taille de base du projet (étirement canvas_items), 1920x1080
+        // même sur un écran 2560x1440. Ramenée en taille logique comme set_window_size.
         int fw = 1920, fh = 1080;
         if (Viewport *vp = get_viewport()) {
-            Rect2 vr = vp->get_visible_rect();
-            fw = (int)vr.size.x;
-            fh = (int)vr.size.y;
+            Window *win = Object::cast_to<Window>(vp);
+            Vector2i px = win ? win->get_size() : Vector2i(vp->get_visible_rect().size);
+            fw = px.x;
+            fh = px.y;
+        }
+        if (ws->scale != 1.0f) {
+            fw = (int)std::lround(fw / ws->scale);
+            fh = (int)std::lround(fh / ws->scale);
         }
         wlr_xdg_toplevel_set_size(ws->toplevel, fw, fh);
     }

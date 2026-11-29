@@ -248,6 +248,7 @@ func setup(compositor_ref, player_ref: Node3D, ui_ref: CanvasLayer, windows_ref:
 	windows = windows_ref
 	virtual_keyboard = keyboard
 	mouse_pos = get_viewport().get_mouse_position()
+	get_viewport().size_changed.connect(_on_screen_resized)
 
 	popup_crop_shader = Shader.new()
 	popup_crop_shader.code = POPUP_CROP_SHADER_CODE
@@ -301,15 +302,34 @@ func _state(id: int) -> Dictionary:
 	}
 	return focus_states[id]
 
-# Maximise la fenêtre : le client reçoit la taille du viewport, comme
+# Maximise la fenêtre : le client reçoit la taille de l'écran en pixels, comme
 # toggle_window_fullscreen(id, true) de windows_3d.gd. Pas d'xdg fullscreen :
 # la fenêtre garde son statut de fenêtre normale (barre de titre, déplaçable).
+# Pixels réels et pas get_visible_rect() : avec l'étirement canvas_items, le
+# viewport reste en unités de la taille de base (1920x1080) quelle que soit la
+# résolution ; en 2560x1440 la fenêtre était rendue en 1920x1080 puis agrandie.
 func _maximize_window(id: int) -> void:
 	if focus_opened_during.has(id):
 		return
-	var vp_size := get_viewport().get_visible_rect().size
-	compositor.set_window_size(id, int(vp_size.x), int(vp_size.y))
+	var px := _screen_pixel_size()
+	compositor.set_window_size(id, px.x, px.y)
 	focus_maximized[id] = true
+
+## Taille de l'écran du jeu en pixels (fenêtre racine), pas en unités du viewport.
+func _screen_pixel_size() -> Vector2i:
+	return get_window().size
+
+# Changement de résolution pendant le focus : la fenêtre maximisée ou plein
+# écran suit la nouvelle taille de l'écran.
+func _on_screen_resized() -> void:
+	if not focus_mode or remote_focus:
+		return
+	if focus_fullscreen_id != -1 and windows.quads.has(focus_fullscreen_id):
+		compositor.set_window_fullscreen(focus_fullscreen_id, true)
+	var px := _screen_pixel_size()
+	for id in focus_maximized:
+		if not focus_opened_during.has(id) and windows.quads.has(id):
+			compositor.set_window_size(id, px.x, px.y)
 
 # Part du viewport que vise une fenêtre ouverte pendant le focus trop grande
 # pour y tenir.
