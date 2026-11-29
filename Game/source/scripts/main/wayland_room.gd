@@ -568,6 +568,8 @@ func _ready() -> void:
 	capture_privacy.setup(compositor, win3d, focus, pins, window_menu)
 	win3d.window_created.connect(capture_privacy.on_window_created)
 	presenter.privacy = capture_privacy
+	capture_privacy.keyboard = keyboard
+	capture_privacy.hide_keyboard = pause_menu.is_osk_hidden_from_capture
 	win3d.window_created.connect(window_layouts.on_window_created)
 	compositor.window_texture_updated.connect(window_layouts.on_window_texture_updated)
 

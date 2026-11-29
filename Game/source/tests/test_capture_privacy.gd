@@ -258,3 +258,44 @@ func test_real_scene_window_in_front_is_cut_from_mask():
 		r = Runner.assert_true(covers.call(polys, front_center), "à travers une fenêtre translucide, le masque reste")
 	vp.free()
 	return r
+
+# ── Clavier virtuel masqué dans le partage d'écran (option) ────────────────
+
+func test_virtual_keyboard_masked_when_option_on():
+	var win := FakeWin3D.new()
+	add_child(win)
+	var p := _make(win, FakeCompositor.new())
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var kb := Control.new()
+	layer.add_child(kb)
+	kb.position = Vector2(100, 200)
+	kb.size = Vector2(300, 120)
+	var hide := [false]
+	p.keyboard = kb
+	p.hide_keyboard = func() -> bool: return hide[0]
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var off: int = p.mask_polygons(vp).size()
+	hide[0] = true
+	var masks: Array = p.mask_polygons(vp)
+	kb.visible = false
+	p.mask_polygons(vp)                       # frame suivante : encore masqué (retard de relecture)
+	var after_two: int = p.mask_polygons(vp).size()
+	var res: Variant = true
+	if off != 0:
+		res = "option coupée : aucun masque attendu"
+	elif masks.size() != 1:
+		res = "option active : un masque attendu, %d obtenus" % masks.size()
+	else:
+		var r := Rect2(masks[0][0], Vector2.ZERO)
+		for pt in masks[0]:
+			r = r.expand(pt)
+		if not r.encloses(Rect2(Vector2(100, 200), Vector2(300, 120))):
+			res = "le masque ne couvre pas le clavier (%s)" % r
+		elif after_two != 0:
+			res = "clavier caché : le masque doit disparaître après la frame de retard"
+	layer.free()
+	p.free()
+	win.free()
+	_cleanup()
+	return res

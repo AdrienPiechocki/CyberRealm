@@ -191,6 +191,20 @@ func _show_general() -> void:
 		menu._save_settings()
 	)
 
+	# Clavier virtuel masqué dans le partage d'écran (lu à chaque frame présentée par capture_privacy.gd).
+	var osk_capture_check := CheckButton.new()
+	osk_capture_check.text = "Hide virtual keyboard from screenshare"
+	osk_capture_check.tooltip_text = "Covers the virtual keyboard with black in what OBS / Discord capture (you still see it)."
+	osk_capture_check.button_pressed = menu.is_osk_hidden_from_capture()
+	osk_capture_check.custom_minimum_size = Vector2(0, 36)
+	osk_capture_check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	osk_capture_check.add_theme_font_size_override("font_size", 14)
+	menu.container.add_child(osk_capture_check)
+	osk_capture_check.toggled.connect(func(on: bool):
+		menu._settings["hide_osk_from_capture"] = on
+		menu._save_settings()
+	)
+
 	# Reprise de session (lu par window_layouts.gd) : apps relancées au démarrage et fenêtres à leur place.
 	var session_check := CheckButton.new()
 	session_check.text = "Restore the previous session (apps and window positions)"

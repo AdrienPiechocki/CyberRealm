@@ -25,6 +25,11 @@ var focus: Node = null
 var pins: Node = null
 var window_menu: Node = null
 var save_path := SAVE_PATH
+## Clavier virtuel : masqué (aplat noir) dans le partage d'écran quand l'option « Hide the virtual keyboard from
+## screenshare » est active (hide_keyboard : () -> bool, lu à chaque frame présentée). Godot ne sait pas exclure un
+## Control de la relecture du viewport : comme pour les fenêtres privées, sa zone est noircie dans l'image partagée.
+var keyboard: Control = null
+var hide_keyboard := Callable()
 
 var _apps: Dictionary = {}     # app_id -> true
 var _prev: Array = []          # polygones de la frame précédente (pixels du viewport)
@@ -81,6 +86,7 @@ func _app_id(wid: int) -> String:
 ## de la précédente, élargies de MASK_MARGIN_PX.
 func mask_polygons(frame_size: Vector2) -> Array:
 	var cur := _current_polygons() if has_private() else []
+	cur.append_array(_keyboard_polygons())
 	var all: Array = cur + _prev
 	_prev = cur
 	var out: Array = []
@@ -95,6 +101,16 @@ func mask_polygons(frame_size: Vector2) -> Array:
 				scaled.append(p * k)
 			out.append(scaled)
 	return out
+
+# Zone à l'écran (pixels du viewport) du clavier virtuel affiché, si l'option le masque.
+func _keyboard_polygons() -> Array:
+	if keyboard == null or not is_instance_valid(keyboard) or not keyboard.is_visible_in_tree():
+		return []
+	if not hide_keyboard.is_valid() or not bool(hide_keyboard.call()):
+		return []
+	var xf := keyboard.get_global_transform_with_canvas()
+	var s := keyboard.size
+	return [PackedVector2Array([xf * Vector2.ZERO, xf * Vector2(s.x, 0.0), xf * s, xf * Vector2(0.0, s.y)])]
 
 # Zones à l'écran (pixels du viewport) des fenêtres privées dans la frame courante, privées des parties
 # recouvertes par une fenêtre opaque visible PASSÉE DEVANT (sans quoi le noir d'une fenêtre privée

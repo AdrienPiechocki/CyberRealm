@@ -608,6 +608,10 @@ func get_osk_on_text_input() -> String:
 	var m := String(_settings.get("osk_on_text_input", "pad"))
 	return m if m in ["pad", "never"] else "pad"
 
+# Clavier virtuel masqué (aplat noir) dans le partage d'écran OBS / Discord (GENERAL, capture_privacy.gd). Défaut : non.
+func is_osk_hidden_from_capture() -> bool:
+	return bool(_settings.get("hide_osk_from_capture", false))
+
 # Bulles de chat au-dessus des avatars (MULTIPLAYER). Défaut : oui.
 func is_chat_bubbles_enabled() -> bool:
 	return bool(_settings.get("chat_bubbles", true))
