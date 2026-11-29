@@ -49,6 +49,7 @@ func _show_general() -> void:
 	menu.container.add_child(menu._make_nav_row("Polkit Agent", "Authentication dialog used in game", _show_polkit))
 	menu.container.add_child(menu._make_nav_row("Screenshot Folder", "Where captures are saved", _show_screenshots))
 	menu.container.add_child(menu._make_nav_row("Mouse Cursor", "Cursor theme and size", _show_cursor))
+	menu.container.add_child(menu._make_nav_row("Environment Variables", "Environment of the in-game apps", menu.page_system._show_env_vars))
 
 	_add_profile_rows()
 

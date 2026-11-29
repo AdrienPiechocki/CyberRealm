@@ -1,5 +1,6 @@
 extends Node
-## Page Display (écran, résolution, fréquence de la session KMS).
+## Pages Display (écran, résolution, fréquence de la session KMS) et
+## Environment Variables (environnement des applications du jeu).
 ##
 ## Module de PauseMenu (nœud enfant « PageSystem »), créé par la façade : l'état partagé vit dans la façade
 ## (`menu`), l'état propre au module vit ici. Logique pure : scripts/system_config.gd.
@@ -10,6 +11,8 @@ var menu: PauseMenu = null
 
 # Sorties DRM lues à l'ouverture de la page (WlrCompositor.list_drm_outputs).
 var _outputs: Array = []
+# Variable en cours d'édition (nom), "" = ajout.
+var _editing_env := ""
 
 func _hint(text: String, color := Color(0.6, 0.65, 0.75)) -> Label:
 	var hint := Label.new()
@@ -141,3 +144,129 @@ func _apply_display(output: String, size: Vector2i, refresh: float) -> void:
 	if err != OK:
 		push_error("page_system: écriture de %s impossible (%s)" % [SystemConfig.kms_env_path(), error_string(err)])
 	_show_display()
+
+# ── Environment variables ────────────────────────────────────────────
+
+func _show_env_vars() -> void:
+	menu._clear()
+	menu._waiting_action = ""
+	menu._current_view = "env_vars"
+
+	menu.container.add_child(menu._make_title("ENVIRONMENT VARIABLES"))
+	menu.container.add_child(_hint("Added to the environment of the apps launched in the game\n($VAR and ${VAR} are expanded). Running apps keep their environment."))
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 4)
+	scroll.add_child(list)
+	menu.container.add_child(scroll)
+
+	var vars := get_env_vars()
+	if vars.is_empty():
+		var empty_label := Label.new()
+		empty_label.text = "(no variables)"
+		empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_label.add_theme_font_size_override("font_size", 13)
+		empty_label.add_theme_color_override("font_color", Color(0.5, 0.52, 0.58))
+		list.add_child(empty_label)
+	for name in vars:
+		var row := HBoxContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var label := Label.new()
+		label.text = "%s=%s" % [name, vars[name]]
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.add_theme_font_size_override("font_size", 14)
+		label.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
+		row.add_child(label)
+		var edit_btn := menu._make_btn("Edit", "success-button")
+		edit_btn.custom_minimum_size = Vector2(90, 36)
+		edit_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		edit_btn.pressed.connect(func():
+			_editing_env = name
+			_show_env_vars())
+		row.add_child(edit_btn)
+		var remove_btn := menu._make_btn("Remove", "remove-button")
+		remove_btn.custom_minimum_size = Vector2(100, 36)
+		remove_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		remove_btn.pressed.connect(_remove_env.bind(name))
+		row.add_child(remove_btn)
+		list.add_child(row)
+
+	var error_label := _hint("", Color(0.9, 0.5, 0.45))
+	var add_row := HBoxContainer.new()
+	add_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var name_le := menu._make_line_edit()
+	name_le.placeholder_text = "NAME"
+	name_le.custom_minimum_size.x = 200
+	name_le.size_flags_horizontal = Control.SIZE_FILL
+	var value_le := menu._make_line_edit()
+	value_le.placeholder_text = "value"
+	if _editing_env != "" and vars.has(_editing_env):
+		name_le.text = _editing_env
+		value_le.text = vars[_editing_env]
+	add_row.add_child(name_le)
+	add_row.add_child(value_le)
+	var save := func(_t = ""):
+		var err := _save_env(name_le.text.strip_edges(), value_le.text)
+		if err != "":
+			error_label.text = err
+	name_le.text_submitted.connect(save)
+	value_le.text_submitted.connect(save)
+	var add_btn := menu._make_btn("Save" if _editing_env != "" else "Add")
+	add_btn.custom_minimum_size = Vector2(90, 36)
+	add_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	add_btn.pressed.connect(save)
+	add_row.add_child(add_btn)
+	menu.container.add_child(add_row)
+	menu.container.add_child(error_label)
+
+	menu.container.add_child(menu._make_back_btn())
+
+## Variables réglées, dans l'ordre d'ajout : {NOM: valeur brute (non expansée)}.
+func get_env_vars() -> Dictionary:
+	var out := {}
+	for pair in menu._settings.get("app_env", []):
+		if pair is Array and pair.size() == 2:
+			out[String(pair[0])] = String(pair[1])
+	return out
+
+func _store_env_vars(vars: Dictionary) -> void:
+	var arr := []
+	for k in vars:
+		arr.append([k, vars[k]])
+	menu._settings["app_env"] = arr
+	menu._save_settings()
+	menu.app_env_changed.emit(vars)
+
+# Renvoie un message d'erreur, "" si enregistré.
+func _save_env(name: String, value: String) -> String:
+	if not SystemConfig.is_valid_env_name(name):
+		return "Invalid name: letters, digits and _ only, not starting with a digit."
+	var vars := get_env_vars()
+	if _editing_env != "" and _editing_env != name:
+		# Renommage : l'ancienne variable disparaît, la nouvelle prend sa place.
+		var renamed := {}
+		for k in vars:
+			if k == _editing_env:
+				renamed[name] = value
+			elif k != name:
+				renamed[k] = vars[k]
+		vars = renamed
+	else:
+		vars[name] = value
+	_editing_env = ""
+	_store_env_vars(vars)
+	_show_env_vars()
+	return ""
+
+func _remove_env(name: String) -> void:
+	var vars := get_env_vars()
+	vars.erase(name)
+	if _editing_env == name:
+		_editing_env = ""
+	_store_env_vars(vars)
+	_show_env_vars()

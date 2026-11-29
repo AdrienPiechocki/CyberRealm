@@ -37,3 +37,12 @@ func test_update_kms_env_garde_les_autres_lignes() -> Variant:
 	var r = Runner.assert_eq(out, "# commentaire\nCYBERREALM_KMS_LOGOUT_DELAY=5\nCYBERREALM_KMS_OUTPUT='DP-1'\nCYBERREALM_KMS_MODE='2560x1440@165.00'\n", "clés remplacées")
 	if r is String: return r
 	return Runner.assert_eq(SystemConfig.update_kms_env(out, "", ""), "# commentaire\nCYBERREALM_KMS_LOGOUT_DELAY=5\n", "automatique : clés retirées")
+
+func test_noms_et_expansion() -> Variant:
+	var r = Runner.assert_true(SystemConfig.is_valid_env_name("QT_SCALE_FACTOR") and not SystemConfig.is_valid_env_name("1A") \
+		and not SystemConfig.is_valid_env_name("A-B") and not SystemConfig.is_valid_env_name(""), "validation des noms")
+	if r is String: return r
+	var env := func(n: String) -> String: return {"HOME": "/home/u", "PATH": "/usr/bin"}.get(n, "")
+	r = Runner.assert_eq(SystemConfig.expand_env("$HOME/bin:${PATH}:$NOPE:x", env), "/home/u/bin:/usr/bin::x", "expansion")
+	if r is String: return r
+	return Runner.assert_eq(SystemConfig.launch_env_text({"A": "it's"}).split("\n")[1], "export A='it'\\''s'", "échappement shell")

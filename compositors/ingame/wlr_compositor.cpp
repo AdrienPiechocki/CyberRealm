@@ -192,6 +192,7 @@ void WlrCompositor::_bind_methods() {
     ClassDB::bind_method(D_METHOD("audio_forget", "key"), &WlrCompositor::audio_forget);
     ClassDB::bind_method(D_METHOD("audio_forget_encoder", "key"), &WlrCompositor::audio_forget_encoder);
     ClassDB::bind_method(D_METHOD("set_app_env", "name", "value"), &WlrCompositor::set_app_env);
+    ClassDB::bind_method(D_METHOD("unset_app_env", "name"), &WlrCompositor::unset_app_env);
     ClassDB::bind_method(D_METHOD("stop_audio_share"), &WlrCompositor::stop_audio_share);
     ClassDB::bind_method(D_METHOD("poll_audio_packet"), &WlrCompositor::poll_audio_packet);
     ClassDB::bind_method(D_METHOD("audio_decode", "packet", "sender_id"), &WlrCompositor::audio_decode);
@@ -2046,6 +2047,13 @@ void WlrCompositor::set_app_env(const String &name, const String &value) {
         }
     }
     app_env.emplace_back(n, v);
+    g_app_env = app_env;
+}
+
+void WlrCompositor::unset_app_env(const String &name) {
+    std::string n = name.utf8().get_data();
+    app_env.erase(std::remove_if(app_env.begin(), app_env.end(),
+        [&](const std::pair<std::string, std::string> &kv) { return kv.first == n; }), app_env.end());
     g_app_env = app_env;
 }
 

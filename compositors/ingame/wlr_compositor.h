@@ -1385,6 +1385,7 @@ public:
     // la sortie muette de spatialisation. Absente (son normal), les apps retombent sur la sortie par défaut.
     std::vector<std::pair<std::string, std::string>> app_env;
     void set_app_env(const String &name, const String &value);
+    void unset_app_env(const String &name);
     bool start_audio_share();
     void stop_audio_share();
     Dictionary poll_audio_packet();

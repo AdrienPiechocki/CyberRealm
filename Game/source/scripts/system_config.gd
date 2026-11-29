@@ -1,5 +1,6 @@
 extends RefCounted
-## Réglages système du menu pause : écran/mode de la session KMS. Fonctions pures (testées dans
+## Réglages système du menu pause : écran/mode de la session KMS et variables
+## d'environnement des applications. Fonctions pures (testées dans
 ## tests/test_system_config.gd) ; l'interface est dans ui/pause/page_system.gd.
 
 # ── Écran (session KMS) ──────────────────────────────────────────────
@@ -95,3 +96,35 @@ static func write_kms_env(output: String, mode: String) -> Error:
 ## Valeur entre apostrophes pour un shell (kms.env, cyberrealm-app-env).
 static func shell_quote(v: String) -> String:
 	return "'" + v.replace("'", "'\\''") + "'"
+
+# ── Variables d'environnement des applications ───────────────────────
+
+static func is_valid_env_name(name: String) -> bool:
+	var re := RegEx.create_from_string("^[A-Za-z_][A-Za-z0-9_]*$")
+	return re.search(name) != null
+
+## Remplace $VAR et ${VAR} par l'environnement du jeu (PATH=$HOME/bin:$PATH).
+## `env` : Callable(nom) -> valeur, OS.get_environment par défaut.
+static func expand_env(value: String, env: Callable = Callable()) -> String:
+	if not env.is_valid():
+		env = func(n: String) -> String: return OS.get_environment(n)
+	var re := RegEx.create_from_string("\\$(?:\\{([A-Za-z_][A-Za-z0-9_]*)\\}|([A-Za-z_][A-Za-z0-9_]*))")
+	var out := ""
+	var last := 0
+	for m in re.search_all(value):
+		out += value.substr(last, m.get_start() - last)
+		var name := m.get_string(1) if m.get_string(1) != "" else m.get_string(2)
+		out += String(env.call(name))
+		last = m.get_end()
+	return out + value.substr(last)
+
+## Fichier lu par cyberrealm-launch (apps lancées depuis le bureau dans le
+## jeu) : mêmes variables que les apps lancées par le jeu.
+static func launch_env_path() -> String:
+	return OS.get_environment("XDG_RUNTIME_DIR").path_join("cyberrealm-app-env")
+
+static func launch_env_text(vars: Dictionary) -> String:
+	var text := "# Généré par CyberRealm (menu pause > General > Environment Variables).\n"
+	for k in vars:
+		text += "export %s=%s\n" % [k, shell_quote(String(vars[k]))]
+	return text

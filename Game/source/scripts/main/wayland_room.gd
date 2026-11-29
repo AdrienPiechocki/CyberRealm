@@ -27,6 +27,9 @@ var pins: Node3D
 var fx: Node3D
 var presenter: Node3D # présente le viewport à l'output headless pour OBS
 const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
+const SystemConfig := preload("res://scripts/system_config.gd")
+# Environnement que le jeu pose lui-même aux apps (cf. start_headless).
+const GAME_APP_ENV := {"PULSE_SINK": "cyberrealm-spatial"}
 const AppThemeScript := preload("res://scripts/ui/app_theme.gd")
 
 var _app_theme_timer: Timer
@@ -617,7 +620,10 @@ func _ready() -> void:
 	# qui les reconnaît à ce PULSE_SINK dans leur environnement). Vérifié : un flux d'ENREGISTREMENT qui vise une sortie reste sur le micro par défaut
 	# (WirePlumber ne le relie pas au monitor de la sortie). Pas de PIPEWIRE_NODE : PipeWire en fait le target.object
 	# de TOUS les flux natifs du processus, vidéo comprise → partage d'écran (portal-wlr, OBS, Discord) cassé.
-	compositor.set_app_env("PULSE_SINK", "cyberrealm-spatial")
+	for k in GAME_APP_ENV:
+		compositor.set_app_env(k, GAME_APP_ENV[k])
+	# Variables de l'utilisateur (menu pause) : par-dessus celles du jeu.
+	_on_app_env_changed(pause_menu.get_app_env())
 	# Purge un éventuel handshake de capture périmé : si le jeu ou portal-wlr
 	# s'est terminé pendant l'attente d'un choix (cyberrealm-capture-pending),
 	# le fichier reste dans $XDG_RUNTIME_DIR entre deux sessions. Sans purge,
@@ -715,6 +721,7 @@ func _ready() -> void:
 	pause_menu.keyboard_layout_changed.connect(compositor.set_keyboard_layout)
 	pause_menu.polkit_agent_changed.connect(_on_polkit_agent_changed)
 	pause_menu.cursor_theme_changed.connect(_on_cursor_theme_changed)
+	pause_menu.app_env_changed.connect(_on_app_env_changed)
 	pause_menu.pins_layer_changed.connect(_on_pins_layer_changed)
 	pause_menu.pins_opacity_changed.connect(_on_pins_opacity_changed)
 	pause_menu.pins_position_changed.connect(_on_pins_position_changed)
@@ -2313,6 +2320,29 @@ func _restart_gnome_polkit_agent() -> void:
 	# Sinon : env actuel (Fallback X11, XDG_SESSION_TYPE, etc.).
 	argv.append(agent_path)
 	OS.create_process("env", argv)
+
+# Variables réglées par l'utilisateur, appliquées aux apps lancées ensuite : par
+# le jeu (compositor.set_app_env) et depuis le bureau (cyberrealm-launch lit
+# $XDG_RUNTIME_DIR/cyberrealm-app-env). Une variable retirée reprend la valeur
+# du jeu s'il en pose une (GAME_APP_ENV), sinon disparaît.
+var _user_app_env: Dictionary = {}
+
+func _on_app_env_changed(vars: Dictionary) -> void:
+	for k in _user_app_env:
+		if vars.has(k):
+			continue
+		if GAME_APP_ENV.has(k):
+			compositor.set_app_env(k, GAME_APP_ENV[k])
+		else:
+			compositor.unset_app_env(k)
+	var expanded := {}
+	for k in vars:
+		expanded[k] = SystemConfig.expand_env(String(vars[k]))
+		compositor.set_app_env(k, expanded[k])
+	_user_app_env = vars.duplicate()
+	var f := FileAccess.open(SystemConfig.launch_env_path(), FileAccess.WRITE)
+	if f != null:
+		f.store_string(SystemConfig.launch_env_text(expanded))
 
 # Même flèche partout : fenêtres (compositeur), curseur logiciel KMS, fenêtres
 # distantes en focus.

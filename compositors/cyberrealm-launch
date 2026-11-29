@@ -62,6 +62,12 @@ if [ -n "$rt" ] && [ -e "$rt/cyberrealm-0" ]; then
             export DBUS_SESSION_BUS_ADDRESS="$addr"
         fi
     fi
+
+    # Variables d'environnement réglées dans le jeu (menu pause > General >
+    # Environment Variables), déjà expansées et échappées par le jeu.
+    if [ -r "$rt/cyberrealm-app-env" ]; then
+        . "$rt/cyberrealm-app-env"
+    fi
 fi
 
 exec "$@"

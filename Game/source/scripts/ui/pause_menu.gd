@@ -4,6 +4,7 @@ signal app_launch_requested(command: String)
 signal quit_requested
 signal keyboard_layout_changed(layout: String, variant: String)
 signal cursor_theme_changed(theme: String, size: int)
+signal app_env_changed(vars: Dictionary)
 signal polkit_agent_changed(path: String)
 signal pins_layer_changed(above: bool)
 signal pins_opacity_changed(percent: int)
@@ -122,6 +123,7 @@ const _PARENT_VIEW := {
 	"polkit": "general",
 	"screenshots": "general",
 	"cursor": "general",
+	"env_vars": "general",
 	"display": "graphics",
 	"graphics_general": "graphics",
 	"pins": "graphics",
@@ -488,6 +490,10 @@ func get_cursor_theme() -> Dictionary:
 		"theme": String(_settings.get("cursor_theme", "")),
 		"size": int(_settings.get("cursor_size", 24)),
 	}
+
+## Variables d'environnement des apps : {NOM: valeur brute}, dans l'ordre d'ajout.
+func get_app_env() -> Dictionary:
+	return page_system.get_env_vars()
 
 # ── Polkit agent ────────────────────────────────────────────────────
 
