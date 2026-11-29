@@ -770,7 +770,7 @@ func play_emote(id: String, emoji: String, looping: bool) -> void:
 		# l'état prend le nom avec « _ », _emote_anim suit l'état (comparé à l'état courant de l'arbre).
 		var state := StringName(String(anim).replace("/", "_"))
 		_emote_anim = state
-		_ensure_emote_state(state, anim, looping)
+		_ensure_emote_state(state, anim)
 		if _tree_playback != null:
 			_tree_playback.travel(state)
 	else:
@@ -855,9 +855,8 @@ func _flash_label(l: Label3D, secs: float) -> void:
 	tw.tween_callback(func(): l.visible = false)
 	l.set_meta("tween", tw)
 
-## Ajoute (une fois) l'état d'emote à la machine à états de locomotion : fondu depuis la locomotion, retour
-## automatique en fin d'animation pour une emote ponctuelle.
-func _ensure_emote_state(state: StringName, anim: StringName, looping: bool) -> void:
+## Ajoute (une fois) l'état d'emote à la machine à états de locomotion : fondus depuis et vers la locomotion.
+func _ensure_emote_state(state: StringName, anim: StringName) -> void:
 	if _tree == null:
 		return
 	var sm := _tree.tree_root as AnimationNodeStateMachine
@@ -869,11 +868,11 @@ func _ensure_emote_state(state: StringName, anim: StringName, looping: bool) -> 
 	var tr_in := AnimationNodeStateMachineTransition.new()
 	tr_in.xfade_time = 0.25
 	sm.add_transition(&"loco", state, tr_in)
+	# Retour immédiat (fondu) vers la locomotion, déclenché par _update_tree : au premier pas, au saut, ou après un
+	# cycle pour une emote ponctuelle (_emote_cycle_done). Une transition « à la fin de l'animation » ferait attendre
+	# ce retour jusqu'au bout de l'emote, même en marchant.
 	var tr_out := AnimationNodeStateMachineTransition.new()
 	tr_out.xfade_time = 0.25
-	if not looping:
-		tr_out.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END
-		tr_out.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
 	sm.add_transition(state, &"loco", tr_out)
 
 func _update_transparency() -> void:

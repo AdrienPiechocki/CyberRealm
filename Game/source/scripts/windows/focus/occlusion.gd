@@ -93,7 +93,9 @@ func _ensure_world_occluder() -> void:
 func _update_world_occluder() -> void:
 	if fm._world_occluder == null or not fm._world_occluder.visible:
 		return
-	var cam := fm.player.get_node_or_null("Camera3D") as Camera3D
+	# Caméra qui produit l'image (tête en 1ère personne, caméra reculée en vue 3e personne).
+	var cam: Camera3D = fm.player.get_view_camera() if fm.player.has_method("get_view_camera") \
+			else fm.player.get_node_or_null("Camera3D") as Camera3D
 	if cam == null:
 		return
 	var vp_size := get_viewport().get_visible_rect().size

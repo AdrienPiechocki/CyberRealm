@@ -93,8 +93,6 @@ var _level_loading_path := ""
 
 var _level_path := ""
 var _menu_just_closed := false
-## Vue 3e personne coupée par l'entrée en mode focus : rétablie à la sortie.
-var _tps_before_focus := false
 # Flash blanc plein écran à la prise de capture d'écran (aucun texte).
 var _flash_layer: CanvasLayer = null
 var _flash_rect: ColorRect = null
@@ -1314,15 +1312,6 @@ func _process(delta: float) -> void:
 		_toggle_freecam()
 		return
 
-	# Le mode focus repose sur la caméra « tête » (occludeur du monde placé devant elle) : la vue 3e personne est
-	# coupée pendant le focus, puis rétablie à sa sortie.
-	if player.tps_active and focus.is_active():
-		_tps_before_focus = true
-		_set_tps(false)
-	elif _tps_before_focus and not focus.is_active():
-		_tps_before_focus = false
-		if not player.freecam_active:
-			_set_tps(true)
 	# Vue 3e personne (F5) : caméra reculée derrière le joueur, qui devient visible (avatar personnel).
 	if Input.is_action_just_pressed("toggle_tps", true) \
 			and not focus.is_active() and not layers.keyboard_busy() and not player.freecam_active:

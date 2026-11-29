@@ -288,3 +288,39 @@ func test_retarget_keeps_idle_node_tracks():
 	if i < 0 or not emote.position_track_interpolate(i, 1.5).is_equal_approx(Vector3(0, 0.76, 0)):
 		return "piste constante absente de l'emote"
 	return true
+
+## Emote ponctuelle (machine à états) interrompue dès que l'avatar se déplace : le retour à la locomotion ne doit
+## pas attendre la fin de l'animation (transition « à la fin », qui faisait durer Wave 4,7 s malgré la marche).
+func test_one_shot_emote_cancelled_by_movement():
+	var floor_body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(40, 0.1, 40)
+	shape.shape = box
+	floor_body.add_child(shape)
+	floor_body.position = Vector3(0, -0.55, 0)
+	add_child(floor_body)
+	var av := _spawn()
+	av.apply_transform(Vector3.ZERO, 0.0, 0.0)
+	for f in 4:
+		await get_tree().physics_frame
+	av.call("play_emote", "wave", "👋", false)
+	for f in 10:
+		await get_tree().process_frame
+	var pb: AnimationNodeStateMachinePlayback = av.get("_tree_playback")
+	var before: StringName = pb.get_current_node()
+	# Marche à 3 m/s pendant 0,5 s (positions réseau, comme un joueur distant).
+	var pos := Vector3.ZERO
+	for f in 30:
+		pos += Vector3(0, 0, -0.05)
+		av.apply_transform(pos, 0.0, 0.0)
+		await get_tree().physics_frame
+	var after: StringName = pb.get_current_node()
+	var emote: StringName = av.get("_emote_anim")
+	av.free()
+	floor_body.free()
+	if before != &"emotes_Wave":
+		return "l'emote n'a pas démarré (%s)" % before
+	if after != &"loco" or emote != &"":
+		return "toujours dans l'emote après 0,5 s de marche (état %s)" % after
+	return true

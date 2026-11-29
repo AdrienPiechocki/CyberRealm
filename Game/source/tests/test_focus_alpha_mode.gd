@@ -185,3 +185,34 @@ func test_occluder_follows_real_camera_move() -> Variant:
 		return "une vraie rotation de caméra doit recaler l'occludeur"
 	_teardown()
 	return true
+
+# Vue 3e personne conservée en focus : l'occludeur se place devant la caméra qui produit l'image (caméra reculée),
+# pas devant la caméra « tête » du joueur.
+class FakeTpsPlayer extends Node3D:
+	var view: Camera3D = null
+	func get_view_camera() -> Camera3D:
+		return view
+
+func test_occluder_follows_tps_view_camera() -> Variant:
+	if _setup() != true:
+		return "setup"
+	var player := FakeTpsPlayer.new()
+	var head := Camera3D.new()
+	head.name = "Camera3D"
+	head.position = Vector3(0, 1, 0)
+	player.add_child(head)
+	var tps := Camera3D.new()
+	tps.position = Vector3(0, 1.2, 3.0)      # 3 m derrière la tête
+	player.add_child(tps)
+	player.view = tps
+	focus.add_child(player)
+	focus.player = player
+	focus.occlusion._ensure_world_occluder()
+	focus._world_occluder.visible = true
+	focus.occlusion._update_world_occluder()
+	var occ: Vector3 = focus._world_occluder.global_position
+	var expected: Vector3 = tps.global_position - tps.global_basis.z * focus.occlusion.OCCLUDER_DIST
+	_teardown()
+	if not occ.is_equal_approx(expected):
+		return "occludeur en %s, attendu devant la caméra TPS (%s)" % [occ, expected]
+	return true
