@@ -931,14 +931,19 @@ func get_eye_height_local() -> float:
 
 
 var _head_tracking := false
-## Head bobbing : la caméra 1ère personne suit la tête animée (désactivable dans les options).
-var head_bob_enabled := true
+## Suivi de la tête animée par la caméra 1ère personne (choisi par wayland_room selon les options) :
+## FULL = head bobbing complet ; HORIZONTAL = la caméra reste au-dessus de la tête (X/Z) sans le rebond vertical
+## (full body awareness sans head bobbing) ; OFF = caméra fixe.
+enum HeadFollow { OFF, HORIZONTAL, FULL }
+var head_follow_mode := HeadFollow.FULL
 
 ## Full body awareness : la caméra du joueur suit la tête de l'avatar PENDANT les animations (rebond de la marche,
 ## inclinaison de l'idle, accroupissement…) : on lui transmet l'écart entre la position animée de l'os de la tête et
 ## sa position de repos (celle qui fixe la hauteur d'yeux, cf. get_eye_height_local), dans le repère du joueur.
 func _track_head_camera() -> void:
-	var active := head_bob_enabled and _fp and _fp_supported and not _suppressed and _head_hider != null
+	# Pas de condition sur _suppressed : sans full body awareness, le corps est caché mais toujours animé, et le
+	# head bobbing peut rester actif.
+	var active := head_follow_mode != HeadFollow.OFF and _fp and _fp_supported and _head_hider != null
 	var player := get_parent()
 	if player == null or not player.has_method("set_head_follow"):
 		return
@@ -954,7 +959,10 @@ func _track_head_camera() -> void:
 	var animated := sk.global_transform * sk.get_bone_global_pose(i).origin
 	var rest := sk.global_transform * sk.get_bone_global_rest(i).origin
 	_head_tracking = true
-	player.set_head_follow((player as Node3D).to_local(animated) - (player as Node3D).to_local(rest))
+	var offset := (player as Node3D).to_local(animated) - (player as Node3D).to_local(rest)
+	if head_follow_mode == HeadFollow.HORIZONTAL:
+		offset.y = 0.0
+	player.set_head_follow(offset)
 
 
 func _exit_tree() -> void:

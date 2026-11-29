@@ -85,26 +85,53 @@ class FakePlayer extends Node3D:
 	func set_head_follow(o: Vector3) -> void:
 		follow = o
 
-## Head bobbing coupé : la caméra ne suit plus la tête animée (écart remis à zéro).
-func test_head_bob_disabled_resets_follow():
-	var p := FakePlayer.new()
-	add_child(p)
+func _body_avatar(p: Node3D) -> Node3D:
 	var av: Node3D = (load(AVATAR) as PackedScene).instantiate()
 	av.set("follow_parent", true)
 	p.add_child(av)
 	av.setup(0, "test")
 	av.call("set_first_person", true)
-	av.call("set_arrived", true)
-	av.set("_prewarm_ready", true)
-	av.call("_update_visible")
-	av.call("_track_head_camera")
-	var on_tracked: bool = av.get("_head_tracking")
-	av.set("head_bob_enabled", false)
+	# Pose de marche figée : la tête est décalée de sa position de repos.
+	var ap: AnimationPlayer = av.get("_anim_player")
+	ap.play(av.get("anim_walk"))
+	ap.seek(0.3, true)
+	return av
+
+## Head bobbing : suivi complet de la tête, y compris corps caché (full body awareness coupée).
+func test_head_bob_full_even_when_body_hidden():
+	var p := FakePlayer.new()
+	add_child(p)
+	var av := _body_avatar(p)
+	av.call("set_suppressed", true)
+	av.set("head_follow_mode", 2)
 	av.call("_track_head_camera")
 	var res: Variant = true
-	if not on_tracked:
-		res = "head bobbing actif : la caméra devrait suivre la tête"
-	elif p.follow != Vector3.ZERO:
-		res = "head bobbing coupé : écart caméra non remis à zéro (%s)" % p.follow
+	if p.follow == Vector3(9, 9, 9) or p.follow == Vector3.ZERO:
+		res = "corps caché + head bobbing : la caméra devrait suivre la tête (%s)" % p.follow
+	elif is_zero_approx(p.follow.y):
+		res = "head bobbing complet : composante verticale attendue (%s)" % p.follow
 	p.free()
 	return res
+
+## Full body awareness sans head bobbing : seule la composante horizontale (X/Z) est suivie.
+func test_head_follow_horizontal_drops_y():
+	var p := FakePlayer.new()
+	add_child(p)
+	var av := _body_avatar(p)
+	av.set("head_follow_mode", 2)
+	av.call("_track_head_camera")
+	var full := p.follow
+	av.set("head_follow_mode", 1)
+	av.call("_track_head_camera")
+	var horiz := p.follow
+	av.set("head_follow_mode", 0)
+	av.call("_track_head_camera")
+	var off := p.follow
+	p.free()
+	if horiz.y != 0.0:
+		return "mode horizontal : Y doit rester à 0 (%s)" % horiz
+	if not horiz.is_equal_approx(Vector3(full.x, 0.0, full.z)):
+		return "mode horizontal : X/Z doivent suivre la tête (full=%s horiz=%s)" % [full, horiz]
+	if off != Vector3.ZERO:
+		return "mode coupé : écart non remis à zéro (%s)" % off
+	return true
