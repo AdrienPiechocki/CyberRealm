@@ -375,7 +375,8 @@ func _physics_process(delta: float) -> void:
 	var camera := player.get_node_or_null("Camera3D") as Camera3D
 	if camera == null:
 		return
-	players._sync_player_transform.rpc(player.position, player.rotation.y, camera.rotation.x)
+	players._sync_player_transform.rpc(player.position, player.rotation.y,
+			player.get_head_pitch() if player.has_method("get_head_pitch") else camera.rotation.x)
 	window_share._sync_windows_state(delta)
 	window_share._sync_windows_textures(delta)
 	video_share._sync_video_state()

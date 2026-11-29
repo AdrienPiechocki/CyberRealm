@@ -143,10 +143,17 @@ func _physics_process(delta):
 		move_and_slide()
 		return
 	var input := Input.get_vector("left", "right", "forward", "back")
-	# TPS : dès que le personnage bouge, il prend la direction de la caméra (qui ne bouge pas à l'écran).
-	if tps_orbit_yaw != 0.0 and (input != Vector2.ZERO or not is_on_floor()):
-		_commit_tps_orbit()
-	var movement_dir = transform.basis * Vector3(input.x, 0, input.y)
+	var movement_dir: Vector3
+	if tps_active:
+		# TPS, déplacement directionnel : l'entrée est lue dans le repère de la caméra (lacet du corps + orbite),
+		# et le personnage pivote en douceur vers sa direction de marche, sans entraîner la caméra.
+		movement_dir = Basis(Vector3.UP, rotation.y + tps_orbit_yaw) * Vector3(input.x, 0, input.y)
+		if tps_face_view:
+			_tps_turn_body_to(rotation.y + tps_orbit_yaw, delta)
+		elif input != Vector2.ZERO:
+			_tps_turn_body_to(atan2(-movement_dir.x, -movement_dir.z), delta)
+	else:
+		movement_dir = transform.basis * Vector3(input.x, 0, input.y)
 	var pad_cursor_active := Input.is_action_pressed("layer_interact", true) or layer_pointer_active
 	if not pad_cursor_active:
 		velocity.x = movement_dir.x * speed
@@ -240,16 +247,40 @@ var tps_active := false
 var tps_distance := TPS_DISTANCE     # distance voulue (réglable)
 var tps_dist_now := 0.0              # distance réelle après collision
 var _tps_cam: Camera3D = null
-var tps_orbit_yaw := 0.0             # angle de la caméra autour du personnage immobile (relatif à son orientation)
+var tps_orbit_yaw := 0.0             # angle de la caméra autour du personnage (relatif à son orientation)
+## Vitesse de rotation du personnage vers sa direction de marche en TPS (taux exponentiel, 1/s).
+const TPS_TURN_RATE := 12.0
+## Positionné par wayland_room.gd : en TPS, le personnage se tourne vers la caméra (mode interaction, fenêtre
+## saisie ou redimensionnée), car la caméra « tête » sert alors de repère aux fenêtres.
+var tps_face_view := false
 
-## Lacet de la vue : en TPS, personnage immobile au sol, la caméra tourne autour de lui sans le faire pivoter.
+## Lacet de la vue : en TPS, la caméra orbite librement autour du personnage, qui ne s'oriente que d'après son
+## déplacement (mouvement directionnel). Sinon, la vue fait pivoter le corps.
 func _look_yaw(angle: float) -> void:
-	var idle := Input.get_vector("left", "right", "forward", "back") == Vector2.ZERO and is_on_floor()
-	if tps_active and idle and not freecam_active:
+	if tps_active and not freecam_active and not tps_face_view:
 		tps_orbit_yaw = wrapf(tps_orbit_yaw + angle, -PI, PI)
 	else:
 		_commit_tps_orbit()
 		rotate_y(angle)
+
+## TPS : pivote le corps vers le lacet monde `target`, en compensant l'orbite pour que la caméra reste immobile.
+func _tps_turn_body_to(target: float, delta: float) -> void:
+	var diff := angle_difference(rotation.y, target)
+	if absf(diff) < 0.0005:
+		return
+	var step := diff * (1.0 - exp(-TPS_TURN_RATE * delta))
+	rotate_y(step)
+	tps_orbit_yaw = wrapf(tps_orbit_yaw - step, -PI, PI)
+
+## Lacet monde de la vue (orbite TPS comprise).
+func get_view_yaw() -> float:
+	return rotation.y + (tps_orbit_yaw if tps_active else 0.0)
+
+## Pitch de la tête vu par les autres : en TPS, inversé quand la caméra est devant le personnage (il la regarde),
+## comme pour l'avatar local (avatar.gd, _orbit_pitch_sign).
+func get_head_pitch() -> float:
+	var p := ($Camera3D as Camera3D).rotation.x
+	return p * cos(tps_orbit_yaw) if tps_active else p
 
 func _commit_tps_orbit() -> void:
 	if tps_orbit_yaw != 0.0:

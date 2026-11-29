@@ -1115,6 +1115,8 @@ static func _ui_toggle_allowed(focus_active: bool, keyboard_busy: bool) -> bool:
 	return not focus_active and not keyboard_busy
 
 func _process(delta: float) -> void:
+	# TPS : le personnage se tourne vers la caméra tant que la caméra « tête » sert de repère aux fenêtres.
+	player.tps_face_view = interact_mode_active or win3d.is_moving or win3d.is_resizing
 	fx.process(delta)
 	toplevel_bridge.process()
 

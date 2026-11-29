@@ -99,7 +99,7 @@ func _set_waypoint(key: String, slot: int) -> void:
 	var p := player.global_position
 	var cam := player.get_node_or_null("Camera3D") as Camera3D
 	var lvl: Dictionary = _data.get(key, {})
-	lvl[str(slot)] = {"pos": [p.x, p.y, p.z], "yaw": player.rotation.y, "pitch": cam.rotation.x if cam else 0.0}
+	lvl[str(slot)] = {"pos": [p.x, p.y, p.z], "yaw": player.get_view_yaw() if player.has_method("get_view_yaw") else player.rotation.y, "pitch": cam.rotation.x if cam else 0.0}
 	_data[key] = lvl
 	_save()
 	_notify("Waypoint %d set" % slot)
