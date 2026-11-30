@@ -53,12 +53,47 @@ func _process(_delta: float) -> void:
 
 	if _capture_grace > 0:
 		_present_idle_counter = 0
-		_present_viewport_frame()
+		if _present_due():
+			_present_viewport_frame()
 	else:
 		_present_idle_counter += 1
 		if _present_idle_counter >= PRESENT_IDLE_INTERVAL:
 			_present_idle_counter = 0
 			_present_viewport_frame()
+
+## Cadence de présentation plafonnée pendant une capture : sans plafond, la
+## relecture (8 Mo en 1080p) suivait le FPS du jeu (jusqu'à 120-144/s) alors
+## qu'un client de partage n'en consomme que 30-60 (Vesktop : 30). Les images
+## en trop étaient relues puis écrasées avant d'être copiées par le client.
+## CYBERREALM_SCREENSHARE_FPS (10-240) surcharge le défaut.
+const PRESENT_MAX_FPS_DEFAULT := 60
+const PRESENT_DUE_SLACK_US := 2000 # gigue du tick : évite de sauter une image sur deux à FPS jeu = plafond
+var _present_interval_us := 0
+var _next_present_us := 0
+
+static func screenshare_interval_us() -> int:
+	var fps := PRESENT_MAX_FPS_DEFAULT
+	var env := OS.get_environment("CYBERREALM_SCREENSHARE_FPS")
+	if env.is_valid_int():
+		fps = clampi(env.to_int(), 10, 240)
+	return 1_000_000 / fps
+
+## Échéance à phase conservée : avance d'un intervalle exact (cadence moyenne
+## tenue quel que soit le FPS du jeu), recalée après un retard.
+static func pace(next_us: int, interval_us: int) -> int:
+	var now := Time.get_ticks_usec()
+	if now + PRESENT_DUE_SLACK_US < next_us:
+		return -1
+	return next_us + interval_us if now - next_us < interval_us else now + interval_us
+
+func _present_due() -> bool:
+	if _present_interval_us == 0:
+		_present_interval_us = screenshare_interval_us()
+	var next := pace(_next_present_us, _present_interval_us)
+	if next < 0:
+		return false
+	_next_present_us = next
+	return true
 
 ## Readback ASYNCHRONE (RenderingDevice.texture_get_data_async) : la copie
 ## GPU→CPU est mise en file dans la frame courante et rendue 1-2 frames plus

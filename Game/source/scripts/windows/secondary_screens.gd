@@ -831,6 +831,8 @@ func _update_lock(scr: Dictionary) -> void:
 
 const PRESENT_IDLE_FRAMES := 60
 const MAX_READBACKS_IN_FLIGHT := 2
+const PresentManager := preload("res://scripts/windows/present_manager.gd")
+var _present_interval_us := PresentManager.screenshare_interval_us()
 
 func _process(_delta: float) -> void:
 	for scr in _screens:
@@ -838,7 +840,15 @@ func _process(_delta: float) -> void:
 		if idx < 0 or not scr.get("connected", true):
 			continue
 		var idle: int = scr.get("idle", 0) + 1
-		if compositor.screen_output_has_active_capture(idx) or idle >= PRESENT_IDLE_FRAMES:
+		if compositor.screen_output_has_active_capture(idx):
+			# Plafonné comme l'écran du jeu (present_manager.gd) : pas de
+			# relecture au-delà de ce que le client de partage consomme.
+			idle = 0
+			var next: int = PresentManager.pace(int(scr.get("next_present_us", 0)), _present_interval_us)
+			if next >= 0:
+				scr["next_present_us"] = next
+				_present_screen(scr)
+		elif idle >= PRESENT_IDLE_FRAMES:
 			idle = 0
 			_present_screen(scr)
 		scr["idle"] = idle
