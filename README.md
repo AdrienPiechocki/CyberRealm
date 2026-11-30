@@ -144,8 +144,9 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   pop-ups included (they are drawn there too), with the app's own cursor. The
   keyboard goes to the window last clicked there, with the same handling as
   focus mode (dead keys, AZERTY). The game is frozen meanwhile; move the mouse
-  back through the shared edge, or press Super+Tab (`layer_interact`), to return —
-  Super+Tab also leaves Tab mode, back to the camera. Opening a menu, locking the session
+  back through the shared edge, or, in Tab mode, press Super+Tab (`layer_interact`) —
+  it also leaves Tab mode, back to the camera; in focus mode Super+Tab is just a
+  key for the window, the edge is the way back. Opening a menu, locking the session
   or a pop-up of the game brings the pointer back automatically.
 - **Session restore** — the apps still open when you quit the game come back
   by themselves at the next launch, each window at its place (position,

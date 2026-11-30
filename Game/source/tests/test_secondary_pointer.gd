@@ -44,7 +44,10 @@ class FakeInput:
 
 class FakeFocus:
 	var input := FakeInput.new()
-	func is_active() -> bool: return false
+	var on := false
+	func is_active() -> bool: return on
+	func is_remote() -> bool: return false
+	func get_focus_window_id() -> int: return 7
 
 func _motion(p, rel: Vector2) -> void:
 	var m := InputEventMouseMotion.new()
@@ -121,5 +124,21 @@ func test_super_tab_revient_en_jeu() -> Variant:
 	var r = Runner.assert_true(InputMap.event_is_action(k, "layer_interact", true), "Super+Tab = layer_interact")
 	if r is String: return r
 	r = Runner.assert_eq([p.handle_input(k), p.active, p.focus.input.keys], [true, false, []], "retour en jeu, touche non envoyée à la fenêtre")
+	p.queue_free()
+	return r
+
+func test_super_tab_sans_effet_en_mode_focus() -> Variant:
+	var p := _pointer()
+	p.focus.on = true
+	p._enter("DP-1", Vector2(500, 500))
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	var k := InputEventKey.new()
+	k.physical_keycode = KEY_TAB
+	k.meta_pressed = true
+	k.pressed = true
+	var r = Runner.assert_eq([p.handle_input(k), p.active, p.focus.input.keys.size()], [true, true, 1],
+		"mode focus : reste sur l'écran secondaire, touche envoyée à la fenêtre")
+	p.leave_to_game()
 	p.queue_free()
 	return r

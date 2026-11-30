@@ -205,7 +205,7 @@ func _add_arrangement(box: VBoxContainer, names: PackedStringArray, all: Diction
 	box.add_child(menu._make_row_label("Screen arrangement"))
 	box.add_child(_hint("Drag the secondary screens around the game screen (they always stay stuck to another screen,\n" +
 		"aligned with it or on the grid): the mouse goes from one screen to another through the edges they share (Tab mode or\n" +
-		"focus mode, when the pointer is visible). Super+Tab on a secondary screen brings you back to the game."))
+		"focus mode, when the pointer is visible). In Tab mode, Super+Tab on a secondary screen brings you back to the game."))
 	var sizes := {}
 	for screen in names:
 		var st := ScreenConfig.screen_setting(all, screen)

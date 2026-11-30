@@ -126,10 +126,12 @@ func handle_input(event: InputEvent) -> bool:
 		return true
 	if event is InputEventKey:
 		var key := event as InputEventKey
-		# Super+Tab (layer_interact) : retour en jeu, sans passer la touche à la fenêtre. Le même appui est
-		# ensuite vu par wayland_room._process (pointeur revenu), qui quitte le mode Tab : la souris redevient
-		# la caméra. En mode focus, on revient simplement à la fenêtre focalisée.
-		if key.pressed and not key.echo and InputMap.event_is_action(key, "layer_interact", true):
+		# Super+Tab (layer_interact) : retour en jeu, sans passer la touche à la fenêtre — en mode Tab
+		# seulement. Le même appui est ensuite vu par wayland_room._process (pointeur revenu), qui quitte le
+		# mode Tab : la souris redevient la caméra. En mode focus, c'est une touche comme une autre (envoyée à
+		# la fenêtre cliquée) : on revient par le bord de l'écran.
+		if key.pressed and not key.echo and InputMap.event_is_action(key, "layer_interact", true) \
+				and not (focus != null and focus.is_active()):
 			leave_to_game(_left_at)
 			return true
 		if _keyboard_wid == -1:
