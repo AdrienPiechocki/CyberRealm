@@ -3132,9 +3132,17 @@ void WlrCompositor::present_viewport_frame(const PackedByteArray &rgba, int widt
 
 bool WlrCompositor::screen_output_global_filter(const wl_client *client, const wl_global *global, void *data) {
     WlrCompositor *self = static_cast<WlrCompositor *>(data);
+    // Reconnu par les données du global (le wlr_output), pas par output->global :
+    // wl_global_create annonce le global aux clients déjà connectés AVANT que
+    // wlroots ait rangé son pointeur dans output->global (encore NULL ici), et
+    // un global annoncé puis refusé au bind est une erreur fatale pour le client.
+    if (wl_global_get_interface(global) != &wl_output_interface) {
+        return true;
+    }
+    const void *global_data = wl_global_get_user_data(global);
     bool is_screen = false;
     for (const ScreenOutput &so : self->screen_outputs) {
-        if (so.output && so.output->global == global) {
+        if (so.output && (so.output->global == global || so.output == global_data)) {
             is_screen = true;
             break;
         }
@@ -3171,6 +3179,16 @@ int WlrCompositor::add_screen_output(const String &name, int width, int height) 
         return -1;
     }
     std::string wl_name = std::string("SCREEN-") + name.utf8().get_data();
+    // Enregistré AVANT toute création de global (wlr_output_layout_add en crée
+    // un) : sinon le filtre ne le reconnaît pas encore, l'annonce à tous les
+    // clients déjà connectés, puis refuse leur bind -> erreur de protocole
+    // fatale (« global wl_output is unavailable ») pour chacun d'eux. Le cas
+    // se produit quand un écran est branché en cours de partie.
+    const int slot = (int)screen_outputs.size();
+    ScreenOutput so;
+    so.name = wl_name;
+    so.output = out;
+    screen_outputs.push_back(so);
     wlr_output_set_name(out, wl_name.c_str());
     wlr_output_set_description(out, (std::string("CyberRealm ") + name.utf8().get_data()).c_str());
     if (!wlr_output_init_render(out, allocator, renderer)) {
@@ -3185,15 +3203,11 @@ int WlrCompositor::add_screen_output(const String &name, int width, int height) 
     // Placé loin à droite : aucun client ne le voit, mais xdg_output (nom,
     // taille logique pour le portail) exige qu'il soit dans le layout.
     if (output_layout) {
-        wlr_output_layout_add(output_layout, out, 100000 + (int)screen_outputs.size() * 10000, 0);
+        wlr_output_layout_add(output_layout, out, 100000 + slot * 10000, 0);
     }
     wlr_output_create_global(out, display);
-    ScreenOutput so;
-    so.name = wl_name;
-    so.output = out;
-    screen_outputs.push_back(so);
     UtilityFunctions::print("waylandgodot: screen output ", wl_name.c_str(), " ", width, "x", height);
-    return (int)screen_outputs.size() - 1;
+    return slot;
 }
 
 String WlrCompositor::get_screen_output_name(int index) const {

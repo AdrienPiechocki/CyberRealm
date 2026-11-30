@@ -10,6 +10,12 @@ extends Node
 ## contenu : Mesa ne laisse pas revenir sur un écran dont la swapchain a été
 ## détruite (compositors/godot-patches/kms-display-driver.md).
 ##
+## Branchement à chaud : le driver ajoute un écran branché en cours de partie à
+## la fin de CYBERREALM_KMS_SCREENS (les index ne bougent pas) et liste les
+## écrans débranchés dans CYBERREALM_KMS_SCREENS_OFF. Relu chaque seconde : un
+## écran nouveau reçoit sa fenêtre ; un écran débranché garde la sienne (le
+## driver n'y présente plus rien) et la retrouve à son retour.
+##
 ## Créé et configuré par wayland_room.gd (setup), réglages via apply().
 
 const Config := preload("res://scripts/secondary_screen_config.gd")
@@ -52,6 +58,9 @@ var _backgrounds: Dictionary = {}
 var _open: Dictionary = {}
 var _window_shader: Shader
 var _refresh_queued := false
+var _capture_started := false
+var _screens_env := "" # CYBERREALM_KMS_SCREENS + _OFF au dernier passage
+const SCREEN_POLL_S := 1.0
 
 ## Noms des écrans dans l'ordre des index du DisplayServer (publiés par le
 ## driver kms) ; [] hors session KMS.
@@ -61,13 +70,25 @@ static func screen_names() -> PackedStringArray:
 	var env := OS.get_environment("CYBERREALM_KMS_SCREENS")
 	return env.split(",", false) if env != "" else PackedStringArray()
 
-## Noms des écrans secondaires utilisables (index >= 1).
+## Écrans débranchés en cours de partie (ils gardent leur index).
+static func disconnected_names() -> PackedStringArray:
+	var env := OS.get_environment("CYBERREALM_KMS_SCREENS_OFF")
+	return env.split(",", false) if env != "" else PackedStringArray()
+
+## Noms des écrans secondaires branchés (index >= 1).
 static func secondary_names() -> PackedStringArray:
 	var names := screen_names()
+	var off := disconnected_names()
 	var out := PackedStringArray()
 	for i in range(1, mini(names.size(), DisplayServer.get_screen_count())):
-		out.append(names[i])
+		if not off.has(names[i]):
+			out.append(names[i])
 	return out
+
+## Index DisplayServer d'un écran, -1 s'il est inconnu.
+static func screen_index(screen_name: String) -> int:
+	var i := screen_names().find(screen_name)
+	return i if i < DisplayServer.get_screen_count() else -1
 
 func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dictionary) -> void:
 	compositor = compositor_ref
@@ -76,11 +97,17 @@ func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dicti
 	_settings = settings
 	_window_shader = Shader.new()
 	_window_shader.code = WINDOW_SHADER_CODE
-	var names := screen_names()
-	for i in range(1, mini(names.size(), DisplayServer.get_screen_count())):
-		_create_screen(i, names[i])
-	if _screens.is_empty():
+	if DisplayServer.get_name() != "kms":
 		return
+	_sync_screens()
+	# Écran branché ou débranché en cours de partie.
+	var timer := Timer.new()
+	timer.wait_time = SCREEN_POLL_S
+	timer.process_callback = Timer.TIMER_PROCESS_IDLE
+	timer.process_mode = Node.PROCESS_MODE_ALWAYS # aussi menu pause ouvert
+	timer.timeout.connect(_sync_screens)
+	add_child(timer)
+	timer.start()
 	compositor.window_mapped.connect(_on_window_mapped)
 	compositor.window_unmapped.connect(_on_window_unmapped)
 	compositor.window_title_changed.connect(_on_window_title_changed)
@@ -88,26 +115,65 @@ func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dicti
 	compositor.layer_surface_mapped.connect(_on_layer_mapped)
 	compositor.layer_surface_unmapped.connect(_on_layer_unmapped)
 	compositor.layer_surface_texture_updated.connect(_on_layer_texture_updated)
+	_queue_refresh()
+
+## Crée les fenêtres des écrans apparus, suspend celles des écrans débranchés.
+func _sync_screens() -> void:
+	var env := OS.get_environment("CYBERREALM_KMS_SCREENS") + "|" + OS.get_environment("CYBERREALM_KMS_SCREENS_OFF")
+	if env == _screens_env:
+		return
+	_screens_env = env
+	var names := screen_names()
+	var off := disconnected_names()
+	var known := {}
+	for scr in _screens:
+		known[scr["name"]] = scr
+	var added := false
+	for i in range(1, mini(names.size(), DisplayServer.get_screen_count())):
+		if known.has(names[i]) or off.has(names[i]):
+			continue
+		var scr := _create_screen(i, names[i])
+		if scr.is_empty():
+			continue
+		added = true
+		if _capture_started:
+			_add_capture_output(scr)
+	for scr in _screens:
+		_set_connected(scr, not off.has(scr["name"]))
 	# Le compositeur ne capture le fond d'écran que si quelqu'un l'affiche.
-	if compositor.has_method("set_background_layer_capture"):
+	if added and compositor and compositor.has_method("set_background_layer_capture"):
 		compositor.set_background_layer_capture(true)
 	_queue_refresh()
+
+# Écran débranché : son contenu n'est plus rendu ni capturé (le driver ne
+# présente plus rien) ; rebranché : la fenêtre reprend, à la taille du nouvel écran.
+func _set_connected(scr: Dictionary, connected: bool) -> void:
+	if bool(scr.get("connected", true)) == connected:
+		return
+	scr["connected"] = connected
+	var vp: SubViewport = scr["viewport"]
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if connected else SubViewport.UPDATE_DISABLED
+	print("secondary_screens: écran %s %s" % [scr["name"], "rebranché" if connected else "débranché"])
 
 ## Partage d'écran : un output du compositeur par écran secondaire, que le
 ## sélecteur de capture propose (« screen:SCREEN-DP-1 »). Après start_headless.
 func start_capture_outputs() -> void:
 	if not compositor or not compositor.has_method("add_screen_output"):
 		return
+	_capture_started = true
 	for scr in _screens:
-		var size := _logical_size(scr)
-		scr["output"] = compositor.add_screen_output(scr["name"], size.x, size.y)
+		_add_capture_output(scr)
 	process_mode = Node.PROCESS_MODE_ALWAYS # la capture continue menu pause ouvert
+
+func _add_capture_output(scr: Dictionary) -> void:
+	var size := _logical_size(scr)
+	scr["output"] = compositor.add_screen_output(scr["name"], size.x, size.y)
 
 ## Cibles du sélecteur de capture : [{label, choice}].
 func get_capture_targets() -> Array:
 	var out := []
 	for scr in _screens:
-		if int(scr["output"]) >= 0:
+		if int(scr["output"]) >= 0 and scr.get("connected", true):
 			out.append({"label": "SCREEN %s" % scr["name"],
 				"choice": "screen:" + String(compositor.get_screen_output_name(scr["output"]))})
 	return out
@@ -117,7 +183,7 @@ func apply(settings: Dictionary) -> void:
 	_settings = settings
 	_queue_refresh()
 
-func _create_screen(index: int, screen_name: String) -> void:
+func _create_screen(index: int, screen_name: String) -> Dictionary:
 	var w := Window.new()
 	w.name = "Screen_%s" % screen_name.validate_node_name()
 	w.title = "CyberRealm %s" % screen_name
@@ -173,12 +239,13 @@ func _create_screen(index: int, screen_name: String) -> void:
 		# Jamais intégrée à la fenêtre du jeu : elle la recouvrirait.
 		push_warning("secondary_screens: pas de fenêtre native sur l'écran %s" % screen_name)
 		w.queue_free()
-		return
+		return {}
 	var scr := {"name": screen_name, "index": index, "window": w, "viewport": vp, "view": view,
 		"orientation": 0, "wallpaper": wallpaper, "slots": slots, "setting": {}, "rects": [],
-		"ids": [], "output": -1}
+		"ids": [], "output": -1, "connected": true}
 	w.size_changed.connect(func(): _apply_orientation(scr))
 	_screens.append(scr)
+	return scr
 
 # Taille du contenu droit : celle de l'écran, largeur et hauteur échangées en portrait.
 func _logical_size(scr: Dictionary) -> Vector2i:
@@ -432,7 +499,7 @@ const MAX_READBACKS_IN_FLIGHT := 2
 func _process(_delta: float) -> void:
 	for scr in _screens:
 		var idx: int = scr["output"]
-		if idx < 0:
+		if idx < 0 or not scr.get("connected", true):
 			continue
 		var idle: int = scr.get("idle", 0) + 1
 		if compositor.screen_output_has_active_capture(idx) or idle >= PRESENT_IDLE_FRAMES:

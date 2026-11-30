@@ -76,7 +76,27 @@ Les autres connecteurs connectés du GPU du jeu deviennent les écrans 1..N du D
 nom, placés à droite de l'écran du jeu dans l'espace des écrans, mode : le plus grand puis la plus haute
 fréquence, pas de changement à chaud). Un écran branché sur l'autre GPU d'une machine hybride est ignoré
 (les images sont rendues sur le GPU du jeu). Liste publiée dans `CYBERREALM_KMS_SCREENS` (« eDP-1,DP-1 »,
-dans l'ordre des index) ; `CYBERREALM_KMS_SECONDARY_SCREENS=0` les ignore. Écrans fixés au démarrage.
+dans l'ordre des index) ; `CYBERREALM_KMS_SECONDARY_SCREENS=0` les ignore.
+
+Branchement à chaud (2026-11-30) : moniteur udev (sous-système drm, `HOTPLUG=1` du GPU du jeu) ; 300 ms
+après le dernier événement, `_rescan_screens` relit les connecteurs (`drmModeGetConnector`, sondage complet
+puisque DRM master ; reporté hors session ou pendant un changement de mode, et refait 1 s après un retour
+de VT).
+- Écran nouveau : ajouté à la FIN de la liste (les index existants ne bougent pas), `probe_connector`
+  (vkGetDrmDisplayEXT : Mesa relit ses modes), même chemin qu'au démarrage ensuite (« écran neuf pour Mesa »).
+- Écran débranché (ou connecteur MST disparu) : il garde son index, `connected = false`, nom ajouté à
+  `CYBERREALM_KMS_SCREENS_OFF`. Sa surface est mise en pause (`surface_is_paused`, drivers/vulkan) : ni
+  acquisition ni present ni recréation de swapchain, l'écran saute ses frames. La fenêtre n'est pas détruite.
+- Écran rebranché : `probe_connector` puis `refresh_mode` ; si le meilleur mode n'est plus celui de la surface
+  (autre moniteur), nouvelle surface comme un changement de mode (retired_surface). Swapchain recréée, puis
+  une 2e fois 700 ms plus tard (comme au retour de VT), rect_changed envoyé à la fenêtre.
+- L'écran du jeu débranché : seulement un avertissement.
+Le jeu relit `CYBERREALM_KMS_SCREENS`/`_OFF` chaque seconde (secondary_screens.gd). Testé sur matériel
+(2026-11-30, DP-1 branché/débranché/rebranché en partie) : OK. Son output de capture « SCREEN-<nom> » est
+alors créé avec des clients déjà connectés : le filtre de globals (screen_output_global_filter) doit le
+reconnaître par wl_global_get_user_data (le wlr_output), car wl_global_create annonce le global aux clients
+AVANT que wlroots remplisse output->global ; sinon global annoncé à tous puis bind refusé (« global wl_output
+is unavailable », erreur fatale pour tous les clients : DMS, Firefox, Xwayland… et fin de session).
 
 - `FEATURE_SUBWINDOWS` est annoncé ; le projet garde `embed_subwindows` (popups intégrés). Une `Window`
   avec `force_native = true`, `current_screen = n` (n >= 1) et une position centrée sur cet écran devient une

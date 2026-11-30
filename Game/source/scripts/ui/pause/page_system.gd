@@ -157,7 +157,7 @@ func _add_secondary_screens() -> void:
 	for i in names.size():
 		var screen: String = names[i]
 		var setting := ScreenConfig.screen_setting(all, screen)
-		var sz := ScreenConfig.oriented_size(DisplayServer.screen_get_size(i + 1), setting["orientation"])
+		var sz := ScreenConfig.oriented_size(DisplayServer.screen_get_size(SecondaryScreens.screen_index(screen)), setting["orientation"])
 		box.add_child(menu._make_row_label("Second screen: %s  (%dx%d)" % [screen, sz.x, sz.y]))
 
 		var orient_opt := _option()
