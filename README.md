@@ -101,7 +101,9 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   themselves and the game replays their sound. Only apps actually linked to it
   are replayed, so nothing is ever heard twice; desktop apps are never touched
   and nothing is stored by WirePlumber; recording streams keep the default
-  microphone. Limits: ALSA-only or JACK apps and apps started before this
+  microphone. Flatpak apps (Vesktop / Discord…) play from their window too: the
+  game maps the PID they give PipeWire (the one inside their sandbox) back to
+  the real process. Limits: ALSA-only or JACK apps and apps started before this
   version keep playing directly. `PIPEWIRE_NODE` is not used: PipeWire applies
   it to every stream of the process, video included, which breaks screen
   sharing (OBS, Discord).

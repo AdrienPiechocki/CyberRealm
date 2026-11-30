@@ -51,6 +51,7 @@ var _targets: Array = []
 var _routed: Dictionary = {}             # pid -> true : app reliée à la sortie muette
 var _pid_wids: Dictionary = {}           # pid -> [wid] (fenêtres locales)
 var _owner_cache: Dictionary = {}        # pid -> {wid, t}
+var _ns_host: Dictionary = {}            # PID déclaré par une app Flatpak (son espace de noms) -> PID de la machine
 var _last_owner: Dictionary = {}         # pid -> wid (dernière fenêtre de ce PID qui avait le focus)
 var _players: Dictionary = {}            # clé -> {player, playback, mode}
 var _refresh_cd := 0.0
@@ -156,18 +157,61 @@ func _owner_of(pid: int) -> int:
 	var c: Dictionary = _owner_cache.get(pid, {})
 	if not c.is_empty() and now - int(c["t"]) < OWNER_CACHE_MSEC:
 		return _pick(int(c["root"]))
-	var root := -1
+	var root := _window_ancestor(pid)
+	if root == -1:
+		# App Flatpak (Vesktop…) : PipeWire reçoit le PID de son espace de noms (190), pas celui de la machine.
+		var host := _host_pid_of_ns(pid)
+		if host > 0:
+			root = _window_ancestor(host)
+	_owner_cache[pid] = {"root": root, "t": now}
+	return _pick(root)
+
+# PID (de la machine) de l'ancêtre le plus proche qui a une fenêtre, -1 sinon.
+func _window_ancestor(pid: int) -> int:
 	var p := pid
 	for i in ANCESTOR_DEPTH:
 		if _pid_wids.has(p):
-			root = p
-			break
+			return p
 		var info: Dictionary = compositor.get_process_info(p)
 		p = int(info.get("ppid", -1))
 		if p <= 1:
 			break
-	_owner_cache[pid] = {"root": root, "t": now}
-	return _pick(root)
+	return -1
+
+## PID de la machine d'un processus qui porte `ns_pid` dans son espace de noms (Flatpak, conteneur) : la dernière
+## valeur de la ligne NSpid de /proc/<pid>/status. Parmi les candidats (chaque bac à sable a son « 190 »), celui
+## dont un ancêtre a une fenêtre. Gardé tant que le processus vit (relecture de /proc évitée).
+func _host_pid_of_ns(ns_pid: int) -> int:
+	var known := int(_ns_host.get(ns_pid, -1))
+	if known > 0 and nspid_of(known) == ns_pid:
+		return known
+	_ns_host.erase(ns_pid)
+	var dir := DirAccess.open("/proc")
+	if dir == null:
+		return -1
+	for name in dir.get_directories():
+		if not name.is_valid_int():
+			continue
+		var host := int(name)
+		if host == ns_pid or nspid_of(host) != ns_pid:
+			continue
+		if _window_ancestor(host) != -1:
+			_ns_host[ns_pid] = host
+			return host
+	return -1
+
+## PID d'un processus dans son espace de noms le plus profond (dernière valeur de NSpid), -1 s'il n'en a pas
+## d'autre que celui de la machine.
+static func nspid_of(host_pid: int) -> int:
+	var f := FileAccess.open("/proc/%d/status" % host_pid, FileAccess.READ)
+	if f == null:
+		return -1
+	while not f.eof_reached():
+		var line := f.get_line()
+		if line.begins_with("NSpid:"):
+			var ids := line.substr(6).strip_edges().split("\t", false)
+			return int(ids[-1]) if ids.size() > 1 else -1
+	return -1
 
 func _pick(root_pid: int) -> int:
 	if root_pid <= 0 or not _pid_wids.has(root_pid):
