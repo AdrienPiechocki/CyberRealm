@@ -291,3 +291,25 @@ func test_remote_delay_drains_back_to_target():
 	var q: float = wa._queued_msec(e, e["playback"])
 	_cleanup()
 	return Runner.assert_true(q <= 100.0 + 20.0 + 20.0, "retard contenu : %.0f ms" % q)
+
+func test_local_audio_has_jitter_cushion():
+	# Son local rejoué : amorcé d'un coussin (sinon le générateur se vide entre deux vidages → grésillement),
+	# et son retard reste borné (rattrapage) même si la capture arrive en rafale.
+	var wa := _make()
+	wa.compositor.pids = {1: 100}
+	wa.compositor.routed = [100]
+	_tick(wa)
+	wa.compositor.pcm = {100: _frames()}
+	_tick(wa)
+	var e: Dictionary = wa._players["l:1"]
+	var q0: float = wa._queued_msec(e, e["playback"])
+	var r: Variant = Runner.assert_true(q0 >= WindowAudio.LOCAL_PREBUFFER_SEC * 1000.0, "coussin d'amorce : %.0f ms" % q0)
+	if r is String: _cleanup(); return r
+	r = Runner.assert_true(not e.get("remote", true), "lecteur local")
+	if r is String: _cleanup(); return r
+	for i in 30:
+		wa.compositor.pcm = {100: _frames()}
+		_tick(wa)
+	var q: float = wa._queued_msec(e, e["playback"])
+	_cleanup()
+	return Runner.assert_true(q <= WindowAudio.LOCAL_TARGET_MIN_MSEC + 20.0 + 20.0, "retard local contenu : %.0f ms" % q)

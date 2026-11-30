@@ -28,6 +28,13 @@ const REMOTE_TARGET_MIN_MSEC := 100.0
 const REMOTE_TARGET_MAX_MSEC := 250.0
 const REMOTE_TARGET_PER_SKIP_MSEC := 40.0
 const REMOTE_SKIP_MEMORY_MSEC := 10000
+# Son local rejoué (apps du joueur, mode spatialisé) : même coussin, plus court. La capture arrive par périodes
+# PipeWire (10-21 ms) et le jeu la vide à chaque image : sans marge, le générateur se vidait entre deux → grésillement.
+const LOCAL_PREBUFFER_SEC := 0.04
+const LOCAL_REFILL_SEC := 0.03
+const LOCAL_TARGET_MIN_MSEC := 40.0
+const LOCAL_TARGET_MAX_MSEC := 120.0
+const LOCAL_TARGET_PER_SKIP_MSEC := 20.0
 const CATCHUP_START_MSEC := 20.0     # tolérance au-delà de la cible
 const CATCHUP_MAX_SPEEDUP := 0.05
 const CATCHUP_HARD_MSEC := 250.0     # au-delà (cible + ceci) : paquets jetés quel que soit leur contenu
@@ -293,34 +300,32 @@ func _push(key: String, quad: Node3D, mode: String, db: float, frames: PackedVec
 		player.set("bus", BUS)
 		parent.add_child(player)
 		player.call("play")
-		e = {"player": player, "playback": player.call("get_stream_playback"), "mode": mode, "skips": 0}
+		# Tampon de gigue pour tous : distant (réseau) comme local (périodes de capture).
+		e = {"player": player, "playback": player.call("get_stream_playback"), "mode": mode, "skips": 0,
+			"remote": key.begins_with("r:")}
 		_players[key] = e
-		if key.begins_with("r:"):
-			var pbc := e["playback"] as AudioStreamGeneratorPlayback
-			if pbc != null:
-				e["capacity"] = pbc.get_frames_available() # tampon vide : sa contenance
-			_push_silence(e, REMOTE_PREBUFFER_SEC)
-			var pb0 := e["playback"] as AudioStreamGeneratorPlayback
-			if pb0 != null:
-				e["skips"] = pb0.get_skips()
+		var pbc := e["playback"] as AudioStreamGeneratorPlayback
+		if pbc != null:
+			e["capacity"] = pbc.get_frames_available() # tampon vide : sa contenance
+		_push_silence(e, REMOTE_PREBUFFER_SEC if e["remote"] else LOCAL_PREBUFFER_SEC)
+		if pbc != null:
+			e["skips"] = pbc.get_skips()
 	e["player"].set("volume_db", db)
 	var pb := e["playback"] as AudioStreamGeneratorPlayback
 	if pb == null:
 		return
-	if key.begins_with("r:"):
-		var skips := pb.get_skips()
-		if skips != int(e.get("skips", 0)):
-			# Le générateur a manqué d'échantillons : reconstituer un coussin.
-			e["skips"] = skips
-			_push_silence(e, REMOTE_REFILL_SEC)
-			var hist: Array = e.get("skip_times", [])
-			hist.append(Time.get_ticks_msec())
-			e["skip_times"] = hist
-			e["n_skips"] = int(e.get("n_skips", 0)) + 1
-	if key.begins_with("r:"):
-		e["t_push"] = Time.get_ticks_msec()
-		frames = _catch_up(e, pb, frames)
-		_diag_remote()
+	var skips := pb.get_skips()
+	if skips != int(e.get("skips", 0)):
+		# Le générateur a manqué d'échantillons : reconstituer un coussin.
+		e["skips"] = skips
+		_push_silence(e, REMOTE_REFILL_SEC if e["remote"] else LOCAL_REFILL_SEC)
+		var hist: Array = e.get("skip_times", [])
+		hist.append(Time.get_ticks_msec())
+		e["skip_times"] = hist
+		e["n_skips"] = int(e.get("n_skips", 0)) + 1
+	e["t_push"] = Time.get_ticks_msec()
+	frames = _catch_up(e, pb, frames)
+	_diag()
 	if not frames.is_empty() and pb.can_push_buffer(frames.size()):
 		pb.push_buffer(frames)
 
@@ -336,13 +341,15 @@ func remote_playout_msec(from: int, wid: int) -> float:
 	var queued := int(e["capacity"]) - pb.get_frames_available()
 	return maxf(0.0, float(queued) / 48.0 + AudioServer.get_output_latency() * 1000.0)
 
-## Retard visé pour un son distant : le coussin d'amorce, allongé par les sous-alimentations récentes.
-func _remote_target_msec(e: Dictionary) -> float:
+## Retard visé : le coussin d'amorce, allongé par les sous-alimentations récentes (bornes du son distant ou local).
+func _target_msec(e: Dictionary) -> float:
 	var now := Time.get_ticks_msec()
 	var hist: Array = e.get("skip_times", [])
 	while not hist.is_empty() and now - int(hist[0]) > REMOTE_SKIP_MEMORY_MSEC:
 		hist.pop_front()
-	return minf(REMOTE_TARGET_MIN_MSEC + REMOTE_TARGET_PER_SKIP_MSEC * hist.size(), REMOTE_TARGET_MAX_MSEC)
+	if e.get("remote", true):
+		return minf(REMOTE_TARGET_MIN_MSEC + REMOTE_TARGET_PER_SKIP_MSEC * hist.size(), REMOTE_TARGET_MAX_MSEC)
+	return minf(LOCAL_TARGET_MIN_MSEC + LOCAL_TARGET_PER_SKIP_MSEC * hist.size(), LOCAL_TARGET_MAX_MSEC)
 
 func _queued_msec(e: Dictionary, pb: AudioStreamGeneratorPlayback) -> float:
 	if not e.has("capacity"):
@@ -351,7 +358,7 @@ func _queued_msec(e: Dictionary, pb: AudioStreamGeneratorPlayback) -> float:
 
 ## Ramène le retard du son distant vers sa cible (voir CATCHUP_*) ; renvoie les échantillons à pousser.
 func _catch_up(e: Dictionary, pb: AudioStreamGeneratorPlayback, frames: PackedVector2Array) -> PackedVector2Array:
-	var target := _remote_target_msec(e)
+	var target := _target_msec(e)
 	var queued := _queued_msec(e, pb)
 	e["target_ms"] = target
 	e["queued_ms"] = queued
@@ -397,21 +404,25 @@ static func time_compress(frames: PackedVector2Array, ratio: float) -> PackedVec
 		out[i] = frames[j].lerp(frames[j + 1], x - j)
 	return out
 
-## Diagnostic (≤ 1 ligne / 2 s) : retard du son de chaque fenêtre distante.
-func _diag_remote() -> void:
+## Diagnostic (≤ 1 ligne de chaque / 2 s) : retard du son de chaque fenêtre distante (rx) et locale (local).
+func _diag() -> void:
 	var now := Time.get_ticks_msec()
 	if now - _diag_last < DIAG_MSEC:
 		return
 	_diag_last = now
-	var parts := PackedStringArray()
+	var rx := PackedStringArray()
+	var local := PackedStringArray()
 	for key in _players:
-		if not String(key).begins_with("r:"):
-			continue
 		var e: Dictionary = _players[key]
-		parts.append("%s buffered=%dms target=%dms skips=%d trimmed=%dms" % [key, roundi(float(e.get("queued_ms", 0.0))),
-			roundi(float(e.get("target_ms", 0.0))), int(e.get("n_skips", 0)), roundi(float(e.get("trimmed", 0.0)))])
-	if not parts.is_empty():
-		print("[audio] diag rx: ", ", ".join(parts))
+		if not e.has("capacity"):
+			continue
+		var line := "%s buffered=%dms target=%dms skips=%d trimmed=%dms" % [key, roundi(float(e.get("queued_ms", 0.0))),
+			roundi(float(e.get("target_ms", 0.0))), int(e.get("n_skips", 0)), roundi(float(e.get("trimmed", 0.0)))]
+		(rx if e.get("remote", true) else local).append(line)
+	if not rx.is_empty():
+		print("[audio] diag rx: ", ", ".join(rx))
+	if not local.is_empty():
+		print("[audio] diag local: ", ", ".join(local))
 
 func _push_silence(e: Dictionary, sec: float) -> void:
 	var pb := e["playback"] as AudioStreamGeneratorPlayback
