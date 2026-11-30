@@ -25,6 +25,7 @@ var focus: Node3D
 var layers: Node3D
 var pins: Node3D
 var secondary_screens: Node # écrans secondaires de la session KMS (scripts/windows/secondary_screens.gd)
+var secondary_pointer: Node # souris sur les écrans secondaires (scripts/windows/secondary_pointer.gd)
 var screen_picker: PanelContainer # bind send_to_screen : écran secondaire + case (scripts/ui/screen_picker.gd)
 var _screen_picker_window := -1 # fenêtre que le sélecteur envoie
 var fx: Node3D
@@ -563,6 +564,18 @@ func _ready() -> void:
 	secondary_screens.setup(compositor, win3d, focus, pause_menu.get_secondary_screens())
 	pause_menu.secondary_screens_changed.connect(Callable(secondary_screens, "apply"))
 	pause_menu.page_system.open_windows = Callable(secondary_screens, "get_open_windows")
+	# La souris passe sur les écrans secondaires par les bords de la disposition des écrans.
+	secondary_pointer = Node.new()
+	secondary_pointer.name = "SecondaryPointer"
+	secondary_pointer.set_script(preload("res://scripts/windows/secondary_pointer.gd"))
+	secondary_pointer.screens = secondary_screens
+	secondary_pointer.compositor = compositor
+	secondary_pointer.focus = focus
+	secondary_pointer.player = player
+	secondary_pointer.can_leave = _pointer_can_leave
+	secondary_pointer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(secondary_pointer)
+	compositor.window_unmapped.connect(secondary_pointer.on_window_unmapped)
 
 	# Disposition des fenêtres retrouvée d'une session à l'autre (scripts/main/window_layouts.gd).
 	# window_unmapped est branché AVANT les autres gestionnaires : l'état épinglé / focus de la
@@ -1254,6 +1267,10 @@ func _process(delta: float) -> void:
 	if capture_selector.visible or screen_picker.visible:
 		return
 
+	# Souris sur un écran secondaire : le monde et la fenêtre en focus ne reçoivent rien.
+	if secondary_pointer != null and secondary_pointer.active:
+		return
+
 	# Tutoriel ouvert : le monde est gelé pendant les pages d'onboarding.
 	if tutorial.is_visible_open():
 		return
@@ -1656,6 +1673,11 @@ func _input(event: InputEvent) -> void:
 			" shift=", event.shift_pressed, " pressed=", event.pressed)
 
 	if pause_menu.visible:
+		return
+
+	# Souris sur un écran secondaire : souris et clavier vont à ses fenêtres (secondary_pointer.gd).
+	if secondary_pointer != null and secondary_pointer.handle_input(event):
+		get_viewport().set_input_as_handled()
 		return
 
 	# Session verrouillée : tout le clavier part vers le lockscreen (le
@@ -2344,6 +2366,14 @@ func _toggle_pin_zoom() -> void:
 	pins.toggle_zoom()
 	if pins.zooming != was:
 		_action_message("Picture-in-picture zoom on" if pins.zooming else "Picture-in-picture zoom off")
+
+# La souris peut-elle quitter l'écran du jeu (ou y rester ailleurs) : aucun menu,
+# pas verrouillé, pas de saisie, pas de loupe ni de vue libre.
+func _pointer_can_leave() -> bool:
+	return not (pause_menu.visible or window_menu.visible or radial_menu.visible or capture_selector.visible
+		or screen_picker.visible or tutorial.visible or keyboard.visible or layers.is_locked()
+		or layers.keyboard_busy() or chat_box.is_typing() or pins.zooming or player.freecam_active
+		or (file_share != null and file_share.is_modal_open()) or player.input_locked)
 
 func _toggle_orbit(id: int) -> void:
 	var on: bool = win3d.toggle_orbit(id)

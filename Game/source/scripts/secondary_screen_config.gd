@@ -60,6 +60,65 @@ static func is_orientation(degrees: int) -> bool:
 			return true
 	return false
 
+# ── Disposition des écrans ─────────────────────────────────────────────
+# Espace commun en pixels logiques (contenu droit, orientation comprise) : l'écran
+# du jeu en (0, 0), chaque écran secondaire à sa « position ». Le pointeur passe
+# d'un écran à l'autre par les bords qui se touchent (secondary_pointer.gd).
+
+## Distance (px) sous laquelle un écran glissé s'aimante au bord d'un autre.
+const ARRANGE_SNAP := 48.0
+
+## Rectangles des écrans : {nom: Rect2}, "" pour l'écran du jeu. `sizes` : {nom:
+## taille logique} des écrans secondaires, dans l'ordre. Sans position enregistrée,
+## un écran est posé à droite du précédent, en haut.
+static func screen_rects(game_size: Vector2, sizes: Dictionary, all: Dictionary) -> Dictionary:
+	var out := {"": Rect2(Vector2.ZERO, game_size)}
+	var right := game_size.x
+	for name in sizes:
+		var pos = position_of(all.get(name, {}) if all.get(name) is Dictionary else {})
+		if pos == null:
+			pos = Vector2(right, 0)
+		var r := Rect2(pos, sizes[name])
+		out[name] = r
+		right = maxf(right, r.end.x)
+	return out
+
+## Écran qui contient le point `p` (espace commun) : son nom, "" pour celui du
+## jeu, null pour aucun.
+static func screen_at(rects: Dictionary, p: Vector2):
+	for name in rects:
+		if (rects[name] as Rect2).has_point(p):
+			return name
+	return null
+
+## Position d'un écran glissé en `r` : ses bords s'aimantent à ceux des autres
+## écrans (`others`) à moins de `snap` px — côte à côte, puis alignés.
+static func snap_screen(r: Rect2, others: Array, snap: float = ARRANGE_SNAP) -> Vector2:
+	var pos := r.position
+	var best_x := snap
+	var best_y := snap
+	var sx := pos.x
+	var sy := pos.y
+	for o: Rect2 in others:
+		for cand in [o.end.x, o.position.x - r.size.x, o.position.x, o.end.x - r.size.x]:
+			if absf(cand - pos.x) < best_x:
+				best_x = absf(cand - pos.x)
+				sx = cand
+		for cand in [o.end.y, o.position.y - r.size.y, o.position.y, o.end.y - r.size.y]:
+			if absf(cand - pos.y) < best_y:
+				best_y = absf(cand - pos.y)
+				sy = cand
+	return Vector2(roundf(sx), roundf(sy))
+
+## Zone où l'image d'une fenêtre est affichée dans sa case : `img` (taille de
+## l'image) réduite au ratio, centrée (TextureRect STRETCH_KEEP_ASPECT_CENTERED).
+static func displayed_rect(cell: Rect2, img: Vector2) -> Rect2:
+	if img.x <= 0.0 or img.y <= 0.0:
+		return cell
+	var k := minf(cell.size.x / img.x, cell.size.y / img.y)
+	var sz := img * k
+	return Rect2(cell.position + (cell.size - sz) / 2.0, sz)
+
 ## Rectangle normalisé (contenu droit) après une rotation physique de l'écran de
 ## `degrees` (sens horaire, multiple de 90) : il reste au même endroit de la dalle.
 ## Écran tourné à droite : ce qui était à gauche passe en haut.
@@ -162,7 +221,15 @@ static func screen_setting(all: Dictionary, screen: String) -> Dictionary:
 	if not is_mode(mode):
 		mode = ""
 	return {"layout": layout, "windows": wins, "rects": rects, "orientation": orientation, "mode": mode,
-		"gap": gap_of(raw)}
+		"gap": gap_of(raw), "position": position_of(raw)}
+
+## Position de l'écran dans la disposition des écrans (px logiques, l'écran du jeu
+## en haut à gauche à (0, 0)) ; null si jamais placé (placement par défaut).
+static func position_of(raw: Dictionary):
+	var v = raw.get("position", null)
+	if v is Array and v.size() == 2 and (v[0] is int or v[0] is float) and (v[1] is int or v[1] is float):
+		return Vector2(roundf(float(v[0])), roundf(float(v[1])))
+	return null
 
 ## Espacement d'un réglage brut, borné ; MARGIN si absent ou illisible.
 static func gap_of(raw: Dictionary) -> int:

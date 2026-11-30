@@ -6,7 +6,7 @@ const Config := preload("res://scripts/secondary_screen_config.gd")
 
 func test_screen_setting_normalise() -> Variant:
 	var s := Config.screen_setting({}, "DP-1")
-	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": [], "rects": [], "orientation": 0, "mode": "", "gap": 4}, "défaut : fond d'écran seul")
+	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": [], "rects": [], "orientation": 0, "mode": "", "gap": 4, "position": null}, "défaut : fond d'écran seul")
 	if r is String: return r
 	s = Config.screen_setting({"DP-1": {"layout": "columns_2", "windows": [{"app_id": "mpv", "title": "a"}]}}, "DP-1")
 	r = Runner.assert_eq(s["windows"], [{"app_id": "mpv", "title": "a"}, {}], "case manquante complétée")
@@ -208,3 +208,28 @@ func test_rotation_des_cases() -> Variant:
 	r = Runner.assert_eq([Config.native_bottom_side(0), Config.native_bottom_side(90), Config.native_bottom_side(180), Config.native_bottom_side(270)],
 		[SIDE_BOTTOM, SIDE_LEFT, SIDE_TOP, SIDE_RIGHT], "bas d'origine de la dalle")
 	return r
+
+func test_disposition_des_ecrans() -> Variant:
+	var game := Vector2(1920, 1080)
+	var sizes := {"DP-1": Vector2(1920, 1080), "HDMI-A-1": Vector2(1080, 1920)}
+	# Sans position : à droite, les uns après les autres, en haut.
+	var rects := Config.screen_rects(game, sizes, {})
+	var r = Runner.assert_eq([rects[""], rects["DP-1"], rects["HDMI-A-1"]],
+		[Rect2(0, 0, 1920, 1080), Rect2(1920, 0, 1920, 1080), Rect2(3840, 0, 1080, 1920)], "placement par défaut")
+	if r is String: return r
+	rects = Config.screen_rects(game, sizes, {"DP-1": {"position": [-1920, 0]}})
+	r = Runner.assert_eq([rects["DP-1"], rects["HDMI-A-1"]], [Rect2(-1920, 0, 1920, 1080), Rect2(1920, 0, 1080, 1920)], "position enregistrée")
+	if r is String: return r
+	r = Runner.assert_eq([Config.screen_at(rects, Vector2(-1, 500)), Config.screen_at(rects, Vector2(10, 10)), Config.screen_at(rects, Vector2(-1, -1))],
+		["DP-1", "", null], "écran sous un point")
+	if r is String: return r
+	# Glissé près du bord droit de l'écran du jeu : collé, et aligné en haut.
+	r = Runner.assert_eq(Config.snap_screen(Rect2(1950, 30, 1920, 1080), [Rect2(0, 0, 1920, 1080)]), Vector2(1920, 0), "aimantation")
+	if r is String: return r
+	r = Runner.assert_eq(Config.snap_screen(Rect2(2500, 400, 1920, 1080), [Rect2(0, 0, 1920, 1080)]), Vector2(2500, 400), "loin : libre")
+	if r is String: return r
+	r = Runner.assert_eq(Config.position_of({"position": [12.4, "x"]}), null, "position illisible")
+	if r is String: return r
+	# Image d'une fenêtre dans sa case : réduite au ratio, centrée.
+	var d := Config.displayed_rect(Rect2(0, 0, 1000, 1000), Vector2(1920, 1080))
+	return Runner.assert_true(d.position.distance_to(Vector2(0, 218.75)) < 0.01 and d.size.distance_to(Vector2(1000, 562.5)) < 0.01, "zone affichée : %s" % d)

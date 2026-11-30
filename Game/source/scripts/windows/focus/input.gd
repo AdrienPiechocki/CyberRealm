@@ -603,6 +603,40 @@ func _try_reconstruct_composed_key(event: InputEventKey) -> bool:
 	fm.compositor.forward_keyboard_key(KEY_BRACKETLEFT, 0, false)
 	return true
 
+## Envoie une touche à la fenêtre qui a le focus clavier du compositeur (mode
+## focus, ou fenêtre cliquée sur un écran secondaire, cf. secondary_pointer.gd) :
+## touches mortes recomposées, Shift rétabli, chevrons AZERTY. Échos ignorés.
+func forward_key_to_client(key_event: InputEventKey) -> void:
+	if key_event.echo:
+		return
+	var code = key_event.physical_keycode
+	if code == 0:
+		code = key_event.keycode
+	# Touches mortes : Godot a composé l'accent lui-même (voir
+	# _try_reconstruct_composed_key) — reconstruire la séquence pour le
+	# client (incluant la gestion du Shift, cf. _set_client_shift) et ne
+	# pas forwarder l'événement composé tel quel. Doit précéder le heal :
+	# le flag shift_pressed d'un événement composé reflète la lettre, pas
+	# la touche morte.
+	if _try_reconstruct_composed_key(key_event):
+		return
+	# Heal : rétablit l'état Shift du client si son relâchement a été avalé
+	# par l'IM lors d'une touche morte.
+	_prepare_key_forward(key_event, code)
+	if OS.get_environment("CYBERREALM_INPUT_DEBUG") == "1":
+		print("key focus_mode: phys=", key_event.physical_keycode,
+			" code=", key_event.keycode, " unicode=", key_event.unicode,
+			" loc=", key_event.location, " pressed=", key_event.pressed)
+	# Chevrons AZERTY : la touche ISO (physique KEY_QUOTELEFT/96) donne '<'
+	# non-shifté et '>' shifté — même touche evdev 86, le Shift est forwardé
+	# à part. Remap par code physique (pas par unicode, nul au relâchement)
+	# pour que l'UP parte avec le MÊME evdev que le DOWN : sinon la touche
+	# reste enfoncée côté client (auto-repeat en boucle) et les appuis
+	# suivants sont bloqués par le garde-fou pressed_keys.
+	if key_event.unicode == 60 or key_event.unicode == 62 or code == KEY_QUOTELEFT:
+		code = KEY_LESS
+	fm.compositor.forward_keyboard_key(code, key_event.location, key_event.pressed)
+
 # Gère un InputEvent en mode focus (clavier + tracking souris capturée).
 # Renvoie true si l'événement a été consommé (toujours le cas en mode focus).
 func handle_input_event(event: InputEvent) -> bool:
@@ -654,33 +688,7 @@ func handle_input_event(event: InputEvent) -> bool:
 				return true
 		elif _is_compositor_shortcut(key_event):
 			return true
-		var code = key_event.physical_keycode
-		if code == 0:
-			code = key_event.keycode
-		# Touches mortes : Godot a composé l'accent lui-même (voir
-		# _try_reconstruct_composed_key) — reconstruire la séquence pour le
-		# client (incluant la gestion du Shift, cf. _set_client_shift) et ne
-		# pas forwarder l'événement composé tel quel. Doit précéder le heal :
-		# le flag shift_pressed d'un événement composé reflète la lettre, pas
-		# la touche morte.
-		if _try_reconstruct_composed_key(key_event):
-			return true
-		# Heal : rétablit l'état Shift du client si son relâchement a été avalé
-		# par l'IM lors d'une touche morte.
-		_prepare_key_forward(key_event, code)
-		if OS.get_environment("CYBERREALM_INPUT_DEBUG") == "1":
-			print("key focus_mode: phys=", key_event.physical_keycode,
-				" code=", key_event.keycode, " unicode=", key_event.unicode,
-				" loc=", key_event.location, " pressed=", key_event.pressed)
-		# Chevrons AZERTY : la touche ISO (physique KEY_QUOTELEFT/96) donne '<'
-		# non-shifté et '>' shifté — même touche evdev 86, le Shift est forwardé
-		# à part. Remap par code physique (pas par unicode, nul au relâchement)
-		# pour que l'UP parte avec le MÊME evdev que le DOWN : sinon la touche
-		# reste enfoncée côté client (auto-repeat en boucle) et les appuis
-		# suivants sont bloqués par le garde-fou pressed_keys.
-		if key_event.unicode == 60 or key_event.unicode == 62 or code == KEY_QUOTELEFT:
-			code = KEY_LESS
-		fm.compositor.forward_keyboard_key(code, key_event.location, key_event.pressed)
+		forward_key_to_client(key_event)
 	elif event is InputEventMouseButton:
 		# Suivi brut du bouton gauche (voir _left_down) + log de diagnostic :
 		# les clics ne sont pas forwardés depuis ce chemin (le routage pointeur

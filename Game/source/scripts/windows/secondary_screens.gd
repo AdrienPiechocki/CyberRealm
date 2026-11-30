@@ -2,8 +2,10 @@ extends Node
 ## Écrans secondaires de la session KMS : sur chaque écran autre que celui du
 ## jeu, une fenêtre Godot native plein écran qui affiche le fond d'écran (layer
 ## wlr « background », ex. DankMaterialShell, swaybg) et par-dessus 1 à 4
-## fenêtres choisies dans le menu pause > Graphics > Display. Rien n'y est
-## interactif : clavier et souris restent sur l'écran du jeu.
+## fenêtres choisies dans le menu pause > Graphics > Display, avec leurs menus
+## (popups). La souris y passe par les bords de la disposition des écrans et pilote
+## ces fenêtres (secondary_pointer.gd) ; les fenêtres Godot elles-mêmes ne
+## reçoivent aucune entrée (tout passe par l'écran du jeu).
 ##
 ## Le driver `kms` crée une surface sur l'écran visé par Window.current_screen
 ## (force_native). Les fenêtres restent ouvertes toute la partie, même sans
@@ -129,6 +131,9 @@ func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dicti
 	compositor.layer_surface_mapped.connect(_on_layer_mapped)
 	compositor.layer_surface_unmapped.connect(_on_layer_unmapped)
 	compositor.layer_surface_texture_updated.connect(_on_layer_texture_updated)
+	compositor.popup_mapped.connect(_on_popup_mapped)
+	compositor.popup_unmapped.connect(_on_popup_unmapped)
+	compositor.popup_texture_updated.connect(_on_popup_texture_updated)
 	if compositor.has_signal("session_lock_locked"):
 		compositor.session_lock_locked.connect(_on_session_lock_locked)
 		compositor.session_lock_unlocked.connect(_on_session_lock_unlocked)
@@ -277,6 +282,15 @@ func _create_screen(index: int, screen_name: String) -> Dictionary:
 	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vp.add_child(slots)
 
+	# Menus (popups) des fenêtres affichées, puis le pointeur (secondary_pointer.gd).
+	var popups := Control.new()
+	popups.set_anchors_preset(Control.PRESET_FULL_RECT)
+	popups.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp.add_child(popups)
+	var cursor := CursorView.new()
+	cursor.visible = false
+	vp.add_child(cursor)
+
 	# Lockscreen, au-dessus des fenêtres : fond noir (rien ne transparaît d'un
 	# lockscreen translucide) puis l'image, recadrée et étirée à l'écran.
 	var lock := ColorRect.new()
@@ -301,7 +315,8 @@ func _create_screen(index: int, screen_name: String) -> Dictionary:
 		return {}
 	var scr := {"name": screen_name, "index": index, "window": w, "viewport": vp, "view": view,
 		"orientation": 0, "wallpaper": wallpaper, "slots": slots, "setting": {}, "rects": [],
-		"ids": [], "output": -1, "connected": true, "lock": lock, "lock_image": lock_image}
+		"ids": [], "output": -1, "connected": true, "lock": lock, "lock_image": lock_image,
+		"popups": popups, "popup_rects": {}, "popup_place": {}, "cursor": cursor}
 	w.size_changed.connect(func(): _apply_orientation(scr))
 	_screens.append(scr)
 	_update_lock(scr)
@@ -360,6 +375,7 @@ func _refresh() -> void:
 			if tex != null:
 				_set_window_texture(rect, id, tex)
 	_update_wallpapers()
+	_layout_popups()
 	if compositor and compositor.has_method("set_screen_capture_priority_windows"):
 		compositor.set_screen_capture_priority_windows(priority)
 	_apply_sizes(targets)
@@ -532,11 +548,203 @@ func _set_window_texture(rect: TextureRect, id: int, tex: Texture2D) -> void:
 func _on_window_texture_updated(id: int, texture: Texture2D, _w: int, _h: int) -> void:
 	if _sizes.has(id):
 		_enforce_size(id)
+	var shown := false
 	for scr in _screens:
 		var ids: Array = scr["ids"]
 		for i in ids.size():
 			if ids[i] == id and i < scr["rects"].size():
 				_set_window_texture(scr["rects"][i], id, texture)
+				shown = true
+	if shown and not _popups.is_empty():
+		_layout_popups()
+
+# ── Popups des fenêtres affichées ────────────────────────────────────
+# Menus déroulants, menus contextuels, info-bulles : dessinés au-dessus de leur
+# fenêtre, à l'échelle de son image, pour qu'on puisse s'en servir depuis l'écran
+# secondaire. (x, y) d'un popup : coin de sa géométrie relatif à celle de son
+# parent immédiat (fenêtre ou popup), en px de surface.
+
+var _popups: Dictionary = {} # id -> {window (racine), parent_popup, pos: Vector2, size: Vector2, texture}
+
+func _on_popup_mapped(id: int, parent_window_id: int, parent_popup_id: int, x: int, y: int, w: int, h: int) -> void:
+	var root := parent_window_id
+	if parent_popup_id != -1 and _popups.has(parent_popup_id):
+		root = int(_popups[parent_popup_id]["window"])
+	_popups[id] = {"window": root, "parent_popup": parent_popup_id, "pos": Vector2(x, y),
+		"size": Vector2(w, h), "texture": null}
+	_layout_popups()
+
+func _on_popup_unmapped(id: int) -> void:
+	if not _popups.erase(id):
+		return
+	for scr in _screens:
+		var r = scr["popup_rects"].get(id)
+		if r != null and is_instance_valid(r):
+			r.queue_free()
+		scr["popup_rects"].erase(id)
+		scr["popup_place"].erase(id)
+	_layout_popups()
+
+func _on_popup_texture_updated(id: int, texture: Texture2D, _w: int, _h: int) -> void:
+	if not _popups.has(id):
+		return
+	_popups[id]["texture"] = texture
+	_layout_popups()
+
+## Zone où l'image d'une case est affichée et son échelle (px d'écran par px de surface).
+func _window_display(rect: TextureRect) -> Array:
+	var atlas := rect.texture as AtlasTexture
+	var img := atlas.region.size if atlas != null and atlas.region.has_area() else rect.size
+	var disp := Config.displayed_rect(Rect2(rect.position, rect.size), img)
+	return [disp, disp.size / Vector2(maxf(img.x, 1.0), maxf(img.y, 1.0))]
+
+# Place les popups des fenêtres affichées sur chaque écran (parents avant enfants : ordre de mappage).
+func _layout_popups() -> void:
+	for scr in _screens:
+		var origins := {} # wid -> [zone affichée, échelle]
+		for i in mini(scr["ids"].size(), scr["rects"].size()):
+			var wid: int = scr["ids"][i]
+			var rect: TextureRect = scr["rects"][i]
+			if wid >= 0 and rect.visible:
+				origins[wid] = _window_display(rect)
+		var place: Dictionary = {}
+		for pid in _popups:
+			var info: Dictionary = _popups[pid]
+			var r = scr["popup_rects"].get(pid)
+			if not origins.has(info["window"]) or info["texture"] == null:
+				if r != null and is_instance_valid(r):
+					r.visible = false
+				continue
+			var scale: Vector2 = origins[info["window"]][1]
+			var base: Vector2 = (origins[info["window"]][0] as Rect2).position
+			var parent: int = info["parent_popup"]
+			if parent != -1:
+				if not place.has(parent):
+					continue
+				base = (place[parent]["rect"] as Rect2).position
+			var geo: Dictionary = compositor.get_popup_geometry(pid) if compositor.has_method("get_popup_geometry") else {}
+			var gsize := Vector2(float(geo.get("width", 0)), float(geo.get("height", 0)))
+			if gsize.x <= 0.0 or gsize.y <= 0.0:
+				gsize = info["size"]
+			var placed := Rect2(base + (info["pos"] as Vector2) * scale, gsize * scale)
+			place[pid] = {"rect": placed, "scale": scale, "window": info["window"],
+				"offset": Vector2(float(geo.get("x", 0)), float(geo.get("y", 0)))}
+			if r == null or not is_instance_valid(r):
+				r = TextureRect.new()
+				r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				r.stretch_mode = TextureRect.STRETCH_SCALE
+				r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				var atlas := AtlasTexture.new()
+				atlas.filter_clip = true
+				r.texture = atlas
+				scr["popups"].add_child(r)
+				scr["popup_rects"][pid] = r
+			var tex: Texture2D = info["texture"]
+			var at := r.texture as AtlasTexture
+			at.atlas = tex
+			var full := Rect2(Vector2.ZERO, tex.get_size())
+			var region := Rect2(place[pid]["offset"], gsize).intersection(full)
+			at.region = region if region.has_area() else full
+			r.position = placed.position
+			r.size = placed.size
+			r.visible = true
+		scr["popup_place"] = place
+
+## Ce qui est sous le point `p` (px logiques) de l'écran `screen_name` : {popup, window, surf}
+## (popup interactif du dessus), {window, surf} (fenêtre de la case du dessus), ou {}.
+## surf : coordonnées dans la surface (marges d'ombre comprises), comme forward_pointer_motion.
+func pointer_target(screen_name: String, p: Vector2) -> Dictionary:
+	var scr := _screen_named(screen_name)
+	if scr.is_empty():
+		return {}
+	var place: Dictionary = scr["popup_place"]
+	var pids := place.keys()
+	for k in range(pids.size() - 1, -1, -1):
+		var pid: int = pids[k]
+		var pl: Dictionary = place[pid]
+		if (pl["rect"] as Rect2).has_point(p) and compositor.popup_accepts_input(pid):
+			return {"popup": pid, "window": pl["window"],
+				"surf": (pl["offset"] as Vector2) + (p - (pl["rect"] as Rect2).position) / (pl["scale"] as Vector2)}
+	for i in range(mini(scr["ids"].size(), scr["rects"].size()) - 1, -1, -1):
+		var wid: int = scr["ids"][i]
+		var rect: TextureRect = scr["rects"][i]
+		if wid < 0 or not rect.visible:
+			continue
+		var d := _window_display(rect)
+		var disp: Rect2 = d[0]
+		if disp.has_point(p):
+			var geo: Dictionary = compositor.get_window_geometry(wid)
+			return {"window": wid,
+				"surf": Vector2(float(geo.get("x", 0)), float(geo.get("y", 0))) + (p - disp.position) / (d[1] as Vector2)}
+	return {}
+
+func _screen_named(screen_name: String) -> Dictionary:
+	for scr in _screens:
+		if scr["name"] == screen_name:
+			return scr
+	return {}
+
+# ── Pointeur (secondary_pointer.gd) ──────────────────────────────────
+
+## Rectangles des écrans dans leur disposition (Config.screen_rects) : {nom: Rect2},
+## "" pour l'écran du jeu ; écrans secondaires branchés seulement.
+func screen_layout() -> Dictionary:
+	var sizes := {}
+	for scr in _screens:
+		if scr.get("connected", true):
+			sizes[scr["name"]] = Vector2(_logical_size(scr))
+	return Config.screen_rects(Vector2(DisplayServer.screen_get_size(0)), sizes, _settings)
+
+## Montre le pointeur sur `screen_name` en `p` (px logiques) ; `cursor` : celui de
+## l'app sous le pointeur (WlrCompositor.get_window_cursor), {} pour la flèche.
+func show_pointer(screen_name: String, p: Vector2, cursor: Dictionary = {}) -> void:
+	for scr in _screens:
+		var cv: CursorView = scr["cursor"]
+		if scr["name"] != screen_name:
+			cv.visible = false
+			continue
+		cv.set_cursor(cursor)
+		cv.position = p
+		cv.visible = true
+
+func hide_pointer() -> void:
+	for scr in _screens:
+		(scr["cursor"] as CursorView).visible = false
+
+## Curseur dessiné sur un écran secondaire : l'image de l'app (point chaud compris),
+## sinon une flèche ; la position du nœud est le point visé.
+class CursorView extends Control:
+	var _tex: Texture2D = null
+	var _hotspot := Vector2.ZERO
+	var _serial := -1
+	var _hidden := false
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		z_index = 100
+
+	func set_cursor(info: Dictionary) -> void:
+		_hidden = bool(info.get("hidden", false)) and not info.has("image")
+		var serial := int(info.get("serial", -1))
+		if info.has("image") and info["image"] is Image and serial != _serial:
+			_tex = ImageTexture.create_from_image(info["image"])
+			_serial = serial
+		elif not info.has("image"):
+			_tex = null
+			_serial = -1
+		_hotspot = Vector2(float(info.get("hotspot_x", 0)), float(info.get("hotspot_y", 0)))
+		queue_redraw()
+
+	func _draw() -> void:
+		if _hidden:
+			return
+		if _tex != null:
+			draw_texture(_tex, -_hotspot)
+			return
+		var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 20), Vector2(5, 15), Vector2(9, 23),
+			Vector2(12, 22), Vector2(8, 14), Vector2(14, 14)])
+		draw_colored_polygon(pts, Color.WHITE)
+		draw_polyline(pts + PackedVector2Array([pts[0]]), Color.BLACK, 1.5)
 
 # ── Fond d'écran ─────────────────────────────────────────────────────
 
@@ -689,6 +897,14 @@ func _private_masks(scr: Dictionary, frame_size: Vector2) -> Array:
 		if id < 0 or not rect.visible or not privacy.is_private(id):
 			continue
 		var r := Rect2(rect.position * k, rect.size * k)
+		out.append(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
+	# Menus d'une fenêtre privée : noircis aussi.
+	var place: Dictionary = scr.get("popup_place", {})
+	for pid in place:
+		if not privacy.is_private(int(place[pid]["window"])):
+			continue
+		var pr: Rect2 = place[pid]["rect"]
+		var r := Rect2(pr.position * k, pr.size * k)
 		out.append(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
 	return out
 

@@ -50,6 +50,9 @@ var freecam_active := false
 ## haut + avancer = monter), le saut tenu fait monter, fly_down (Maj+Espace / LT)
 ## descendre. Sans entrée, sur place.
 var fly_active := false
+## Positionné par secondary_pointer.gd : la souris est sur un écran secondaire (ses
+## mouvements y pilotent un pointeur) — ni regard ni déplacement.
+var secondary_pointer_active := false
 const FLY_SPEED := 8.0
 var _menu_just_closed := false
 # Positionné par wayland_room.gd : vrai quand la souris survole une layer
@@ -153,7 +156,7 @@ func _physics_process(delta):
 		if velocity.y > jump_speed:
 			velocity.y = jump_speed
 		velocity.y += -gravity * delta
-	if $WindowMenuLayer/WindowMenu.visible or $PauseMenuLayer/PauseMenu.visible or focus_mode_active or _keyboard_busy() or input_locked or chat_typing or session_locked or pin_zoom_active or $RadialMenuLayer/RadialMenu.visible or $TutorialLayer/Tutorial.visible:
+	if secondary_pointer_active or $WindowMenuLayer/WindowMenu.visible or $PauseMenuLayer/PauseMenu.visible or focus_mode_active or _keyboard_busy() or input_locked or chat_typing or session_locked or pin_zoom_active or $RadialMenuLayer/RadialMenu.visible or $TutorialLayer/Tutorial.visible:
 		velocity.x = 0
 		velocity.z = 0
 		move_and_slide()
@@ -509,6 +512,8 @@ func _input(event):
 		_pad_diag_event(event)
 	# Saisie du chat : les touches vont à la ligne de saisie (Échap la ferme, cf. chat_box.gd). À la manette, la
 	# saisie passe par le clavier virtuel : A doit encore activer la touche focalisée (seul chemin qui l'active).
+	if secondary_pointer_active and event is InputEventMouse:
+		return # la souris pilote le pointeur d'un écran secondaire
 	if chat_typing:
 		if event is InputEventJoypadButton and event.pressed:
 			_pad_menu_activate(event)

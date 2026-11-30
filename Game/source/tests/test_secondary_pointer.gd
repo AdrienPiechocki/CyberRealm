@@ -1,0 +1,110 @@
+extends Node
+## Tests : souris sur les écrans secondaires (scripts/windows/secondary_pointer.gd).
+
+const Runner := preload("res://tests/runner.gd")
+const Pointer := preload("res://scripts/windows/secondary_pointer.gd")
+
+# Jeu 1920×1080 en (0, 0) ; DP-1 à droite, HDMI-A-1 à droite de DP-1. Sur DP-1, la fenêtre 7 occupe
+# x 0..1000 (surface = position), et le menu 50 x 100..300, y 100..200.
+class FakeScreens:
+	var shown := []
+	func screen_layout() -> Dictionary:
+		return {"": Rect2(0, 0, 1920, 1080), "DP-1": Rect2(1920, 0, 1920, 1080), "HDMI-A-1": Rect2(3840, 0, 1920, 1080)}
+	func pointer_target(screen: String, p: Vector2) -> Dictionary:
+		if screen != "DP-1":
+			return {}
+		if Rect2(100, 100, 200, 100).has_point(p):
+			return {"popup": 50, "window": 7, "surf": p - Vector2(100, 100)}
+		if p.x < 1000:
+			return {"window": 7, "surf": p}
+		return {}
+	func show_pointer(screen: String, p: Vector2, _c: Dictionary = {}) -> void:
+		shown.append([screen, p])
+	func hide_pointer() -> void:
+		shown.append(["hidden"])
+
+class FakeComp:
+	var calls := []
+	func _call(c: Array) -> void:
+		calls.append(c)
+	func forward_pointer_motion(w, x, y): _call(["motion", w, Vector2(x, y)])
+	func forward_pointer_motion_popup(p, x, y): _call(["motion_popup", p, Vector2(x, y)])
+	func forward_pointer_button(w, b, d): _call(["button", w, b, d])
+	func forward_pointer_button_popup(p, b, d): _call(["button_popup", p, b, d])
+	func forward_pointer_axis(w, dx, dy): _call(["axis", w, dx, dy])
+	func forward_pointer_axis_popup(p, dx, dy): _call(["axis_popup", p, dx, dy])
+	func forward_pointer_leave(): _call(["leave"])
+	func set_window_keyboard_focus(w): _call(["kbfocus", w])
+	func get_window_cursor(_w) -> Dictionary: return {}
+
+class FakeInput:
+	var keys := []
+	func forward_key_to_client(k: InputEventKey) -> void:
+		keys.append(k.keycode)
+
+class FakeFocus:
+	var input := FakeInput.new()
+	func is_active() -> bool: return false
+
+func _motion(p, rel: Vector2) -> void:
+	var m := InputEventMouseMotion.new()
+	m.relative = rel
+	p.handle_input(m)
+
+func _click(p, button: MouseButton, pressed: bool) -> void:
+	var b := InputEventMouseButton.new()
+	b.button_index = button
+	b.pressed = pressed
+	p.handle_input(b)
+
+func _pointer() -> Node:
+	var p = Pointer.new()
+	p.screens = FakeScreens.new()
+	p.compositor = FakeComp.new()
+	p.focus = FakeFocus.new()
+	p.can_leave = func() -> bool: return true
+	add_child(p)
+	p.set_process(false)
+	return p
+
+func test_entree_survol_clic_clavier() -> Variant:
+	var p := _pointer()
+	p._enter("DP-1", Vector2(0, 500))
+	var r = Runner.assert_eq([p.active, p.compositor.calls[-1]], [true, ["motion", 7, Vector2(0, 500)]], "entrée sur DP-1")
+	if r is String: return r
+	_motion(p, Vector2(150, -350)) # (150, 150) : dans le menu
+	r = Runner.assert_eq(p.compositor.calls[-1], ["motion_popup", 50, Vector2(50, 50)], "survol du menu")
+	if r is String: return r
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	r = Runner.assert_eq(p.compositor.calls.slice(-3), [["kbfocus", 7], ["button_popup", 50, 0x110, true], ["button_popup", 50, 0x110, false]], "clic dans le menu, clavier à la fenêtre")
+	if r is String: return r
+	var k := InputEventKey.new()
+	k.keycode = KEY_A
+	k.pressed = true
+	r = Runner.assert_true(p.handle_input(k) and p.focus.input.keys == [KEY_A], "touche à la fenêtre cliquée")
+	if r is String: return r
+	# Retour vers la gauche : sortie sur l'écran du jeu, au bord droit, à la même hauteur.
+	_motion(p, Vector2(-200, 0))
+	r = Runner.assert_eq([p.active, p.screens.shown[-1]], [false, ["hidden"]], "retour sur l'écran du jeu, pointeur masqué")
+	p.queue_free()
+	return r
+
+func test_glisser_et_ecran_suivant() -> Variant:
+	var p := _pointer()
+	p._enter("DP-1", Vector2(500, 500))
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	_motion(p, Vector2(800, 0)) # (1300, 500) : hors de la fenêtre, bouton tenu
+	var r = Runner.assert_eq(p.compositor.calls[-1], ["motion", 7, Vector2(1300, 500)], "glisser : la fenêtre garde le pointeur")
+	if r is String: return r
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	r = Runner.assert_eq(p.compositor.calls[-1], ["button", 7, 0x110, false], "relâché dans la fenêtre d'origine")
+	if r is String: return r
+	_motion(p, Vector2(700, 0)) # (2000, 500) : passe sur HDMI-A-1
+	r = Runner.assert_eq([p.screen, p.pos, p.compositor.calls[-1]], ["HDMI-A-1", Vector2(80, 500), ["leave"]], "écran suivant, survol quitté")
+	if r is String: return r
+	_motion(p, Vector2(5000, 5000))
+	r = Runner.assert_eq(p.pos, Vector2(1919, 1079), "bloqué au bord sans écran au-delà")
+	p.leave_to_game()
+	p.queue_free()
+	return r

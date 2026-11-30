@@ -10,6 +10,7 @@ const SystemConfig := preload("res://scripts/system_config.gd")
 const ScreenConfig := preload("res://scripts/secondary_screen_config.gd")
 const SecondaryScreens := preload("res://scripts/windows/secondary_screens.gd")
 const LayoutEditor := preload("res://scripts/ui/pause/layout_editor.gd")
+const ArrangementEditor := preload("res://scripts/ui/pause/arrangement_editor.gd")
 var menu: PauseMenu = null
 ## Fenêtres ouvertes pour les écrans secondaires : Callable() -> [{id, app_id, title}]
 ## (posé par wayland_room, secondary_screens.gd).
@@ -164,6 +165,7 @@ func _add_secondary_screens() -> void:
 
 	var open: Array = open_windows.call() if open_windows.is_valid() else []
 	var all := get_secondary_screens()
+	_add_arrangement(box, names, all)
 	for i in names.size():
 		var screen: String = names[i]
 		# Disposition libre seulement : un réglage prédéfini y est converti.
@@ -196,6 +198,26 @@ func _add_secondary_screens() -> void:
 
 		for slot in setting["windows"].size():
 			box.add_child(_window_slot_option(screen, setting, slot, open))
+
+# Disposition des écrans : où sont les écrans secondaires par rapport à celui du
+# jeu (la souris passe par les bords qui se touchent, secondary_pointer.gd).
+func _add_arrangement(box: VBoxContainer, names: PackedStringArray, all: Dictionary) -> void:
+	box.add_child(menu._make_row_label("Screen arrangement"))
+	box.add_child(_hint("Drag the secondary screens around the game screen: the mouse goes from one screen to\n" +
+		"another through the edges they share (Tab mode or focus mode, when the pointer is visible)."))
+	var sizes := {}
+	for screen in names:
+		var st := ScreenConfig.screen_setting(all, screen)
+		sizes[screen] = Vector2(ScreenConfig.oriented_size(
+			DisplayServer.screen_get_size(SecondaryScreens.screen_index(screen)), st["orientation"]))
+	var rects := ScreenConfig.screen_rects(Vector2(DisplayServer.screen_get_size(0)), sizes, all)
+	var editor := ArrangementEditor.new()
+	editor.setup(rects)
+	editor.screen_moved.connect(func(screen: String, pos: Vector2):
+		var setting := ScreenConfig.as_custom(ScreenConfig.screen_setting(get_secondary_screens(), screen))
+		setting["position"] = pos
+		_store_screen(screen, setting))
+	box.add_child(editor)
 
 # Espacement entre les fenêtres (et au bord) d'un écran secondaire, en px de
 # l'écran. _store_screen reconstruit la page : pendant un glissement, on
@@ -386,6 +408,11 @@ func store_screen_setting(screen: String, setting: Dictionary) -> void:
 		"gap": int(setting.get("gap", ScreenConfig.MARGIN))}
 	if String(setting.get("mode", "")) != "":
 		entry["mode"] = String(setting["mode"])
+	# Place dans la disposition des écrans (secondary_pointer.gd) : gardée telle quelle.
+	if setting.get("position") is Vector2:
+		entry["position"] = [setting["position"].x, setting["position"].y]
+	elif previous is Dictionary and previous.has("position"):
+		entry["position"] = previous["position"]
 	# La disposition libre est gardée même sous une disposition prédéfinie :
 	# y revenir la retrouve. Libre et vide : fond d'écran seul.
 	if setting["layout"] == "custom":

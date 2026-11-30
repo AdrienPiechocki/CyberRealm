@@ -134,6 +134,16 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   rotate overlapping boxes). Changing a screen's orientation turns its boxes
   with it (what was on the left of a screen turned right ends up at the top);
   the thick edge of the preview marks the bottom of the panel.
+- **Mouse on the secondary screens** (KMS session) — place the secondary
+  screens around the game screen in Pause > Graphics > Display > *Screen
+  arrangement* (drag them; edges snap). When the pointer is visible (Tab mode,
+  focus mode) and touches an edge shared with a secondary screen, it moves onto
+  it: hover, clicks, wheel and drags go to the window under it, its menus and
+  pop-ups included (they are drawn there too), with the app's own cursor. The
+  keyboard goes to the window last clicked there, with the same handling as
+  focus mode (dead keys, AZERTY). The game is frozen meanwhile; move the mouse
+  back through the shared edge to return. Opening a menu, locking the session
+  or a pop-up of the game brings the pointer back automatically.
 - **Session restore** — the apps still open when you quit the game come back
   by themselves at the next launch, each window at its place (position,
   orientation, the size you gave it, hidden / pinned / `force_game` state).
