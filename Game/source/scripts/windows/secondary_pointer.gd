@@ -15,6 +15,9 @@ extends Node
 ## Créé par wayland_room.gd et placé en dernier enfant de la racine : son _input
 ## passe avant celui des menus du jeu et de la scène. Les menus restent utilisables :
 ## la souris libre (menu ouvert, mode Tab, mode focus) peut aller sur tous les écrans.
+##
+## Jeu FPS sur un écran secondaire : quand la fenêtre cliquée verrouille le pointeur, la souris
+## lui est capturée comme en mode focus (voir _locked_wid).
 
 const Config := preload("res://scripts/secondary_screen_config.gd")
 const BTN_LEFT := 0x110
@@ -37,6 +40,11 @@ var _hover: Dictionary = {}   # cible survolée (secondary_screens.pointer_targe
 var _pressed: Dictionary = {} # bouton evdev -> cible au moment de l'appui (le relâchement y retourne)
 var _keyboard_wid := -1       # fenêtre qui reçoit le clavier (dernière cliquée)
 var _left_at := Vector2.ZERO  # point de l'écran du jeu d'où le pointeur est parti
+## Fenêtre qui a verrouillé le pointeur (jeu FPS, zwp_pointer_constraints_v1::lock_pointer), -1 : aucune.
+## Comme en mode focus : la souris ne déplace plus le pointeur virtuel (masqué), ses mouvements partent
+## en relatif à cette fenêtre, et boutons/molette lui reviennent. On en sort quand le jeu relâche le
+## verrou, ou par Super+Tab / Super+F (retour sur l'écran du jeu).
+var _locked_wid := -1
 
 func _process(_delta: float) -> void:
 	if screens == null:
@@ -50,7 +58,11 @@ func _process(_delta: float) -> void:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			_prev_mouse_mode = Input.mouse_mode
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		_update_hover() # la fenêtre sous le pointeur peut changer sans que la souris bouge
+		# Verrou perdu sans signal (constraint détruit pendant un changement d'écran…) : resynchroniser.
+		if _locked_wid != -1 and not compositor.is_window_pointer_locked(_locked_wid):
+			_unlock()
+		if _locked_wid == -1:
+			_update_hover() # la fenêtre sous le pointeur peut changer sans que la souris bouge
 		return
 	if not can_leave.call() or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
 			or Input.get_mouse_button_mask() != 0:
@@ -95,6 +107,7 @@ func leave_to_game(game_pos = null) -> void:
 		_send_button(_pressed[btn], btn, false)
 	_pressed.clear()
 	_set_hover({})
+	_locked_wid = -1
 	screens.hide_pointer()
 	active = false
 	Input.mouse_mode = _prev_mouse_mode
@@ -117,7 +130,12 @@ func handle_input(event: InputEvent) -> bool:
 	if not active:
 		return false
 	if event is InputEventMouseMotion:
-		_move((event as InputEventMouseMotion).relative)
+		var rel := (event as InputEventMouseMotion).relative
+		if _locked_wid != -1:
+			# Pointeur verrouillé : uniquement du relatif (contrat zwp_pointer_constraints_v1), pas d'absolu.
+			compositor.forward_pointer_relative_motion(_locked_wid, rel.x, rel.y, rel.x, rel.y)
+		else:
+			_move(rel)
 		return true
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -227,6 +245,10 @@ func _button(btn: int, pressed: bool) -> void:
 			_keyboard_wid = wid
 			compositor.set_window_keyboard_focus(wid)
 		_send_button(_hover, btn, true)
+		# Clic dans un jeu qui a déjà verrouillé le pointeur (SDL le demande souvent dès son démarrage,
+		# avant qu'on ne clique dedans) : capture immédiate, comme à l'entrée en mode focus.
+		if _locked_wid == -1 and not _hover.has("popup") and compositor.is_window_pointer_locked(wid):
+			_lock(wid)
 	elif _pressed.has(btn):
 		_send_button(_pressed[btn], btn, false)
 		_pressed.erase(btn)
@@ -248,6 +270,27 @@ func _axis(axis: int, amount: float) -> void:
 	else:
 		compositor.forward_pointer_axis(_hover["window"], dx, dy)
 
+## Signal pointer_lock_changed du compositeur : la fenêtre cliquée sur l'écran secondaire verrouille
+## (jeu FPS qui passe en vue souris) ou relâche (menu ouvert) le pointeur.
+func on_pointer_lock_changed(wid: int, locked: bool) -> void:
+	if not active:
+		return
+	if locked and wid == _keyboard_wid and _locked_wid == -1:
+		_lock(wid)
+	elif not locked and wid == _locked_wid:
+		_unlock()
+
+func _lock(wid: int) -> void:
+	_locked_wid = wid
+	# Boutons et molette vont au jeu, même si le pointeur virtuel survolait un de ses menus.
+	if int(_hover.get("window", -1)) != wid or _hover.has("popup"):
+		_hover = {"window": wid, "surf": Vector2.ZERO, "at": pos}
+	screens.hide_pointer()
+
+func _unlock() -> void:
+	_locked_wid = -1
+	_update_hover() # le pointeur virtuel réapparaît là où il était
+
 ## Fenêtre qui reçoit le clavier sur les écrans secondaires (-1 : aucune).
 func keyboard_window() -> int:
 	return _keyboard_wid
@@ -256,6 +299,10 @@ func keyboard_window() -> int:
 func on_window_unmapped(wid: int) -> void:
 	if _keyboard_wid == wid:
 		_keyboard_wid = -1
+	if _locked_wid == wid:
+		_locked_wid = -1
+		if active:
+			_update_hover()
 	if int(_hover.get("window", -1)) == wid:
 		_hover = {}
 	for btn in _pressed.keys():

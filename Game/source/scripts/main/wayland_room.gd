@@ -579,6 +579,7 @@ func _ready() -> void:
 	get_tree().root.add_child.call_deferred(secondary_pointer)
 	tree_exiting.connect(secondary_pointer.queue_free)
 	compositor.window_unmapped.connect(secondary_pointer.on_window_unmapped)
+	compositor.pointer_lock_changed.connect(secondary_pointer.on_pointer_lock_changed)
 
 	# Disposition des fenêtres retrouvée d'une session à l'autre (scripts/main/window_layouts.gd).
 	# window_unmapped est branché AVANT les autres gestionnaires : l'état épinglé / focus de la
