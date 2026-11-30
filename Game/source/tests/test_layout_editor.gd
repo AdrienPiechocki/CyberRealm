@@ -74,3 +74,22 @@ func test_clic_droit_retire() -> Variant:
 	var r = Runner.assert_eq(_emitted[0][1], [0, 1], "C retirée")
 	e.queue_free()
 	return r
+
+func test_ratio_garde() -> Variant:
+	var e = Editor.new()
+	add_child(e)
+	# Portrait : le plus grand côté (hauteur) fait la taille demandée.
+	e.setup([Rect2(0, 0, 0.5, 0.5)], [], Vector2(1080, 1920), 560.0)
+	var r = Runner.assert_eq(e.custom_minimum_size, Vector2(315, 560), "portrait : 315×560")
+	if r is String: return r
+	# Paysage étiré par le conteneur (plus large que le ratio) : la miniature reste en 16:9, centrée.
+	e.setup([Rect2(0, 0, 0.5, 0.5)], [], Vector2(1920, 1080), 960.0)
+	e.size = Vector2(1200, 540)
+	r = Runner.assert_eq(e._area(), Rect2(120, 0, 960, 540), "zone au ratio de l'écran")
+	if r is String: return r
+	# Case 0 = quart haut-gauche de la miniature : (120..600, 0..270). Un clic juste à gauche n'y est pas.
+	r = Runner.assert_eq([e._hits(Vector2(400, 150)), e._hits(Vector2(100, 150))], [[0], []], "souris dans la zone")
+	if r is String: return r
+	r = Runner.assert_true(e._to_norm(Vector2(600, 270)).is_equal_approx(Vector2(0.5, 0.5)), "coordonnées normalisées")
+	e.queue_free()
+	return r

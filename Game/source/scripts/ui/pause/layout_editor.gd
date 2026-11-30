@@ -40,19 +40,36 @@ var _moved := false # la case a bougé pendant ce clic (pas de rotation de la pi
 var _cycle: Array = [] # cases sous le clic, du dessus vers le dessous (clic sans glisser)
 var _order: Array = [] # ancien index de chaque case (réordonnancement en cours)
 
-func setup(p_rects: Array, p_labels: Array, p_screen_size: Vector2, width: float = 560.0, p_selected: int = -1) -> void:
+## `extent` : plus grand côté de la miniature (px) ; l'autre suit le ratio de l'écran.
+func setup(p_rects: Array, p_labels: Array, p_screen_size: Vector2, extent: float = 560.0, p_selected: int = -1) -> void:
 	rects = p_rects.duplicate()
 	labels = p_labels
 	screen_size = p_screen_size
 	selected = p_selected if p_selected < rects.size() else -1
 	_order = range(rects.size())
-	custom_minimum_size = Vector2(width, width * screen_size.y / maxf(screen_size.x, 1.0))
+	var k := extent / maxf(maxf(screen_size.x, screen_size.y), 1.0)
+	custom_minimum_size = (screen_size * k).round()
 	size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	queue_redraw()
 
+# Miniature de l'écran : le plus grand rectangle au ratio de l'écran centré dans le
+# contrôle. Tout (dessin, souris) passe par elle : le ratio est gardé même si le
+# conteneur étire le contrôle.
+func _area() -> Rect2:
+	var k := minf(size.x / maxf(screen_size.x, 1.0), size.y / maxf(screen_size.y, 1.0))
+	var a := screen_size * k
+	return Rect2((size - a) / 2.0, a)
+
+# Position du contrôle -> coordonnées normalisées de l'écran.
+func _to_norm(pos: Vector2) -> Vector2:
+	var a := _area()
+	return (pos - a.position) / a.size
+
 func _to_px(r: Rect2) -> Rect2:
-	return Rect2(r.position * size, r.size * size)
+	var a := _area()
+	return Rect2(a.position + r.position * a.size, r.size * a.size)
 
 # Cases sous `pos`, du dessus vers le dessous.
 func _hits(pos: Vector2) -> Array:
@@ -127,7 +144,7 @@ func _gui_input(event: InputEvent) -> void:
 					_cycle = _hits(mb.position) # index après _raise
 				_corner = picked[1]
 				if _drag >= 0:
-					_grab_offset = mb.position / size - rects[_drag].position
+					_grab_offset = _to_norm(mb.position) - rects[_drag].position
 				_select(_drag)
 				queue_redraw()
 			elif _drag >= 0:
@@ -156,7 +173,7 @@ func _gui_input(event: InputEvent) -> void:
 		if _drag < 0:
 			_update_cursor(pos)
 			return
-		var p := pos / size
+		var p := _to_norm(pos)
 		var r: Rect2 = rects[_drag]
 		var moved: Rect2
 		if _corner >= 0:
@@ -182,17 +199,20 @@ func _update_cursor(pos: Vector2) -> void:
 
 func _draw() -> void:
 	var font := get_theme_default_font()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.07, 0.08, 0.1))
+	var area := _area()
+	draw_rect(area, Color(0.07, 0.08, 0.1))
 	# Grille d'aimantation, un trait tous les 4 pas (20 %).
 	var grid := Color(1, 1, 1, 0.06)
 	var steps := int(round(1.0 / Config.GRID_STEP))
 	for k in range(4, steps, 4):
 		var f := k * Config.GRID_STEP
-		draw_line(Vector2(f * size.x, 0), Vector2(f * size.x, size.y), grid)
-		draw_line(Vector2(0, f * size.y), Vector2(size.x, f * size.y), grid)
+		var x := area.position.x + f * area.size.x
+		var y := area.position.y + f * area.size.y
+		draw_line(Vector2(x, area.position.y), Vector2(x, area.end.y), grid)
+		draw_line(Vector2(area.position.x, y), Vector2(area.end.x, y), grid)
 	if rects.is_empty():
-		draw_string(font, Vector2(0, size.y / 2.0), "Wallpaper only — add a window below", HORIZONTAL_ALIGNMENT_CENTER,
-			size.x, 14, Color(0.6, 0.65, 0.75))
+		draw_string(font, Vector2(area.position.x, area.get_center().y), "Wallpaper only — add a window below", HORIZONTAL_ALIGNMENT_CENTER,
+			area.size.x, 14, Color(0.6, 0.65, 0.75))
 	for i in rects.size():
 		var px := _to_px(rects[i])
 		var c: Color = COLORS[i % COLORS.size()]
@@ -214,8 +234,8 @@ func _draw() -> void:
 		for h in _handles(selected):
 			draw_rect(h, c)
 			draw_rect(h, Color.WHITE, false, 1.0)
-	draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.25), false, 1.0)
-	draw_native_bottom(self, Rect2(Vector2.ZERO, size), orientation)
+	draw_rect(area, Color(1, 1, 1, 0.25), false, 1.0)
+	draw_native_bottom(self, area, orientation)
 
 ## Pose physique de l'écran sur une miniature (contenu droit) : bandeau épais sur
 ## le côté où se trouve le bas d'origine de la dalle (pied, logo), comme le bord
