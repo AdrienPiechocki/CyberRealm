@@ -175,7 +175,16 @@ func _has_visible_popup(node: Node) -> bool:
 			return true
 		if child is ColorPickerButton and child.get_popup().visible:
 			return true
+		# Sélecteur de SVG (page Window Decorations).
+		if child is FileDialog and child.visible:
+			return true
 		if child.get_child_count() > 0 and _has_visible_popup(child):
+			return true
+	return false
+
+func _has_open_file_dialog(node: Node) -> bool:
+	for child in node.get_children():
+		if child is FileDialog and child.visible:
 			return true
 	return false
 
@@ -812,6 +821,10 @@ func _save_settings() -> void:
 		f.store_string(JSON.stringify(_settings, "  "))
 
 func _input(event: InputEvent) -> void:
+	# Sélecteur de fichier ouvert : il gère seul Échap / B / la navigation,
+	# la page derrière ne doit ni reculer ni se refermer.
+	if visible and _is_popup_open() and _has_open_file_dialog(container):
+		return
 	# ColorPicker ouvert : empêcher la navigation joypad
 	if visible and _find_open_color_picker() != null \
 			and (event is InputEventJoypadMotion \

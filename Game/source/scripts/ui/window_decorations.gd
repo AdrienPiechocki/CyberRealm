@@ -34,7 +34,8 @@ static var _res_path := RES_JSON
 static var _user_path := USER_JSON
 ## Réglages du menu pause (settings.json, clé "window_decorations") : fusionnés
 ## APRÈS les deux JSON, ils gagnent clé par clé. Mêmes clés que les métriques,
-## plus effect_open / effect_close / effect_border (shaders d'exemple livrés).
+## plus effect_open / effect_close / effect_border (shaders d'exemple livrés)
+## et asset_<nom> (chemin absolu d'un SVG choisi dans le menu, voir ASSETS).
 static var _overrides: Dictionary = {}
 static var _overrides_dirty := false
 
@@ -381,9 +382,13 @@ static func current_mtimes() -> Dictionary:
 	out.merge(WindowShaders.mtimes())
 	return out
 
-## `user://` d'abord : c'est le principe de `style.css`, la personnalisation
-## locale écrase le fichier livré.
+## Ordre : SVG choisi dans le menu pause, puis `user://` (principe de
+## `style.css`, la personnalisation locale écrase le fichier livré), puis le
+## fichier livré. Un SVG du menu disparu du disque est ignoré.
 static func asset_path(asset: String) -> String:
+	var chosen := String(_overrides.get("asset_" + asset, ""))
+	if chosen != "" and FileAccess.file_exists(chosen):
+		return chosen
 	var user_path := "%s%s.svg" % [USER_DIR, asset]   # USER_DIR = "user://"
 	if FileAccess.file_exists(user_path):
 		return user_path
@@ -396,8 +401,9 @@ static func _load_asset(asset: String) -> Texture2D:
 	var path := asset_path(asset)
 	if path == "":
 		return null
-	if path.begins_with("user://"):
-		# Pas d'import dans user:// : on rastérise le SVG à l'échelle 1
+	if not path.begins_with("res://"):
+		# Pas d'import hors de res:// (user:// ou fichier choisi dans le
+		# menu) : on rastérise le SVG à l'échelle 1
 		# (1 px de texture = 1 px de contenu, comme le suppose le 9-patch).
 		var img := Image.load_from_file(path)
 		if img == null or img.is_empty():

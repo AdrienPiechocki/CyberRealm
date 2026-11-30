@@ -878,3 +878,22 @@ func test_deco_px_scale_follows_scale() -> Variant:
 	Decorations.set_overrides({})
 	_reset_deco()
 	return Runner.assert_approx(scaled, base * 1.5, 0.000001, "décor ×1,5")
+
+func test_menu_svg_wins_and_missing_falls_back() -> Variant:
+	var svg := "user://deco_test_close.svg"
+	_write(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="12"><rect width="36" height="12" fill="#f00"/></svg>')
+	var abs_path := ProjectSettings.globalize_path(svg)
+	Decorations.set_overrides({"asset_close": abs_path})
+	Decorations.load_config()
+	var chosen: String = Decorations.asset_path("close")
+	var tex: Texture2D = Decorations.texture("close")
+	DirAccess.remove_absolute(abs_path)
+	var after_delete: String = Decorations.asset_path("close")
+	Decorations.set_overrides({})
+	_reset_deco()
+	var r: Variant = Runner.assert_eq(chosen, abs_path, "le SVG du menu passe en premier")
+	if not _fail(r):
+		r = Runner.assert_true(tex != null and tex.get_size() == Vector2(36, 12), "SVG hors res:// rastérisé à l'échelle 1")
+	if not _fail(r):
+		r = Runner.assert_true(after_delete != abs_path and after_delete != "", "fichier disparu : repli sur le défaut")
+	return r

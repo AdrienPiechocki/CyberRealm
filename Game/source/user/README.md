@@ -506,7 +506,12 @@ to the default look.
 No file is needed for the common settings: **Pause menu → Graphics → Window
 Decorations** sets the decoration size, title text size and colour, button
 size, spacing and side, and turns the shipped examples on (opening / closing
-animation with their duration, glowing border). These settings are saved in
+animation with their duration, glowing border). Its *Images (SVG)* section
+loads your own SVG for the frame and each button with a file picker: the file
+is read where it is (edit it, the windows update), and if it disappears the
+default comes back. For a custom frame, set its 9-slice margins there too
+(*Title bar* / *Edges*, in pixels of the SVG); for buttons, the number of
+state cells in the strip. These settings are saved in
 `settings.json` and win over `decorations.json`, key by key; *Reset to
 defaults* hands control back to the files. A shader file of yours (above)
 still takes priority over the shipped example.
