@@ -153,6 +153,7 @@ var _custom_mods: Dictionary = {} # {"ctrl": bool, "shift": bool, "alt": bool, "
 var _custom_key_btn: Button = null
 var _editing_index := -1 # index du custom bind en cours d'édition, -1 = aucun
 var _quit_btn: Button = null
+var _quit_confirm: Control = null # popup « Are you sure? » de Quit (calque du menu)
 var _play_time := 0.0
 var _keyboard: VirtualKeyboard = null
 var _lan_roster: Array = []
@@ -459,6 +460,66 @@ func hide_menu() -> void:
 		_restore_joypad_navigation()
 	if not _popup_focus_backup.is_empty():
 		_restore_popup_nav_focus()
+	if _quit_confirm != null:
+		_quit_confirm.visible = false
+
+# Quit : confirmation d'abord (calque au-dessus du menu, focus sur Cancel).
+func _ask_quit() -> void:
+	if _quit_confirm == null:
+		_quit_confirm = _build_quit_confirm()
+	_quit_confirm.visible = true
+	(_quit_confirm.find_child("Cancel", true, false) as Button).grab_focus()
+
+func _close_quit_confirm() -> void:
+	_quit_confirm.visible = false
+	if _quit_btn != null and not _quit_btn.disabled:
+		_quit_btn.grab_focus()
+
+func _build_quit_confirm() -> Control:
+	var overlay := Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP # le menu derrière ne reçoit plus de clics
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var card := PanelContainer.new()
+	card.set_meta("ui_class", "pm-dialog")
+	card.custom_minimum_size = Vector2(380, 0)
+	center.add_child(card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	card.add_child(col)
+	var title := Label.new()
+	title.text = "Are you sure?"
+	title.set_meta("ui_class", "title")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+	var msg := Label.new()
+	msg.text = "Quit CyberRealm? The apps opened in the game will be closed."
+	msg.set_meta("ui_class", "hint")
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(msg)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	col.add_child(row)
+	var cancel := _make_btn("Cancel", "action-button")
+	cancel.name = "Cancel"
+	cancel.pressed.connect(_close_quit_confirm)
+	row.add_child(cancel)
+	var quit := _make_btn("Quit", "warning-button")
+	quit.pressed.connect(func():
+		_quit_confirm.visible = false
+		_quit_game())
+	row.add_child(quit)
+	add_child(overlay)
+	UITheme.apply_css(overlay)
+	return overlay
 
 func _quit_game() -> void:
 	# Le compositeur (wayland_room._on_quit_requested) ferme d'abord toutes
@@ -749,6 +810,12 @@ func _get_focusable(_action: String) -> Array:
 	return items
 
 func _move_focus(action: String) -> void:
+	# Popup de Quit ouverte : la navigation reste dans ses boutons.
+	if _quit_confirm != null and _quit_confirm.visible:
+		_nav_scope = _quit_confirm
+		super(action)
+		_nav_scope = null
+		return
 	var cur := get_viewport().gui_get_focus_owner()
 	if cur == null or _sidebar == null or not is_ancestor_of(cur):
 		_nav_scope = null
@@ -851,6 +918,15 @@ func _input(event: InputEvent) -> void:
 	if visible and not _is_popup_open():
 		super(event)  # GameMenu : consomme les JoypadMotion
 	if not visible:
+		return
+
+	# Popup de Quit : Échap / B / START la referment (Annuler), rien d'autre.
+	if _quit_confirm != null and _quit_confirm.visible:
+		if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE) \
+				or (event is InputEventJoypadButton and event.pressed \
+					and event.button_index in [JOY_BUTTON_B, JOY_BUTTON_START]):
+			_close_quit_confirm()
+			get_viewport().set_input_as_handled()
 		return
 
 	# A sur un LineEdit → ouvrir le clavier virtuel

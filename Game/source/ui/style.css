@@ -86,6 +86,8 @@ panel.pm-header  { background-color: rgba(20,23,34,.95); border-color: rgba(77,1
 panel.pm-sidebar { background-color: rgba(11,12,17,.75); border-color: rgba(77,102,153,.35);
                    border-width: 0 1px 0 0; corner-radius: 0;
                    corner-bottom-left-radius: 10px; padding: 10px 0 14px 0; }
+panel.pm-dialog  { background-color: rgba(22,26,38,.98); border-color: rgba(77,102,153,.6);
+                   border-width: 1px; corner-radius: 10px; padding: 20px 24px; }
 panel.pm-card    { background-color: rgba(26,30,44,.8); border-color: rgba(77,102,153,.35);
                    border-width: 1px; corner-radius: 8px; padding: 14px 18px; }
 

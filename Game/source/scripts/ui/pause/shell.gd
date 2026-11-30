@@ -142,7 +142,7 @@ func _rebuild_sidebar() -> void:
 	)
 	menu._sidebar.add_child(respawn_btn)
 	menu._quit_btn = _make_side_btn("Quit", "nav-item nav-quit")
-	menu._quit_btn.pressed.connect(menu._quit_game)
+	menu._quit_btn.pressed.connect(menu._ask_quit)
 	menu._quit_btn.disabled = menu._play_time < PauseMenu.QUIT_GAMEPLAY_DELAY
 	menu._sidebar.add_child(menu._quit_btn)
 	_refresh_sidebar()
