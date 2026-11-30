@@ -33,6 +33,24 @@ func _hint(text: String, color := Color(0.6, 0.65, 0.75)) -> Label:
 	hint.add_theme_color_override("font_color", color)
 	return hint
 
+# Ligne « libellé + contrôle », comme celles que le shell regroupe en haut de page
+# (_normalize_page_layout ne descend pas dans la zone qui défile).
+func _row(text: String, ctrl: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var label: Label = menu._make_row_label(text)
+	label.custom_minimum_size.x = 230
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	label.add_theme_font_size_override("font_size", 14)
+	row.add_child(label)
+	ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ctrl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ctrl)
+	return row
+
 func _option() -> OptionButton:
 	var opt := OptionButton.new()
 	opt.custom_minimum_size = Vector2(0, 40)
@@ -52,20 +70,23 @@ func _show_display() -> void:
 	menu._current_view = "display"
 
 	menu.container.add_child(menu._make_title("DISPLAY"))
+	# Avec des écrans secondaires, toutes les options défilent (écran du jeu,
+	# disposition des écrans, réglages de chaque écran) ; titre et retour fixes.
+	var page := _begin_secondary_screens()
 
 	var in_kms := DisplayServer.get_name() == "kms"
 	if in_kms:
 		var sz := DisplayServer.screen_get_size()
-		menu.container.add_child(_hint("Current: %s %dx%d @ %s Hz" % [_current_output_name(), sz.x, sz.y,
+		page.add_child(_hint("Current: %s %dx%d @ %s Hz" % [_current_output_name(), sz.x, sz.y,
 			_hz_text(DisplayServer.screen_get_refresh_rate())], Color(0.85, 0.87, 0.9)))
-		menu.container.add_child(_hint("Screen, resolution and refresh rate apply right away\n(a screen on another graphics card: at the next start of the session)."))
+		page.add_child(_hint("Screen, resolution and refresh rate apply right away\n(a screen on another graphics card: at the next start of the session)."))
 	else:
-		menu.container.add_child(_hint("Screen and mode of the CyberRealm (KMS) session, applied at its next start.\nOther sessions follow the host desktop settings."))
+		page.add_child(_hint("Screen and mode of the CyberRealm (KMS) session, applied at its next start.\nOther sessions follow the host desktop settings."))
 
 	if ClassDB.class_exists("WlrCompositor"):
 		_outputs = ClassDB.class_call_static("WlrCompositor", "list_drm_outputs")
 	if _outputs.is_empty():
-		menu.container.add_child(_hint("No connected screen found (/dev/dri).", Color(0.9, 0.5, 0.45)))
+		page.add_child(_hint("No connected screen found (/dev/dri).", Color(0.9, 0.5, 0.45)))
 		menu.container.add_child(menu._make_spacer())
 		menu.container.add_child(menu._make_back_btn())
 		return
@@ -75,7 +96,6 @@ func _show_display() -> void:
 	var mode := SystemConfig.parse_mode(cur["mode"])
 
 	# Écran
-	menu.container.add_child(menu._make_row_label("Screen"))
 	var out_opt := _option()
 	out_opt.add_item("Automatic (built-in screen first)")
 	out_opt.set_item_metadata(0, "")
@@ -88,11 +108,10 @@ func _show_display() -> void:
 		out_opt.set_item_metadata(out_opt.item_count - 1, String(o["name"]))
 		if o["name"] == out_name:
 			out_opt.selected = out_opt.item_count - 1
-	menu.container.add_child(out_opt)
+	page.add_child(_row("Screen", out_opt))
 
 	# Résolutions de l'écran choisi (automatique : celui que prendrait le driver).
 	var groups := SystemConfig.group_modes(_auto_output(out_name).get("modes", []))
-	menu.container.add_child(menu._make_row_label("Resolution"))
 	var res_opt := _option()
 	res_opt.add_item("Automatic (largest)")
 	res_opt.set_item_metadata(0, Vector2i.ZERO)
@@ -105,9 +124,8 @@ func _show_display() -> void:
 			rates = g["rates"]
 	if res_opt.selected == 0 and not groups.is_empty():
 		rates = groups[0]["rates"]
-	menu.container.add_child(res_opt)
+	page.add_child(_row("Resolution", res_opt))
 
-	menu.container.add_child(menu._make_row_label("Refresh rate"))
 	var hz_opt := _option()
 	hz_opt.add_item("Automatic (highest)")
 	hz_opt.set_item_metadata(0, 0.0)
@@ -116,7 +134,7 @@ func _show_display() -> void:
 		hz_opt.set_item_metadata(hz_opt.item_count - 1, float(hz))
 		if not mode.is_empty() and mode["refresh"] > 0.0 and absf(float(hz) - mode["refresh"]) < 0.01:
 			hz_opt.selected = hz_opt.item_count - 1
-	menu.container.add_child(hz_opt)
+	page.add_child(_row("Refresh rate", hz_opt))
 
 	out_opt.item_selected.connect(func(_i: int):
 		var new_out := String(out_opt.get_item_metadata(out_opt.selected))
@@ -138,22 +156,24 @@ func _show_display() -> void:
 		_apply_display(String(out_opt.get_item_metadata(out_opt.selected)), sz,
 			float(hz_opt.get_item_metadata(hz_opt.selected))))
 
-	_add_secondary_screens()
+	_add_secondary_screens(page)
 
-	menu.container.add_child(menu._make_spacer())
+	# La zone qui défile prend tout l'espace libre (un espaceur le lui partagerait).
+	if _screens_scroll == null:
+		menu.container.add_child(menu._make_spacer())
 	menu.container.add_child(menu._make_back_btn())
 
 # ── Écrans secondaires ───────────────────────────────────────────────
 # Fond d'écran + 1 à 4 fenêtres (miroirs non interactifs) sur chaque écran autre
 # que celui du jeu ; appliqué tout de suite (secondary_screens.gd).
 
-func _add_secondary_screens() -> void:
+# Zone qui défile ; renvoie la boîte où placer le contenu de la page
+# (menu.container sans écran secondaire : le panneau défile alors lui-même).
+func _begin_secondary_screens() -> VBoxContainer:
+	_screens_scroll = null
 	var names := SecondaryScreens.displayed_names()
 	if names.is_empty():
-		return
-	var all := get_secondary_screens()
-	# Disposition des écrans : fixe, au-dessus de la zone qui défile (réglages de chaque écran).
-	_add_arrangement(menu.container, names, all)
+		return menu.container
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -165,7 +185,14 @@ func _add_secondary_screens() -> void:
 	_screens_scroll = scroll
 	if _keep_scroll > 0:
 		_restore_scroll(scroll, _keep_scroll)
+	return box
 
+func _add_secondary_screens(box: VBoxContainer) -> void:
+	var names := SecondaryScreens.displayed_names()
+	if names.is_empty():
+		return
+	var all := get_secondary_screens()
+	_add_arrangement(box, names, all)
 	var open: Array = open_windows.call() if open_windows.is_valid() else []
 	for i in names.size():
 		var screen: String = names[i]
