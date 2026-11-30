@@ -305,10 +305,10 @@ func _show_graphics() -> void:
 	menu.container.add_child(menu._make_title("GRAPHICS"))
 
 	menu.container.add_child(menu._make_nav_row("General", "Anti-aliasing, effects, color adjustments", _show_graphics_general))
+	menu.container.add_child(menu._make_nav_row("Display", "Screen, resolution, refresh rate and secondary screens", menu.page_system._show_display))
 	menu.container.add_child(menu._make_nav_row("Pinned Windows", "Layer, opacity, position and size of pins", _show_pins))
 	menu.container.add_child(menu._make_nav_row("Window Decorations", "Frame size, title, buttons and animations", menu.page_decorations._show_decorations))
 	menu.container.add_child(menu._make_nav_row("Mouse Cursor", "Cursor theme and size", _show_cursor))
-	menu.container.add_child(menu._make_nav_row("Display", "Screen, resolution, refresh rate and second screens", menu.page_system._show_display))
 
 	menu.container.add_child(menu._make_section("Appearance"))
 	_add_appearance_rows()
