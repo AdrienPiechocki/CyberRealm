@@ -648,7 +648,7 @@ func _ready() -> void:
 	# étant aléatoires à chaque session, avatar_peer_<id>.scn n'est jamais
 	# réutilisé et s'accumule sinon indéfiniment. Au démarrage, aucune session
 	# LAN n'est active : ces fichiers sont forcément obsolètes.
-	_cleanup_stale_bake_files()
+	_cleanup_stale_user_files()
 	# Portails de capture pour OBS : xdg-desktop-portal (backend wlr) +
 	# xdg-desktop-portal-wlr, dans la session du jeu (socket cyberrealm-0).
 	# IMPORTANT : sans set_portal_backend, XDG_CURRENT_DESKTOP hérite de
@@ -2226,15 +2226,20 @@ func _poll_capture_pending() -> void:
 # avatar_send.scn (hôte, avatar baké) et avatar_peer_<id>.scn (client, un
 # avatar reçu par pair). Purge au démarrage : aucune session LAN n'est active,
 # les IDs de pair (aléatoires) ne seront jamais réutilisés.
-func _cleanup_stale_bake_files() -> void:
+# S'y ajoutent les fichiers jetables d'une session : lan_asset_tmp.scn
+# (LevelBaker, import d'un asset) et les captures de diagnostic du partage de
+# fenêtre (share_sender.png, share_receiver_<pair>.png, une par pair).
+func _cleanup_stale_user_files() -> void:
 	var dir := DirAccess.open("user://")
 	if dir == null:
 		return
-	for name: String in ["lan_bake.scn", "lan_level.scn", "avatar_send.scn"]:
+	for name: String in ["lan_bake.scn", "lan_level.scn", "avatar_send.scn",
+			"lan_asset_tmp.scn", "share_sender.png"]:
 		if dir.file_exists(name):
 			dir.remove(name)
 	for f in dir.get_files():
-		if f.begins_with("avatar_peer_") and f.ends_with(".scn"):
+		if (f.begins_with("avatar_peer_") and f.ends_with(".scn")) \
+				or (f.begins_with("share_receiver_") and f.ends_with(".png")):
 			dir.remove(f)
 
 func _on_capture_selector_chosen(choice: String) -> void:

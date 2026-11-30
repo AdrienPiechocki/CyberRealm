@@ -40,6 +40,9 @@ func _init() -> void:
 			await _run_test_script("res://tests/" + file_name)
 		file_name = dir.get_next()
 	dir.list_dir_end()
+	# Fichiers jetables des tests (user://tests/…) : sinon ils restent dans
+	# app_userdata/CyberRealm d'une suite à l'autre.
+	_remove_tree(ProjectSettings.globalize_path("user://tests"))
 
 	print("")
 	print("═══════════════════════════════════════════════")
@@ -50,6 +53,18 @@ func _init() -> void:
 		for e in _errors:
 			print("  FAIL: " + e)
 	quit(1 if _failed > 0 else 0)
+
+## Suppression récursive (fichiers cachés compris).
+static func _remove_tree(path: String) -> void:
+	var d := DirAccess.open(path)
+	if d == null:
+		return
+	d.include_hidden = true
+	for sub in d.get_directories():
+		_remove_tree(path.path_join(sub))
+	for f in d.get_files():
+		DirAccess.remove_absolute(path.path_join(f))
+	DirAccess.remove_absolute(path)
 
 ## Un script de test est utilisable s'il est non nul ET instanciable.
 ##

@@ -4,10 +4,12 @@ extends Node
 
 const Runner := preload("res://tests/runner.gd")
 const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
-const PATH := "user://test_xcursor.bin"
+# Sous user://tests/, supprimé par runner.gd en fin de suite.
+const PATH := "user://tests/xcursor.bin"
 
 # Fichier Xcursor à deux images : 2x2 en taille 24 (hotspot 1,0) et 4x4 en 48.
 func _write_file() -> void:
+	DirAccess.make_dir_recursive_absolute(PATH.get_base_dir())
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	f.big_endian = false
 	f.store_buffer("Xcur".to_ascii_buffer())
@@ -43,6 +45,7 @@ func test_taille_la_plus_proche_et_pixels() -> Variant:
 	return Runner.assert_eq(b["texture"].get_size(), Vector2(4, 4), "40 -> taille 48")
 
 func test_fichier_invalide() -> Variant:
+	DirAccess.make_dir_recursive_absolute(PATH.get_base_dir())
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	f.store_string("pas un curseur")
 	f.close()
