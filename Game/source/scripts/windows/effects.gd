@@ -1,6 +1,7 @@
 extends Node3D
-## Effets visuels sur les fenêtres 3D : flash blanc à l'ouverture et
-## highlight X-RAY (touche "find" du menu fenêtres) qui matérialise une
+## Effets visuels sur les fenêtres 3D : flash blanc pour repérer une fenêtre
+## (flash_window, ex. activée depuis une barre de tâches ; plus à l'ouverture)
+## et highlight X-RAY (touche "find" du menu fenêtres) qui matérialise une
 ## fenêtre derrière les murs (no_depth_test).
 ## Créé et configuré par wayland_room.gd (setup), piloté par ses signaux.
 
@@ -10,7 +11,7 @@ var windows: Node3D
 var xray_windows: Dictionary = {} # window_id (int) -> bool
 var xray_time: float = 0.0
 var xray_overlay: StandardMaterial3D # material pour l'effet X-RAY (no_depth_test)
-var flash_windows: Dictionary = {} # window_id (int) -> {mat, elapsed, xray: bool} — flash blanc à l'ouverture
+var flash_windows: Dictionary = {} # window_id (int) -> {mat, elapsed, xray: bool} — flash blanc (flash_window) ou rouge (find)
 var _original_shaders: Dictionary = {} # window_id (int) -> Shader (shader d'origine du material_override)
 
 func setup(windows_ref: Node3D) -> void:
@@ -29,7 +30,6 @@ func on_window_created(id: int, quad: MeshInstance3D) -> void:
 	# sinon ils clignotent quand le buffer d'occlusion est reconstruit (sortie
 	# du focus).
 	_set_occlusion_ignored(quad, true)
-	_start_flash(id, quad)
 
 func on_window_unmapped(id: int) -> void:
 	xray_windows.erase(id)
@@ -103,7 +103,7 @@ func _update_xray(delta: float) -> void:
 	var pulse := (sin(xray_time * 6.0) * 0.5 + 0.5) # 0..1, ~1 Hz
 	xray_overlay.albedo_color.a = 0.3 + pulse * 0.5
 
-## Flash bref d'une fenêtre (comme à son ouverture) pour la repérer, ex. activée depuis une barre de tâches.
+## Flash bref d'une fenêtre pour la repérer, ex. activée depuis une barre de tâches.
 func flash_window(id: int) -> void:
 	if windows.quads.has(id) and is_instance_valid(windows.quads[id]):
 		_start_flash(id, windows.quads[id])

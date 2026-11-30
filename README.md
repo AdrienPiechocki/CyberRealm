@@ -184,8 +184,8 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   camera is detached, and the key returns you to your body.
 - **HUD hide** (`SUPER+SHIFT+H`) — toggle the crosshair and FPS counter on and
   off for clean captures.
-- **Effects** — X-RAY finder highlights any window's quad; windows flash when
-  they open.
+- **Effects** — X-RAY finder highlights any window's quad; a window activated
+  from a taskbar flashes so you can find it.
 - **Navigation menu** (`SUPER+SHIFT+B`) — a window switcher with live previews (grab, focus,
   hide, find, pin, close, screenshot) and a **SHARE** action to stream a window to the other
   players.
@@ -279,7 +279,7 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
              │       ├─ FocusMode    fullscreen 2D focus mode (+ remote view-only)                         │
              │       ├─ LayerSurfaces  waybar/rofi overlays + session lock                                 │
              │       ├─ PinnedWindows  picture-in-picture (+ remote PiP)                                   │
-             │       ├─ Effects      X-RAY finder + open-flash                                             │
+             │       ├─ Effects      X-RAY finder + find-flash                                             │
              │       ├─ RadialMenu   context-sensitive ring menu with emoji icons                          │
              │       ├─ VirtualKbd   on-screen keyboard (spatial D-PAD navigation)                         │
              │       └─ LanManager   host/join, avatars, shared windows, host level                        │
