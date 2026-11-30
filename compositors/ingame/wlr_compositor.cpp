@@ -1670,6 +1670,12 @@ void WlrCompositor::_process(double delta) {
             wlr_surface_send_frame_done_tree(surf, &now);
         }
     }
+    // Envoyer les frame done TOUT DE SUITE. Sans ce flush, ils restaient dans
+    // le tampon jusqu'au flush de la frame suivante — qui suit le dispatch :
+    // un client vsync (FIFO Vulkan, swap interval 1) recevait son callback
+    // trop tard pour committer avant ce dispatch, et ne tournait qu'à une
+    // image toutes les deux frames du jeu (moitié du max_fps).
+    if (display) wl_display_flush_clients(display);
 
     // Recapture des fenêtres : uniquement celles dont le contenu a changé.
     // Un commit (racine via on_surface_commit, ou n'importe quelle
