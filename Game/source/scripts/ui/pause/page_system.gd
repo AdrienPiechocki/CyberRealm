@@ -367,6 +367,12 @@ func set_secondary_screens(all: Dictionary) -> void:
 		_show_display()
 
 func _store_screen(screen: String, setting: Dictionary) -> void:
+	store_screen_setting(screen, setting)
+	_show_display()
+
+## Enregistre et applique le réglage d'un écran secondaire (normalisé, cf.
+## ScreenConfig.screen_setting) : page Display et éditeur du sélecteur de Super+M.
+func store_screen_setting(screen: String, setting: Dictionary) -> void:
 	var all := get_secondary_screens().duplicate(true)
 	# Les fenêtres au-delà du nombre de cases sont gardées : revenir à une
 	# disposition plus grande les retrouve.
@@ -390,7 +396,6 @@ func _store_screen(screen: String, setting: Dictionary) -> void:
 	menu._settings[ScreenConfig.SETTINGS_KEY] = all
 	menu._save_settings()
 	menu.secondary_screens_changed.emit(all)
-	_show_display()
 
 static func _hz_text(hz: float) -> String:
 	return str(int(round(hz))) if absf(hz - round(hz)) < 0.05 else "%.2f" % hz

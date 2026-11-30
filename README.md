@@ -123,7 +123,8 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
 - **Send to a secondary screen** (`send_to_screen`, Super+M on the aimed or
   focused window, KMS session with several screens) — a menu shows the layout
   of every secondary screen side by side: click the box where the window
-  should go (arrows / d-pad + Enter / A work too). The window is mirrored
+  should go (arrows / d-pad + Enter / A work too); *EDIT LAYOUTS* turns the
+  previews into the layout editor of the Display page (*DONE* to come back). The window is mirrored
   there, as if chosen in Pause > Graphics > Display, and leaves the place it
   had on another screen; a screen showing only the wallpaper is clicked as a
   whole and gets one full-screen box. In Display, each secondary screen's

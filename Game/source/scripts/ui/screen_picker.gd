@@ -5,6 +5,8 @@ extends GameMenu
 ## place en un clic). Un écran sans case (fond d'écran seul) se clique en entier :
 ## la fenêtre y sera seule. Clavier / manette : flèches ou d-pad / stick pour
 ## changer de case, Entrée / Espace / A pour valider.
+## « EDIT LAYOUTS » remplace les miniatures par l'éditeur de disposition de la page
+## Display (même comportement, enregistré tout de suite) ; « DONE » revient au choix.
 ## Le réglage résultant (secondary_screen_config.gd assign_window) est
 ## enregistré par wayland_room comme s'il avait été fait dans le menu pause.
 
@@ -22,6 +24,13 @@ var _cursor := 0 # index dans _targets
 var _previews: Array = [] # LayoutPreview par écran
 var _hint_label: Label
 var _row: HBoxContainer
+var _edit_btn: Button
+var _editing := false
+var _editor_selection: Dictionary = {} # écran -> case sélectionnée (rendue à l'éditeur reconstruit)
+## Posés par wayland_room : écrans à jour (secondary_screens.gd get_picker_screens) et enregistrement du
+## réglage d'un écran (pause_menu.store_secondary_screen).
+var screens_provider: Callable
+var store_setting: Callable
 var _prev_mouse_mode := Input.MOUSE_MODE_CAPTURED
 
 ## Miniature cliquable de la disposition d'un écran : cases numérotées avec la
@@ -136,20 +145,33 @@ func _build_ui() -> void:
 	_row.add_theme_constant_override("separation", 18)
 	scroll.add_child(_row)
 
-	var cancel := Button.new()
-	cancel.text = "CANCEL (ESCAPE)"
-	cancel.custom_minimum_size.y = 38
-	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cancel.set_meta("ui_class", "action-button")
-	UITheme.apply_class(cancel, "action-button")
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", 8)
+	vbox.add_child(bottom)
+	_edit_btn = _make_button("EDIT LAYOUTS")
+	_edit_btn.pressed.connect(func():
+		_editing = not _editing
+		_build_screens())
+	bottom.add_child(_edit_btn)
+	var cancel := _make_button("CANCEL (ESCAPE)")
 	cancel.pressed.connect(close_picker)
-	vbox.add_child(cancel)
+	bottom.add_child(cancel)
+
+func _make_button(text: String) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size.y = 38
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.set_meta("ui_class", "action-button")
+	UITheme.apply_class(btn, "action-button")
+	return btn
 
 ## Ouvre le sélecteur pour `window` ({id, app_id, title}) ; `screens` :
 ## secondary_screens.gd get_picker_screens() (non vide).
 func open_picker(window: Dictionary, screens: Array) -> void:
 	_window = window
 	_screens = screens
+	_editing = false
 	_prev_mouse_mode = Input.mouse_mode
 	visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -178,6 +200,11 @@ func _build_screens() -> void:
 		c.queue_free()
 	_previews.clear()
 	_targets.clear()
+	_edit_btn.text = "DONE" if _editing else "EDIT LAYOUTS"
+	_edit_btn.visible = store_setting.is_valid() and screens_provider.is_valid()
+	if _editing:
+		_build_editors()
+		return
 	_hint_label.text = "Click where « %s » should go." % _window_label()
 	for s in _screens.size():
 		var scr: Dictionary = _screens[s]
@@ -218,6 +245,59 @@ func _build_screens() -> void:
 			_targets.append([s, i])
 	_set_cursor(0)
 
+# Mode édition : l'éditeur de la page Display pour chaque écran, plus « Add a box ».
+func _build_editors() -> void:
+	_hint_label.text = "Drag a box to move it, a corner to resize it, right-click to remove it.\n" \
+		+ "A clicked box comes to the front; click again without dragging to bring the one below."
+	for s in _screens.size():
+		var scr: Dictionary = _screens[s]
+		var screen: String = scr["name"]
+		var setting := Config.as_custom(scr["setting"])
+		var labels := []
+		for w in setting["windows"]:
+			labels.append(_short(w) if w is Dictionary and not w.is_empty() else "")
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 4)
+		var name_label := Label.new()
+		name_label.text = screen
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(name_label)
+		var sz := Vector2(maxi(scr["size"].x, 1), maxi(scr["size"].y, 1))
+		var editor = LayoutEditor.new()
+		editor.setup(setting["rects"], labels, sz, PREVIEW_HEIGHT * maxf(sz.x, sz.y) / sz.y,
+			int(_editor_selection.get(screen, -1)))
+		editor.orientation = int(setting.get("orientation", 0))
+		editor.selection_changed.connect(func(i: int): _editor_selection[screen] = i)
+		editor.layout_changed.connect(func(rects: Array, order: Array):
+			# Les fenêtres suivent leur case (réordonnée ou retirée).
+			var wins := []
+			for o in order:
+				wins.append(setting["windows"][o] if o < setting["windows"].size() else {})
+			setting["windows"] = wins
+			setting["rects"] = rects
+			_store_layout(screen, setting))
+		box.add_child(editor)
+		if setting["rects"].size() < Config.MAX_CUSTOM_WINDOWS:
+			var add := _make_button("ADD A BOX")
+			add.pressed.connect(func():
+				# Première case : tout l'écran ; les suivantes en cascade (comme la page Display).
+				var n: int = setting["rects"].size()
+				var r := Rect2(0, 0, 1, 1) if n == 0 else \
+					Config.snap_rect(Rect2(Vector2(0.05, 0.05) * (n % 6) + Vector2(0.1, 0.1), Vector2(0.4, 0.4)))
+				setting["rects"] = setting["rects"] + [r]
+				setting["windows"] = setting["windows"] + [{}]
+				_editor_selection[screen] = n
+				_store_layout(screen, setting))
+			box.add_child(add)
+		_row.add_child(box)
+
+# Enregistre (appliqué tout de suite) puis reconstruit avec les écrans à jour. Différé : l'appel vient d'un
+# signal de l'éditeur, qu'on ne libère pas pendant son propre traitement d'entrée.
+func _store_layout(screen: String, setting: Dictionary) -> void:
+	store_setting.call(screen, setting)
+	_screens = screens_provider.call()
+	_build_screens.call_deferred()
+
 func _set_cursor(i: int) -> void:
 	if i < 0 or _targets.is_empty():
 		return
@@ -240,6 +320,9 @@ func _input(event: InputEvent) -> void:
 	super(event) # GameMenu : consomme les JoypadMotion
 	if not visible:
 		return
+	if _editing and not (event is InputEventKey and event.keycode == KEY_ESCAPE) \
+			and not (event is InputEventJoypadButton and event.button_index in [JOY_BUTTON_B, JOY_BUTTON_START]):
+		return # édition à la souris : ni flèches ni validation
 	if event is InputEventKey and event.pressed:
 		match event.keycode:
 			KEY_ESCAPE:

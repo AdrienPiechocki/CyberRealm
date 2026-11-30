@@ -739,6 +739,8 @@ func _ready() -> void:
 	screen_picker.set_script(preload("res://scripts/ui/screen_picker.gd"))
 	picker_layer.add_child(screen_picker)
 	screen_picker.slot_chosen.connect(_on_screen_picker_chosen)
+	screen_picker.screens_provider = Callable(secondary_screens, "get_picker_screens")
+	screen_picker.store_setting = Callable(pause_menu, "store_secondary_screen")
 
 	pause_menu.visibility_changed.connect(_on_pause_menu_visibility_changed)
 	pause_menu.visibility_changed.connect(_on_menu_visibility_changed)

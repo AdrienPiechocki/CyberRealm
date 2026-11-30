@@ -522,6 +522,10 @@ func get_secondary_screens() -> Dictionary:
 func set_secondary_screens(settings: Dictionary) -> void:
 	page_system.set_secondary_screens(settings)
 
+## Réglage d'un seul écran secondaire (éditeur de disposition de Super+M).
+func store_secondary_screen(screen: String, setting: Dictionary) -> void:
+	page_system.store_screen_setting(screen, setting)
+
 # ── Polkit agent ────────────────────────────────────────────────────
 
 func get_polkit_agent() -> String:
