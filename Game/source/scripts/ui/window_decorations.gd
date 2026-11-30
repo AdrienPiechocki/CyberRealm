@@ -32,6 +32,11 @@ static var _watch := 0.0
 ## écrire dans le fichier du joueur.
 static var _res_path := RES_JSON
 static var _user_path := USER_JSON
+## Réglages du menu pause (settings.json, clé "window_decorations") : fusionnés
+## APRÈS les deux JSON, ils gagnent clé par clé. Mêmes clés que les métriques,
+## plus effect_open / effect_close / effect_border (shaders d'exemple livrés).
+static var _overrides: Dictionary = {}
+static var _overrides_dirty := false
 
 static func default_metrics() -> Dictionary:
 	return {
@@ -48,6 +53,10 @@ static func default_metrics() -> Dictionary:
 		# window_open / window_close existe (voir windows/window_shaders.gd).
 		"transition_open_duration": 0.3,
 		"transition_close_duration": 0.3,
+		# Facteur de taille du décor 3D (cadre, barre, boutons, titre). Il
+		# multiplie l'échelle px → monde, pas les marges du 9-patch : le motif
+		# grossit sans être redécoupé ni déformé.
+		"scale": 1.0,
 	}
 
 static func metrics() -> Dictionary:
@@ -166,6 +175,40 @@ static func parse_config(text: String, m: Dictionary, source := "") -> String:
 			m[key] = _number(value)
 	return ""
 
+## Réglages du menu pause : appliqués au prochain `tick` (ou au prochain accès
+## aux métriques si rien n'est encore chargé).
+static func set_overrides(o: Dictionary) -> void:
+	_overrides = o.duplicate()
+	_overrides_dirty = true
+
+static func overrides() -> Dictionary:
+	return _overrides
+
+## Shader d'exemple activé depuis le menu pause pour ce type de transition ou
+## de bordure ("open" | "close" | "border").
+static func effect_enabled(kind: String) -> bool:
+	return bool(_overrides.get("effect_" + kind, false))
+
+## Fusion des réglages du menu : valeurs déjà typées (nombres, hex, chaînes).
+## Un nombre peut valoir 0 (espacement nul), sauf `scale` qui ferait disparaître
+## le décor.
+static func apply_overrides(src: Dictionary, m: Dictionary) -> void:
+	for key: String in m.keys():
+		if not src.has(key):
+			continue
+		var current: Variant = m[key]
+		var value: Variant = src[key]
+		if current is Color:
+			if _is_hex_color(value):
+				m[key] = Color.from_string(_hex(value), current)
+		elif current is String:
+			if value is String:
+				m[key] = value
+		elif value is float or value is int:
+			var v := float(value)
+			if v > 0.0 or (v == 0.0 and key != "scale"):
+				m[key] = v
+
 ## Une métrique de texte ne peut pas être portée par un nombre : on refuse au
 ## lieu de convertir, sinon la faute de frappe reste invisible jusqu'au rendu.
 static func _reject(key: String, value: Variant, source: String) -> void:
@@ -253,6 +296,11 @@ static func px_scale(surface_px: Vector2, mesh_size: Vector2) -> float:
 		return FALLBACK_PX_SCALE
 	return minf(mesh_size.x / surface_px.x, mesh_size.y / surface_px.y)
 
+## Échelle px → monde du DÉCOR : celle du contenu multipliée par `scale`. Cadre,
+## pavage, boutons et marges suivent ce même facteur.
+static func deco_px_scale(surface_px: Vector2, mesh_size: Vector2) -> float:
+	return px_scale(surface_px, mesh_size) * float(metrics().get("scale", 1.0))
+
 ## Les mêmes clés que `metrics()`, converties en unités monde via l'échelle px
 ## de la fenêtre. Tout le calcul géométrique du décor part de là.
 static func world(m: Dictionary, s: float) -> Dictionary:
@@ -281,6 +329,7 @@ static func reload_from(res_path: String, user_path: String) -> void:
 	# Fusionné APRÈS le défaut : le user gagne clé par clé, et le défaut survit
 	# à un fichier utilisateur illisible.
 	parse_config(FileAccess.get_file_as_string(user_path), _metrics, user_path)
+	apply_overrides(_overrides, _metrics)
 	_textures.clear()
 	for asset: String in ASSETS:
 		var tex := _load_asset(asset)
@@ -300,6 +349,13 @@ static func reload_from(res_path: String, user_path: String) -> void:
 static func tick(delta: float) -> bool:
 	if not _loaded:
 		reload()
+		return true
+	# Effacé ici seulement, pas dans reload_from : un `load_config()` direct (page
+	# du menu qui relit les valeurs) ne doit pas avaler la resynchronisation
+	# des fenêtres.
+	if _overrides_dirty:
+		_overrides_dirty = false
+		reload_from(_res_path, _user_path)
 		return true
 	_watch -= delta
 	if _watch > 0.0:

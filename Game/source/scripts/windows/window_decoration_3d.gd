@@ -227,7 +227,7 @@ static func sync(quad: MeshInstance3D) -> void:
 	var surface: Vector2 = Vector2.ZERO
 	if body != null:
 		surface = body.get_meta("surface_size", Vector2.ZERO)
-	var s: float = Decorations.px_scale(surface, mesh.size)
+	var s: float = Decorations.deco_px_scale(surface, mesh.size)
 	var d := Decorations.world(Decorations.metrics(), s)
 	var half := mesh.size * 0.5
 	var t: float = d["border"]
@@ -354,7 +354,7 @@ static func _sync_bar(quad: MeshInstance3D, s: float, mesh: QuadMesh, half: Vect
 	var label := titlebar.get_node_or_null("Label3D") as Label3D
 	if label != null:
 		var m: Dictionary = Decorations.metrics()
-		label.font_size = int(m.get("label_size", 10.0))
+		label.font_size = maxi(1, int(round(float(m.get("label_size", 10.0)) * float(m.get("scale", 1.0)))))
 		label.modulate = m.get("label_color", Color.WHITE) as Color
 
 static func _sync_buttons(titlebar: MeshInstance3D, d: Dictionary, half_width: float) -> void:

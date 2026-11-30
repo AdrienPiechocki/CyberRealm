@@ -502,3 +502,11 @@ shader declares them**:
 Durations are set in `decorations.json`: `transition_open_duration` and
 `transition_close_duration` (seconds, default 0.3). Delete the file to go back
 to the default look.
+
+No file is needed for the common settings: **Pause menu → Graphics → Window
+Decorations** sets the decoration size, title text size and colour, button
+size, spacing and side, and turns the shipped examples on (opening / closing
+animation with their duration, glowing border). These settings are saved in
+`settings.json` and win over `decorations.json`, key by key; *Reset to
+defaults* hands control back to the files. A shader file of yours (above)
+still takes priority over the shipped example.

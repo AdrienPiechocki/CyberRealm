@@ -53,3 +53,19 @@ func test_transition_swaps_and_restores() -> Variant:
 	if not restored:
 		return "matériau non restauré"
 	return true
+
+func test_menu_effect_uses_shipped_example() -> Variant:
+	const Decorations := preload("res://scripts/ui/window_decorations.gd")
+	if FileAccess.file_exists("user://window_border.gdshader") \
+			or FileAccess.file_exists("res://user/window_border.gdshader"):
+		return true # un shader du joueur passe avant l'exemple
+	var before := WindowShaders.path_for("border")
+	Decorations.set_overrides({"effect_border": true})
+	var with_fx := WindowShaders.path_for("border")
+	Decorations.set_overrides({})
+	Decorations.load_config()
+	if before != "":
+		return "aucun shader de bordure attendu sans réglage : " + before
+	if with_fx != "res://ui/decorations/examples/window_border.gdshader":
+		return "effet du menu non résolu : " + with_fx
+	return true

@@ -213,10 +213,10 @@ func _visual_half(wid: int) -> Vector2:
 func _deco_of(quad: MeshInstance3D) -> Dictionary:
 	var mesh := quad.mesh as QuadMesh
 	if mesh == null:
-		return Windows3D.Decorations.world(Windows3D.Decorations.metrics(), Windows3D.Decorations.FALLBACK_PX_SCALE)
+		return Windows3D.Decorations.world(Windows3D.Decorations.metrics(), Windows3D.Decorations.FALLBACK_PX_SCALE * float(Windows3D.Decorations.metrics().get("scale", 1.0)))
 	var body := quad.get_child(0) as StaticBody3D
 	var surface: Vector2 = body.get_meta("surface_size", Vector2.ZERO) if body != null else Vector2.ZERO
-	return Windows3D.Decorations.world(Windows3D.Decorations.metrics(), Windows3D.Decorations.px_scale(surface, mesh.size))
+	return Windows3D.Decorations.world(Windows3D.Decorations.metrics(), Windows3D.Decorations.deco_px_scale(surface, mesh.size))
 
 # Position du quad collé bord à bord, déduite du seul couple de zones.
 #

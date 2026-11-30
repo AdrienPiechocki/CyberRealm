@@ -38,6 +38,11 @@ static func path_for(kind: String) -> String:
 	var res_path := Decorations.RES_DIR + "/" + file
 	if FileAccess.file_exists(res_path):
 		return res_path
+	# Effet d'exemple activé depuis le menu pause (Graphics → Window Decorations).
+	if Decorations.effect_enabled(kind):
+		var example := Decorations.RES_DIR + "/examples/" + file
+		if FileAccess.file_exists(example):
+			return example
 	return ""
 
 ## mtime de chaque shader retenu : fusionné dans la surveillance du décor, donc

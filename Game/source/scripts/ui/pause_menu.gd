@@ -58,6 +58,7 @@ const PageStartupAppsModule := preload("res://scripts/ui/pause/page_startup_apps
 const PageMultiplayerModule := preload("res://scripts/ui/pause/page_multiplayer.gd")
 const PageWorldModule := preload("res://scripts/ui/pause/page_world.gd")
 const PageSystemModule := preload("res://scripts/ui/pause/page_system.gd")
+const PageDecorationsModule := preload("res://scripts/ui/pause/page_decorations.gd")
 var shell: ShellModule = null
 var page_general: PageGeneralModule = null
 var page_keybinds: PageKeybindsModule = null
@@ -65,6 +66,7 @@ var page_startup_apps: PageStartupAppsModule = null
 var page_multiplayer: PageMultiplayerModule = null
 var page_world: PageWorldModule = null
 var page_system: PageSystemModule = null
+var page_decorations: PageDecorationsModule = null
 
 func _init() -> void:
 	shell = ShellModule.new()
@@ -95,6 +97,10 @@ func _init() -> void:
 	page_system.name = "PageSystem"
 	page_system.menu = self
 	add_child(page_system)
+	page_decorations = PageDecorationsModule.new()
+	page_decorations.name = "PageDecorations"
+	page_decorations.menu = self
+	add_child(page_decorations)
 
 ## Réf. directe vers le lan_manager (retour de get_banned_ips/unban_ip dans
 ## la page admin). Injectée par wayland_room au setup LAN.
@@ -128,6 +134,7 @@ const _PARENT_VIEW := {
 	"display": "graphics",
 	"graphics_general": "graphics",
 	"pins": "graphics",
+	"decorations": "graphics",
 	"controls_general": "controls",
 	"keybinds": "controls",
 	"custom": "controls",
@@ -272,6 +279,7 @@ func _ready() -> void:
 	UITheme.stylesheet_reloaded.connect(_on_stylesheet_reloaded)
 	_settings = _load_settings()
 	UITheme.set_accent_color(get_accent_color())
+	page_decorations.apply_saved()
 	page_keybinds._apply_saved_keybinds()
 
 func _apply_styling() -> void:

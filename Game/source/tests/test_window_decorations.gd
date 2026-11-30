@@ -815,3 +815,62 @@ func test_reload_resyncs_every_window() -> Variant:
 	_teardown()
 	_reset_deco()
 	return true
+
+# ── Réglages du menu pause (set_overrides) ─────────────────────────────────
+
+func test_overrides_win_over_json_and_reset() -> Variant:
+	_write(USER_TEST_JSON, '{ "button_size": 13, "label_color": "#ff0000" }')
+	Decorations.set_overrides({"button_size": 20.0, "button_gap": 0.0,
+		"label_color": "#00ff00", "button_alignment": "left"})
+	Decorations.load_config(RES_TEST_JSON, USER_TEST_JSON)
+	var m: Dictionary = Decorations.metrics()
+	var r: Variant = Runner.assert_eq(m["button_size"], 20.0, "le réglage du menu gagne sur user://")
+	if not _fail(r):
+		r = Runner.assert_eq(m["button_gap"], 0.0, "un espacement nul est accepté")
+	if not _fail(r):
+		r = Runner.assert_eq(m["label_color"], Color(0, 1, 0), "couleur du menu")
+	if not _fail(r):
+		r = Runner.assert_eq(m["button_alignment"], "left", "alignement du menu")
+	Decorations.set_overrides({})
+	Decorations.load_config(RES_TEST_JSON, USER_TEST_JSON)
+	if not _fail(r):
+		r = Runner.assert_eq(Decorations.metrics()["button_size"], 13.0, "sans réglage, retour au JSON")
+	_reset_deco()
+	return r
+
+func test_overrides_reject_bad_values() -> Variant:
+	var m: Dictionary = Decorations.default_metrics()
+	Decorations.apply_overrides({"scale": 0.0, "button_size": -3, "label_color": "vert",
+		"button_alignment": 7, "inconnue": 1}, m)
+	var r: Variant = Runner.assert_eq(m["scale"], 1.0, "scale nul refusé")
+	if not _fail(r):
+		r = Runner.assert_eq(m["button_size"], 11.0, "taille négative refusée")
+	if not _fail(r):
+		r = Runner.assert_true(not m.has("inconnue"), "clé inconnue ignorée")
+	if not _fail(r):
+		r = Runner.assert_eq(m["button_alignment"], "right", "alignement non textuel refusé")
+	return r
+
+func test_overrides_trigger_a_resync_tick() -> Variant:
+	Decorations.tick(10.0)
+	Decorations.set_overrides({"scale": 2.0})
+	# Un rechargement direct (la page du menu relit les valeurs) ne doit pas avaler
+	# la resynchronisation des fenêtres.
+	Decorations.load_config()
+	var resynced: bool = Decorations.tick(0.0)
+	var scale: float = Decorations.metrics()["scale"]
+	Decorations.set_overrides({})
+	_reset_deco()
+	var r: Variant = Runner.assert_true(resynced, "tick doit signaler le changement de réglages")
+	if _fail(r):
+		return r
+	return Runner.assert_eq(scale, 2.0, "scale appliqué")
+
+func test_deco_px_scale_follows_scale() -> Variant:
+	var base: float = Decorations.px_scale(Vector2(1000, 500), Vector2(2.0, 1.0))
+	Decorations.set_overrides({"scale": 1.5})
+	Decorations.load_config()
+	var scaled: float = Decorations.deco_px_scale(Vector2(1000, 500), Vector2(2.0, 1.0))
+	Decorations.set_overrides({})
+	_reset_deco()
+	return Runner.assert_approx(scaled, base * 1.5, 0.000001, "décor ×1,5")
