@@ -1,5 +1,6 @@
 extends Node
-## Fenêtres en orbite du joueur (bind orbit_window, Super+O) : elles suivent la
+## Fenêtres en orbite du joueur (bind orbit_window, Super+O ; orbit_group, Super+Maj+O, pour tout un groupe de
+## fenêtres collées, qui garde sa forme : chaque fenêtre a le même déplacement) : elles suivent la
 ## position globale du joueur (décalage monde constant, saut compris) mais pas
 ## sa rotation — leur orientation ne change pas, on peut en faire le tour.
 ##
@@ -38,6 +39,15 @@ func toggle(wid: int) -> bool:
 	_offsets[wid] = quad.global_position - w3d.player.global_position
 	_placed[wid] = quad.global_position
 	return true
+
+## Bascule l'orbite de tout un groupe d'après l'état de `wid` : en orbite → le groupe entier en sort, sinon le
+## groupe entier y entre. Renvoie le nouvel état.
+func toggle_group(wid: int, members: Array) -> bool:
+	var on := not _offsets.has(wid)
+	for m in members:
+		if _offsets.has(m) != on:
+			toggle(int(m))
+	return on and _offsets.has(wid)
 
 func forget(wid: int) -> void:
 	_offsets.erase(wid)

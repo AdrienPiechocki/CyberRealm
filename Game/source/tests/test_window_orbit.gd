@@ -60,3 +60,33 @@ func test_fenetre_fermee_oubliee() -> Variant:
 	var r = Runner.assert_true(not w3d.is_window_orbiting(7), "oubliée")
 	_free(n)
 	return r
+
+func test_groupe_suit_et_garde_sa_forme() -> Variant:
+	var n := _setup()
+	var w3d: Windows3D = n[0]
+	var player: Node3D = n[1]
+	var quad: Node3D = n[2]
+	var q2 := Node3D.new()
+	add_child(q2)
+	q2.global_position = Vector3(3, 1, -2)
+	w3d.quads[8] = q2
+	n.append(q2)
+	var r = Runner.assert_true(w3d.orbit.toggle_group(7, [7, 8]), "groupe en orbite")
+	if r is String: _free(n); return r
+	r = Runner.assert_true(w3d.is_window_orbiting(7) and w3d.is_window_orbiting(8), "toutes les fenêtres du groupe")
+	if r is String: _free(n); return r
+	player.global_position = Vector3(5, 0, 0)
+	w3d.orbit._physics_process(0.0)
+	r = Runner.assert_true(quad.global_position.is_equal_approx(Vector3(6, 1, -2)) \
+			and q2.global_position.is_equal_approx(Vector3(8, 1, -2)), "forme du groupe gardée")
+	if r is String: _free(n); return r
+	# Une seule fenêtre en orbite (Super+O) : Super+Maj+O depuis elle sort tout le groupe.
+	w3d.toggle_orbit(8)
+	r = Runner.assert_true(not w3d.orbit.toggle_group(7, [7, 8]) and not w3d.is_window_orbiting(7) \
+			and not w3d.is_window_orbiting(8), "groupe sorti de l'orbite")
+	if r is String: _free(n); return r
+	w3d.toggle_orbit(8)
+	r = Runner.assert_true(w3d.orbit.toggle_group(7, [7, 8]) and w3d.is_window_orbiting(7) \
+			and w3d.is_window_orbiting(8), "groupe partiellement en orbite : tout le groupe y entre")
+	_free(n)
+	return r

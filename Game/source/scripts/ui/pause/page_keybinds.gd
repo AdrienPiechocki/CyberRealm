@@ -12,7 +12,7 @@ const REMAPPABLE_ACTIONS := [
 	"forward", "back", "left", "right", "jump",
 	"look_up", "look_down", "look_left", "look_right",
 	"interact_mode", "layer_interact", "window_menu", "radial_menu",
-	"grab", "focus_window", "pin_window", "kill_window", "hide_window", "share_window", "private_window", "send_to_screen", "orbit_window",
+	"grab", "focus_window", "pin_window", "kill_window", "hide_window", "share_window", "private_window", "send_to_screen", "orbit_window", "orbit_group",
 	"screenshot", "force_game", "release_shortcuts", "freecam", "fly", "fly_down", "toggle_tps", "toggle_ui", "chat", "push_to_talk", "request_control", "annotate",
 	"emote_wheel",
 	"left_click", "right_click", "middle_click", "scroll_up", "scroll_down",

@@ -181,7 +181,7 @@ shared with friends, hidden from screen sharing or closed.",
 		["Focus: " + _keys("focus_window"), "Pin: " + _keys("pin_window"), "Share: " + _keys("share_window"),
 			"Kill: " + _keys("kill_window"), "Hide: " + _keys("hide_window"), "Grab: " + _keys("grab"),
 			"Private: " + _keys("private_window"), "Secondary screen: " + _keys("send_to_screen"),
-			"Follow me: " + _keys("orbit_window")],
+			"Follow me: " + _keys("orbit_window"), "Group follows me: " + _keys("orbit_group")],
 		13))
 	_pages.append(_page(
 		"Window menu",

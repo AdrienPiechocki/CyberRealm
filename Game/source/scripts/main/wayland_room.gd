@@ -1465,6 +1465,11 @@ func _process(delta: float) -> void:
 			if oid != -1:
 				_toggle_orbit(oid)
 			return
+		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("orbit_group", true):
+			var gid: int = focus.get_focus_window_id()
+			if gid != -1:
+				_toggle_orbit(gid, true)
+			return
 		# Fenêtre focalisée sur un écran secondaire (session KMS), locale seulement.
 		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("send_to_screen", true):
 			var sid: int = focus.get_focus_window_id()
@@ -1596,6 +1601,12 @@ func _process(delta: float) -> void:
 		var target := _raycast_window_target(_aim_pos())
 		if target.has("local"):
 			_toggle_orbit(target["local"])
+			return
+	# Super+Maj+O : tout le groupe de fenêtres collées de la fenêtre visée.
+	if Input.is_action_just_pressed("orbit_group", true) and not interact_mode_active:
+		var target := _raycast_window_target(_aim_pos())
+		if target.has("local"):
+			_toggle_orbit(target["local"], true)
 			return
 
 	# Super+M en visant une fenêtre LOCALE → l'afficher sur un écran secondaire (session KMS).
@@ -2372,7 +2383,11 @@ func _pointer_can_leave() -> bool:
 	return not (layers.is_locked() or layers.keyboard_busy() or chat_box.is_typing() or pins.zooming
 		or player.freecam_active)
 
-func _toggle_orbit(id: int) -> void:
+func _toggle_orbit(id: int, group := false) -> void:
+	if group:
+		var gon: bool = win3d.toggle_group_orbit(id)
+		_action_message("Window group follows you" if gon else "Window group stays in place")
+		return
 	var on: bool = win3d.toggle_orbit(id)
 	_action_message("Window follows you" if on else "Window stays in place")
 

@@ -121,6 +121,8 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   window follows your position (walking, jumping) but not your rotation: it
   keeps its orientation and you can turn around it. Moving or resizing it
   sets where it stays relative to you; Super+O again leaves it in place.
+  `orbit_group` (Super+Shift+O) does the same for the whole group of snapped
+  windows, which keeps its shape.
   Not kept across sessions.
 - **Send to a secondary screen** (`send_to_screen`, Super+M on the aimed or
   focused window, KMS session with several screens) — a menu shows the layout

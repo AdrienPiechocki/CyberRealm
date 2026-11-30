@@ -1165,6 +1165,10 @@ func toggle_grab_window(wid: int, at_spawn_distance := false) -> void:
 func toggle_orbit(wid: int) -> bool:
 	return orbit.toggle(wid)
 
+## Orbite de tout le groupe de fenêtres collées de `wid` (elle seule si elle n'est collée à rien).
+func toggle_group_orbit(wid: int) -> bool:
+	return orbit.toggle_group(wid, grab._collect_group(wid, {}))
+
 func is_window_orbiting(wid: int) -> bool:
 	return orbit.is_orbiting(wid)
 
