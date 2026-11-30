@@ -87,9 +87,20 @@ touche ISO (KEY_LESS) ; avec un keymap Godot en "us" au lieu de "fr", Shift+';' 
 
 Les autres connecteurs connectés du GPU du jeu deviennent les écrans 1..N du DisplayServer (rangés par
 nom, placés à droite de l'écran du jeu dans l'espace des écrans, mode : le plus grand puis la plus haute
-fréquence, pas de changement à chaud). Un écran branché sur l'autre GPU d'une machine hybride est ignoré
-(les images sont rendues sur le GPU du jeu). Liste publiée dans `CYBERREALM_KMS_SCREENS` (« eDP-1,DP-1 »,
-dans l'ordre des index) ; `CYBERREALM_KMS_SECONDARY_SCREENS=0` les ignore.
+fréquence, pas de changement à chaud). Liste publiée dans `CYBERREALM_KMS_SCREENS` (« eDP-1,DP-1 »,
+dans l'ordre des index) ; `CYBERREALM_KMS_SECONDARY_SCREENS=0` les ignore (écrans d'un autre GPU compris).
+
+Écrans d'un autre GPU (machine hybride : jeu sur l'iGPU qui porte l'eDP, DP-1 sur le dGPU ; 2026-11-30, testé OK
+sur matériel : affichage, pointeur, mode, rotation, VT, rebranchement ; dGPU à ~4 W) : pas d'écran du DisplayServer ni de swapchain (une surface VK_KHR_display n'existe que
+sur le GPU propriétaire de l'écran). Le driver garde ouvertes par libseat les autres cartes à connecteurs
+(`_open_foreign_cards`, plan curseur coupé) et publie `CYBERREALM_KMS_FOREIGN_SCREENS`
+(« DP-1=card1:37 » : connecteur branché, carte, fd — même processus) ; republiée sur HOTPLUG de ces cartes
+et 1 s après un retour de VT. Le compositeur (compositors/ingame/kms_foreign_output.cpp) pilote l'écran en
+DRM legacy sur ce fd : mode (`CYBERREALM_KMS_SCREEN_MODES` sinon plus grand / plus haute fréquence), deux
+dumb buffers XRGB8888, SetCrtc puis page flips, sur un thread ; sans DRM master (VT inactif) les images
+sont jetées et le premier envoi au retour refait le modeset. Côté jeu, secondary_screens.gd rend le même
+contenu dans un SubViewport seul, relu à la fréquence de l'écran (`kms_foreign_present`), rotation faite
+par le compositeur. Pas de changement d'écran du jeu vers un écran d'un autre GPU à chaud.
 
 Branchement à chaud (2026-11-30) : moniteur udev (sous-système drm, `HOTPLUG=1` du GPU du jeu) ; 300 ms
 après le dernier événement, `_rescan_screens` relit les connecteurs (`drmModeGetConnector`, sondage complet

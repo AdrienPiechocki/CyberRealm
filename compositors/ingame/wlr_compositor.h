@@ -23,6 +23,7 @@
 #include "audio_share.h"
 #include "voice_chat.h"
 #include "video_share.h"
+#include "kms_foreign_output.h"
 #include "x11_pid_resolver.h"
 
 extern "C" {
@@ -1088,6 +1089,10 @@ private:
     // Sorties DRM connectées : [{name, card, internal, modes: [{width, height,
     // refresh, preferred}]}] (drm_outputs.cpp). Statique : sans compositeur.
     static godot::Array list_drm_outputs();
+    // Écrans d'un autre GPU de la session KMS (kms_foreign_output.h) :
+    // [{name, width, height, refresh}] ; envoi d'une image RGBA (sens de lecture).
+    godot::Array kms_foreign_screens();
+    bool kms_foreign_present(const godot::String &name, const godot::PackedByteArray &rgba, int width, int height, int degrees);
     // Fenêtre parente (xdg_toplevel.set_parent : boîte de dialogue…), -1 si aucune.
     int get_window_parent_id(int window_id);
     // Comment relancer le processus `pid` (reprise de session) : argv, cwd, exe,
@@ -1133,6 +1138,7 @@ private:
     // render + sync GPU (submit_video_frame) ; l'encodage tourne sur un
     // thread worker. Voir video_share.h.
     VideoShare video_share;
+    KmsForeignOutputs kms_foreign_outputs;
     bool gpu_pipeline_active = false;
 
     // Vrai quand le client (partage LAN) a besoin de la copie CPU synchrone

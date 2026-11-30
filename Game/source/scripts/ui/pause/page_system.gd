@@ -148,7 +148,7 @@ func _show_display() -> void:
 # que celui du jeu ; appliqué tout de suite (secondary_screens.gd).
 
 func _add_secondary_screens() -> void:
-	var names := SecondaryScreens.secondary_names()
+	var names := SecondaryScreens.displayed_names()
 	if names.is_empty():
 		return
 	var all := get_secondary_screens()
@@ -171,7 +171,7 @@ func _add_secondary_screens() -> void:
 		var screen: String = names[i]
 		# Disposition libre seulement : un réglage prédéfini y est converti.
 		var setting := ScreenConfig.as_custom(ScreenConfig.screen_setting(all, screen))
-		var sz := ScreenConfig.oriented_size(DisplayServer.screen_get_size(SecondaryScreens.screen_index(screen)), setting["orientation"])
+		var sz := ScreenConfig.oriented_size(SecondaryScreens.physical_size(screen), setting["orientation"])
 		box.add_child(menu._make_row_label("Secondary screen: %s  (%dx%d)" % [screen, sz.x, sz.y]))
 
 		var orient_opt := _option()
@@ -211,7 +211,7 @@ func _add_arrangement(box: VBoxContainer, names: PackedStringArray, all: Diction
 	for screen in names:
 		var st := ScreenConfig.screen_setting(all, screen)
 		sizes[screen] = Vector2(ScreenConfig.oriented_size(
-			DisplayServer.screen_get_size(SecondaryScreens.screen_index(screen)), st["orientation"]))
+			SecondaryScreens.physical_size(screen), st["orientation"]))
 	var rects := ScreenConfig.screen_rects(Vector2(DisplayServer.screen_get_size(0)), sizes, all)
 	var editor := ArrangementEditor.new()
 	editor.setup(rects)

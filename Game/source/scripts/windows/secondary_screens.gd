@@ -23,6 +23,12 @@ extends Node
 ## sont cachés aux clients (filtre de globals, sauf portail) : le lockscreen ne
 ## crée qu'une surface, celle de l'écran du jeu, reprise ici sur chaque écran.
 ##
+## Écran d'un autre GPU (machine hybride : jeu rendu par l'iGPU, DP-1 branché
+## sur le dGPU) : pas de fenêtre native possible. Le même contenu est rendu dans
+## un SubViewport seul, relu à la fréquence de l'écran et envoyé au compositeur
+## (kms_foreign_present), qui le copie dans un buffer de l'autre GPU. Liste
+## publiée par le driver dans CYBERREALM_KMS_FOREIGN_SCREENS.
+##
 ## Créé et configuré par wayland_room.gd (setup), réglages via apply().
 
 const Config := preload("res://scripts/secondary_screen_config.gd")
@@ -99,6 +105,27 @@ static func secondary_names() -> PackedStringArray:
 			out.append(names[i])
 	return out
 
+## Écrans d'un autre GPU branchés : {nom: taille physique du mode}. Rempli par
+## _sync_screens (le compositeur choisit le mode).
+static var _foreign: Dictionary = {}
+
+static func foreign_names() -> PackedStringArray:
+	return PackedStringArray(_foreign.keys())
+
+## Écrans secondaires affichables, même GPU puis autre GPU (menu Display).
+static func displayed_names() -> PackedStringArray:
+	var out := secondary_names()
+	for n in foreign_names():
+		if not out.has(n):
+			out.append(n)
+	return out
+
+## Taille physique d'un écran secondaire (mode en cours).
+static func physical_size(screen_name: String) -> Vector2i:
+	if _foreign.has(screen_name):
+		return _foreign[screen_name]
+	return DisplayServer.screen_get_size(screen_index(screen_name))
+
 ## Index DisplayServer d'un écran, -1 s'il est inconnu.
 static func screen_index(screen_name: String) -> int:
 	var i := screen_names().find(screen_name)
@@ -142,7 +169,8 @@ func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dicti
 
 ## Crée les fenêtres des écrans apparus, suspend celles des écrans débranchés.
 func _sync_screens() -> void:
-	var env := OS.get_environment("CYBERREALM_KMS_SCREENS") + "|" + OS.get_environment("CYBERREALM_KMS_SCREENS_OFF")
+	var env := OS.get_environment("CYBERREALM_KMS_SCREENS") + "|" + OS.get_environment("CYBERREALM_KMS_SCREENS_OFF") \
+		+ "|" + OS.get_environment("CYBERREALM_KMS_FOREIGN_SCREENS") + "|" + OS.get_environment("CYBERREALM_KMS_SCREEN_MODES")
 	if env == _screens_env:
 		return
 	_screens_env = env
@@ -152,7 +180,7 @@ func _sync_screens() -> void:
 	# maintenant sur l'ancien écran du jeu, sous un autre nom.
 	for scr in _screens:
 		var idx: int = scr["index"]
-		if idx < names.size() and names[idx] != scr["name"]:
+		if idx >= 0 and idx < names.size() and names[idx] != scr["name"]:
 			_rename_screen(scr, names[idx])
 	var known := {}
 	for scr in _screens:
@@ -167,8 +195,31 @@ func _sync_screens() -> void:
 		added = true
 		if _capture_started:
 			_add_capture_output(scr)
+	# Écrans d'un autre GPU (mode choisi par le compositeur).
+	var foreign := {}
+	if compositor.has_method("kms_foreign_screens"):
+		for f in compositor.kms_foreign_screens():
+			foreign[String(f["name"])] = f
+	_foreign.clear()
+	for n in foreign:
+		_foreign[n] = Vector2i(int(foreign[n]["width"]), int(foreign[n]["height"]))
+	for n in foreign:
+		if known.has(n):
+			continue
+		var scr := _create_screen(-1, n, foreign[n])
+		if scr.is_empty():
+			continue
+		added = true
+		if _capture_started:
+			_add_capture_output(scr)
 	for scr in _screens:
-		_set_connected(scr, not off.has(scr["name"]))
+		if scr.get("foreign", false):
+			var f: Dictionary = foreign.get(scr["name"], {})
+			if not f.is_empty():
+				_set_foreign_mode(scr, f)
+			_set_connected(scr, not f.is_empty())
+		else:
+			_set_connected(scr, not off.has(scr["name"]))
 	# Le compositeur ne capture le fond d'écran que si quelqu'un l'affiche.
 	if added and compositor and compositor.has_method("set_background_layer_capture"):
 		compositor.set_background_layer_capture(true)
@@ -232,7 +283,9 @@ func apply(settings: Dictionary) -> void:
 func _publish_modes() -> void:
 	OS.set_environment("CYBERREALM_KMS_SCREEN_MODES", Config.modes_env(_settings))
 
-func _create_screen(index: int, screen_name: String) -> Dictionary:
+func _create_screen(index: int, screen_name: String, foreign: Dictionary = {}) -> Dictionary:
+	if not foreign.is_empty():
+		return _create_foreign_screen(screen_name, foreign)
 	var w := Window.new()
 	w.name = "Screen_%s" % screen_name.validate_node_name()
 	w.title = "CyberRealm %s" % screen_name
@@ -251,9 +304,6 @@ func _create_screen(index: int, screen_name: String) -> Dictionary:
 	# capture d'écran restent dans le sens de lecture.
 	var vp := SubViewport.new()
 	vp.size = w.size
-	vp.disable_3d = true
-	vp.gui_disable_input = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	w.add_child(vp)
 	var view := TextureRect.new()
 	view.texture = vp.get_texture()
@@ -263,6 +313,55 @@ func _create_screen(index: int, screen_name: String) -> Dictionary:
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	view.size = Vector2(w.size)
 	w.add_child(view)
+	var scr := _build_content(screen_name, index, vp)
+
+	add_child(w)
+	w.visible = true
+	if w.get_window_id() == DisplayServer.INVALID_WINDOW_ID:
+		# Jamais intégrée à la fenêtre du jeu : elle la recouvrirait.
+		push_warning("secondary_screens: pas de fenêtre native sur l'écran %s" % screen_name)
+		w.queue_free()
+		return {}
+	scr["window"] = w
+	scr["view"] = view
+	w.size_changed.connect(func(): _apply_orientation(scr))
+	_screens.append(scr)
+	_update_lock(scr)
+	return scr
+
+# Écran d'un autre GPU : le SubViewport seul (pas de fenêtre native), relu et
+# envoyé au compositeur par _process.
+func _create_foreign_screen(screen_name: String, info: Dictionary) -> Dictionary:
+	var vp := SubViewport.new()
+	vp.name = "Screen_%s" % screen_name.validate_node_name()
+	vp.size = Vector2i(int(info["width"]), int(info["height"]))
+	add_child(vp)
+	var scr := _build_content(screen_name, -1, vp)
+	scr["foreign"] = true
+	scr["size"] = vp.size
+	scr["foreign_interval_us"] = _frame_interval_us(float(info.get("refresh", 60.0)))
+	print("secondary_screens: écran %s sur un autre GPU (%dx%d)" % [screen_name, vp.size.x, vp.size.y])
+	_screens.append(scr)
+	_update_lock(scr)
+	_apply_orientation(scr)
+	return scr
+
+static func _frame_interval_us(hz: float) -> int:
+	return int(1_000_000.0 / clampf(hz if hz > 0.0 else 60.0, 10.0, 240.0))
+
+# Mode de l'écran étranger changé (menu Display) : nouvelle taille, nouvelle cadence.
+func _set_foreign_mode(scr: Dictionary, info: Dictionary) -> void:
+	var size := Vector2i(int(info["width"]), int(info["height"]))
+	scr["foreign_interval_us"] = _frame_interval_us(float(info.get("refresh", 60.0)))
+	if size != scr["size"]:
+		scr["size"] = size
+		_apply_orientation(scr)
+
+# Contenu d'un écran secondaire, dans son SubViewport (taille logique).
+func _build_content(screen_name: String, index: int, vp: SubViewport) -> Dictionary:
+	vp.disable_3d = true
+	vp.gui_disable_input = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 	var bg := ColorRect.new()
 	bg.color = Color.BLACK
@@ -306,31 +405,26 @@ func _create_screen(index: int, screen_name: String) -> Dictionary:
 	lock.add_child(lock_image)
 	vp.add_child(lock)
 
-	add_child(w)
-	w.visible = true
-	if w.get_window_id() == DisplayServer.INVALID_WINDOW_ID:
-		# Jamais intégrée à la fenêtre du jeu : elle la recouvrirait.
-		push_warning("secondary_screens: pas de fenêtre native sur l'écran %s" % screen_name)
-		w.queue_free()
-		return {}
-	var scr := {"name": screen_name, "index": index, "window": w, "viewport": vp, "view": view,
+	return {"name": screen_name, "index": index, "window": null, "viewport": vp, "view": null,
 		"orientation": 0, "wallpaper": wallpaper, "slots": slots, "setting": {}, "rects": [],
 		"ids": [], "output": -1, "connected": true, "lock": lock, "lock_image": lock_image,
 		"popups": popups, "popup_rects": {}, "popup_place": {}, "cursor": cursor}
-	w.size_changed.connect(func(): _apply_orientation(scr))
-	_screens.append(scr)
-	_update_lock(scr)
-	return scr
 
 # Taille du contenu droit : celle de l'écran, largeur et hauteur échangées en portrait.
 func _logical_size(scr: Dictionary) -> Vector2i:
-	return Config.oriented_size(Vector2i(scr["window"].size), int(scr["orientation"]))
+	return Config.oriented_size(_physical_size(scr), int(scr["orientation"]))
+
+func _physical_size(scr: Dictionary) -> Vector2i:
+	return Vector2i(scr["size"]) if scr.get("foreign", false) else Vector2i(scr["window"].size)
 
 func _apply_orientation(scr: Dictionary) -> void:
-	var w: Window = scr["window"]
 	var logical := _logical_size(scr)
 	var vp: SubViewport = scr["viewport"]
 	vp.size = logical
+	if scr.get("foreign", false):
+		_layout_screen(scr) # tourné par le compositeur
+		return
+	var w: Window = scr["window"]
 	var view: TextureRect = scr["view"]
 	var t := Config.orientation_transform(Vector2(w.size), int(scr["orientation"]))
 	view.size = Vector2(logical)
@@ -836,26 +930,38 @@ var _present_interval_us := PresentManager.screenshare_interval_us()
 
 func _process(_delta: float) -> void:
 	for scr in _screens:
-		var idx: int = scr["output"]
-		if idx < 0 or not scr.get("connected", true):
+		if not scr.get("connected", true):
 			continue
-		var idle: int = scr.get("idle", 0) + 1
-		if compositor.screen_output_has_active_capture(idx):
-			# Plafonné comme l'écran du jeu (present_manager.gd) : pas de
-			# relecture au-delà de ce que le client de partage consomme.
-			idle = 0
-			var next: int = PresentManager.pace(int(scr.get("next_present_us", 0)), _present_interval_us)
-			if next >= 0:
-				scr["next_present_us"] = next
-				_present_screen(scr)
-		elif idle >= PRESENT_IDLE_FRAMES:
-			idle = 0
-			_present_screen(scr)
-		scr["idle"] = idle
+		# Partage d'écran (output de capture du compositeur).
+		var capture := false
+		var idx: int = scr["output"]
+		if idx >= 0:
+			var idle: int = scr.get("idle", 0) + 1
+			if compositor.screen_output_has_active_capture(idx):
+				# Plafonné comme l'écran du jeu (present_manager.gd) : pas de
+				# relecture au-delà de ce que le client de partage consomme.
+				idle = 0
+				var next: int = PresentManager.pace(int(scr.get("next_present_us", 0)), _present_interval_us)
+				if next >= 0:
+					scr["next_present_us"] = next
+					capture = true
+			elif idle >= PRESENT_IDLE_FRAMES:
+				idle = 0
+				capture = true
+			scr["idle"] = idle
+		# Écran d'un autre GPU : chaque image passe par la relecture, à sa fréquence.
+		var foreign := false
+		if scr.get("foreign", false):
+			var next_f: int = PresentManager.pace(int(scr.get("next_foreign_us", 0)), int(scr["foreign_interval_us"]))
+			if next_f >= 0:
+				scr["next_foreign_us"] = next_f
+				foreign = true
+		if capture or foreign:
+			_present_screen(scr, capture, foreign)
 
-func _present_screen(scr: Dictionary) -> void:
+func _present_screen(scr: Dictionary, capture: bool, foreign: bool) -> void:
 	# Le contenu droit (SubViewport), pas la fenêtre tournée : la capture d'un écran
-	# en portrait est en portrait.
+	# en portrait est en portrait (l'écran étranger est tourné par le compositeur).
 	var w: SubViewport = scr["viewport"]
 	var now := Time.get_ticks_msec()
 	if scr.get("in_flight", 0) >= MAX_READBACKS_IN_FLIGHT:
@@ -872,8 +978,8 @@ func _present_screen(scr: Dictionary) -> void:
 		var fmt := rd.texture_get_format(tex)
 		if fmt.format == RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM \
 				or fmt.format == RenderingDevice.DATA_FORMAT_R8G8B8A8_SRGB:
-			var masks := _private_masks(scr, Vector2(fmt.width, fmt.height))
-			if rd.texture_get_data_async(tex, 0, _on_screen_readback.bind(scr, fmt.width, fmt.height, masks)) == OK:
+			var masks := _private_masks(scr, Vector2(fmt.width, fmt.height)) if capture else []
+			if rd.texture_get_data_async(tex, 0, _on_screen_readback.bind(scr, fmt.width, fmt.height, masks, capture, foreign)) == OK:
 				scr["in_flight"] = scr.get("in_flight", 0) + 1
 				return
 	# Repli synchrone (format inattendu) : plus coûteux, mais correct.
@@ -882,15 +988,22 @@ func _present_screen(scr: Dictionary) -> void:
 		return
 	if img.get_format() != Image.FORMAT_RGBA8:
 		img.convert(Image.FORMAT_RGBA8)
-	compositor.set_capture_masks(_private_masks(scr, Vector2(img.get_width(), img.get_height())))
-	compositor.present_screen_frame(scr["output"], img.get_data(), img.get_width(), img.get_height())
+	var masks := _private_masks(scr, Vector2(img.get_width(), img.get_height())) if capture else []
+	_deliver(scr, img.get_data(), img.get_width(), img.get_height(), masks, capture, foreign)
 
-func _on_screen_readback(data: PackedByteArray, scr: Dictionary, w: int, h: int, masks: Array) -> void:
+func _on_screen_readback(data: PackedByteArray, scr: Dictionary, w: int, h: int, masks: Array, capture: bool, foreign: bool) -> void:
 	scr["in_flight"] = maxi(int(scr.get("in_flight", 0)) - 1, 0)
 	if data.size() < w * h * 4:
 		return
-	compositor.set_capture_masks(masks)
-	compositor.present_screen_frame(scr["output"], data, w, h)
+	_deliver(scr, data, w, h, masks, capture, foreign)
+
+func _deliver(scr: Dictionary, data: PackedByteArray, w: int, h: int, masks: Array, capture: bool, foreign: bool) -> void:
+	# L'écran lui-même, sans les masques de confidentialité (réservés à la capture).
+	if foreign and scr.get("connected", true):
+		compositor.kms_foreign_present(scr["name"], data, w, h, int(scr["orientation"]))
+	if capture and int(scr["output"]) >= 0:
+		compositor.set_capture_masks(masks)
+		compositor.present_screen_frame(scr["output"], data, w, h)
 
 # Fenêtres privées (Super+Ctrl+H) affichées sur cet écran : leur case en noir.
 func _private_masks(scr: Dictionary, frame_size: Vector2) -> Array:

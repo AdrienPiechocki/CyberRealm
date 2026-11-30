@@ -87,3 +87,11 @@ Array WlrCompositor::list_drm_outputs() {
     }
     return out;
 }
+
+Array WlrCompositor::kms_foreign_screens() {
+    return kms_foreign_outputs.sync();
+}
+
+bool WlrCompositor::kms_foreign_present(const String &name, const PackedByteArray &rgba, int width, int height, int degrees) {
+    return kms_foreign_outputs.present(name.utf8().get_data(), rgba, width, height, degrees);
+}

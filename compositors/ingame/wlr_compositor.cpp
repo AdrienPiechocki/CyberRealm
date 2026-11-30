@@ -165,6 +165,8 @@ void WlrCompositor::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_deny_maximize", "deny"), &WlrCompositor::set_deny_maximize);
     ClassDB::bind_method(D_METHOD("set_cursor_theme", "theme", "size"), &WlrCompositor::set_cursor_theme);
     ClassDB::bind_static_method("WlrCompositor", D_METHOD("list_drm_outputs"), &WlrCompositor::list_drm_outputs);
+    ClassDB::bind_method(D_METHOD("kms_foreign_screens"), &WlrCompositor::kms_foreign_screens);
+    ClassDB::bind_method(D_METHOD("kms_foreign_present", "name", "rgba", "width", "height", "degrees"), &WlrCompositor::kms_foreign_present);
     ClassDB::bind_method(D_METHOD("get_window_parent_id", "window_id"), &WlrCompositor::get_window_parent_id);
     ClassDB::bind_method(D_METHOD("get_process_info", "pid"), &WlrCompositor::get_process_info);
     ClassDB::bind_method(D_METHOD("voice_start", "target"), &WlrCompositor::voice_start);
