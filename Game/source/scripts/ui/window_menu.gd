@@ -13,6 +13,7 @@ signal action_screenshot(window_id: int)
 signal action_private(window_id: int)
 signal action_orbit(window_id: int)
 signal action_orbit_group(window_id: int)
+signal action_grab_group(window_id: int)
 signal action_send_to_screen(window_id: int)
 signal action_quit(window_id: int)
 signal menu_closed()
@@ -32,6 +33,8 @@ var share_available := false
 var _grab_button: Button
 var _private_button: Button
 var _orbit_button: Button
+var _orbit_group_button: Button
+var _grab_group_button: Button
 var _send_button: Button
 
 var _get_texture_func: Callable # Callable(window_id) -> Texture2D
@@ -40,6 +43,8 @@ var _get_grabbed_id_func: Callable # Callable() -> int (wid du grab en cours, -1
 var _get_private_func: Callable # Callable(window_id) -> bool (noire dans le partage d'écran)
 var _get_orbiting_func: Callable # Callable(window_id) -> bool (suit le joueur)
 var _get_screens_func: Callable # Callable() -> bool (au moins un écran secondaire branché)
+var _get_in_group_func: Callable # Callable(window_id) -> bool (collée à au moins une autre fenêtre)
+var _get_group_grabbed_func: Callable # Callable(window_id) -> bool (groupe saisi sur cette fenêtre)
 
 var _preview_box: Control = null
 
@@ -92,11 +97,15 @@ func setup(compositor_ref: WlrCompositor, get_texture: Callable, get_shared: Cal
 	_get_shared_func = get_shared
 	_get_grabbed_id_func = get_grabbed_id
 
-## États affichés sur les boutons PRIVATE / ORBIT, et présence du bouton SEND TO SCREEN.
-func setup_states(get_private: Callable, get_orbiting: Callable, has_screens: Callable) -> void:
+## États affichés sur les boutons PRIVATE / ORBIT / GRAB GROUP, présence de SEND TO SCREEN
+## et des actions de groupe (seulement pour une fenêtre collée à d'autres).
+func setup_states(get_private: Callable, get_orbiting: Callable, has_screens: Callable,
+		in_group: Callable, group_grabbed: Callable) -> void:
 	_get_private_func = get_private
 	_get_orbiting_func = get_orbiting
 	_get_screens_func = has_screens
+	_get_in_group_func = in_group
+	_get_group_grabbed_func = group_grabbed
 
 func _apply_styling() -> void:
 	theme = UITheme.theme
@@ -111,6 +120,7 @@ func _on_stylesheet_reloaded() -> void:
 func _build_action_buttons() -> void:
 	var action_defs := [
 		{"label": "GRAB", "signal": "action_grab"},
+		{"label": "GRAB GROUP", "signal": "action_grab_group"},
 		{"label": "FOCUS", "signal": "action_focus"},
 		{"label": "HIDE/SHOW", "signal": "action_toggle_hide"},
 		{"label": "PIN", "signal": "action_pin"},
@@ -144,6 +154,10 @@ func _build_action_buttons() -> void:
 			_private_button = btn
 		elif sig_name == "action_orbit":
 			_orbit_button = btn
+		elif sig_name == "action_orbit_group":
+			_orbit_group_button = btn
+		elif sig_name == "action_grab_group":
+			_grab_group_button = btn
 		elif sig_name == "action_send_to_screen":
 			_send_button = btn
 		actions_container.add_child(btn)
@@ -187,6 +201,10 @@ func _on_action(sig_name: String) -> void:
 			_update_state_labels()
 		"action_orbit_group":
 			action_orbit_group.emit(selected_window_id)
+			_update_state_labels()
+		"action_grab_group":
+			action_grab_group.emit(selected_window_id)
+			_update_grab_label()
 			_update_state_labels()
 		"action_send_to_screen":
 			action_send_to_screen.emit(selected_window_id)
@@ -338,8 +356,18 @@ func _update_grab_label() -> void:
 
 # Affiche l'état privé / orbite de la fenêtre sélectionnée (toggles ON/OFF).
 func _update_state_labels() -> void:
+	# Actions de groupe : seulement si la fenêtre sélectionnée est collée à d'autres.
+	var grouped := selected_window_id != -1 and _get_in_group_func.is_valid() \
+		and bool(_get_in_group_func.call(selected_window_id))
+	if _orbit_group_button != null:
+		_orbit_group_button.visible = grouped
+	if _grab_group_button != null:
+		_grab_group_button.visible = grouped
 	if selected_window_id == -1:
 		return
+	if _grab_group_button != null and _get_group_grabbed_func.is_valid():
+		_grab_group_button.text = "GRAB GROUP: ON" if bool(_get_group_grabbed_func.call(selected_window_id)) \
+			else "GRAB GROUP: OFF"
 	if _private_button != null and _get_private_func.is_valid():
 		_private_button.text = "PRIVATE: ON" if bool(_get_private_func.call(selected_window_id)) else "PRIVATE: OFF"
 	if _orbit_button != null and _get_orbiting_func.is_valid():

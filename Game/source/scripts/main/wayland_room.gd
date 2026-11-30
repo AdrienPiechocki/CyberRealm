@@ -743,9 +743,11 @@ func _ready() -> void:
 	window_menu.action_private.connect(_on_window_menu_private)
 	window_menu.action_orbit.connect(_on_window_menu_orbit)
 	window_menu.action_orbit_group.connect(_on_window_menu_orbit_group)
+	window_menu.action_grab_group.connect(_on_window_menu_grab_group)
 	window_menu.action_send_to_screen.connect(_on_window_menu_send_to_screen)
 	window_menu.setup_states(capture_privacy.is_private, win3d.is_window_orbiting,
-		func() -> bool: return not secondary_screens.get_picker_screens().is_empty())
+		func() -> bool: return not secondary_screens.get_picker_screens().is_empty(),
+		win3d.can_group_grab, win3d.is_group_grabbed)
 	window_menu.menu_closed.connect(_on_window_menu_closed)
 	# Sélecteur de cible de capture OBS : ouvert quand portal-wlr signale une
 	# nouvelle source « Screen Capture (PipeWire) » (cyberrealm-capture-pending).
@@ -2080,6 +2082,15 @@ func _on_window_menu_orbit(wid: int) -> void:
 
 func _on_window_menu_orbit_group(wid: int) -> void:
 	_toggle_orbit(wid, true)
+
+# Grab de tout le groupe collé, comme GRAB : saisi → le menu se ferme ; relâché → il reste ouvert.
+func _on_window_menu_grab_group(wid: int) -> void:
+	win3d.toggle_group_grab(wid)
+	if win3d.is_group_grabbed(wid):
+		_action_message("Window group grabbed")
+		window_menu.hide_menu()
+	else:
+		_action_message("Window group released")
 
 # Le sélecteur d'écran remplace le menu fenêtre (il reprend la souris à sa fermeture).
 func _on_window_menu_send_to_screen(wid: int) -> void:
