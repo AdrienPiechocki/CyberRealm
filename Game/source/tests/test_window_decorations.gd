@@ -598,7 +598,11 @@ func test_label_typography_follows_the_json() -> Variant:
 		"couleur du titre lue dans le JSON")
 	if _fail(r):
 		return r
-	r = Runner.assert_eq(label.font_size, 10, "taille du titre lue dans le JSON")
+	# Valeur du JSON LIVRÉ, relue ici : le design la fait évoluer (10 → 8 au
+	# commit 7f50d02) sans que le test ait à suivre.
+	var shipped := Decorations.default_metrics()
+	Decorations.parse_config(FileAccess.get_file_as_string(Decorations.RES_JSON), shipped)
+	r = Runner.assert_eq(label.font_size, int(shipped["label_size"]), "taille du titre lue dans le JSON")
 	if _fail(r):
 		return r
 	# Le titre doit être posé dès la construction, pas seulement à la première

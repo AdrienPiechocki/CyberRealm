@@ -34,3 +34,33 @@ func get_window_image(_id: int) -> Image:
 
 func set_fullscreen_quad(_id: int, _fs: bool) -> void:
 	pass
+
+# ── Membres de windows_3d.gd lus SANS has_method par focus_mode.gd et
+# focus/*.gd : s'il en manque un, l'appel lève une erreur qui interrompt la
+# fonction appelante (enter_focus, _activate_window…) et les tests échouent
+# loin de la vraie cause.
+
+## Popups xdg rendus en 3D (popup_id -> MeshInstance3D) : focus/popups.gd.
+var popup_quads: Dictionary = {}
+## Quads gelés pendant le focus (wid -> true) : focus_mode.gd les remplit.
+var focus_frozen: Dictionary = {}
+## Appels de release_focus_frozen, pour les tests qui voudraient les vérifier.
+var released_frozen: Array = []
+
+func release_focus_frozen(id: int, refit: bool) -> void:
+	focus_frozen.erase(id)
+	released_frozen.append({"id": id, "refit": refit})
+
+func bar_title(wid: int) -> String:
+	return String(window_titles.get(wid, ""))
+
+func set_quad_visible(id: int, visible: bool) -> void:
+	if quads.has(id) and is_instance_valid(quads[id]):
+		(quads[id] as Node3D).visible = visible
+
+func copy_window_basis(_from_id: int, _to_id: int) -> void:
+	pass
+
+## -1 = inconnu, comme windows_3d.gd tant qu'aucune sonde n'a conclu.
+func get_window_translucent(_wid: int) -> int:
+	return -1
