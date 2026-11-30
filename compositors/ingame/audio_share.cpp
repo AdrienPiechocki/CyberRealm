@@ -18,6 +18,7 @@
 #include <csignal>
 #include <set>
 #include <string>
+#include <dirent.h>
 #include <execinfo.h>
 #include <unistd.h>
 
@@ -1011,12 +1012,8 @@ int AudioShare::resolve_node_pid(uint32_t id) const {
 	return -1;
 }
 
-// App lancée par le jeu : son environnement porte PULSE_SINK=<sortie> (launch_app, cyberrealm-launch). Le jeu
-// lui-même ne l'a pas (seuls ses enfants le reçoivent) ; pipewire-pulse non plus (ses flux ont déjà leur cible).
-bool AudioShare::is_game_app_pid(int pid) const {
-	if (pid <= 0 || pid == getpid() || spatial_sink_name.empty()) {
-		return false;
-	}
+// Environnement de `pid` (au lancement) : contient-il exactement `want` ?
+static bool proc_env_has(int pid, const std::string &want) {
 	char path[64];
 	snprintf(path, sizeof(path), "/proc/%d/environ", pid);
 	FILE *f = fopen(path, "rb");
@@ -1030,7 +1027,6 @@ bool AudioShare::is_game_app_pid(int pid) const {
 		env.append(buf, n);
 	}
 	fclose(f);
-	const std::string want = "PULSE_SINK=" + spatial_sink_name;
 	size_t pos = 0;
 	while (pos < env.size()) {
 		size_t end = env.find('\0', pos);
@@ -1045,6 +1041,101 @@ bool AudioShare::is_game_app_pid(int pid) const {
 	return false;
 }
 
+// Ligne NSpid de /proc/<pid>/status : PID dans chaque espace de noms, de la machine au plus profond.
+static std::vector<int> proc_nspids(int pid) {
+	std::vector<int> out;
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/%d/status", pid);
+	FILE *f = fopen(path, "r");
+	if (!f) {
+		return out;
+	}
+	char line[512];
+	while (fgets(line, sizeof(line), f)) {
+		if (strncmp(line, "NSpid:", 6) == 0) {
+			char *p = line + 6;
+			char *e = nullptr;
+			for (long v = strtol(p, &e, 10); e != p; v = strtol(p, &e, 10)) {
+				out.push_back((int)v);
+				p = e;
+			}
+			break;
+		}
+	}
+	fclose(f);
+	return out;
+}
+
+static int proc_ppid(int pid) {
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/%d/status", pid);
+	FILE *f = fopen(path, "r");
+	if (!f) {
+		return -1;
+	}
+	char line[256];
+	int ppid = -1;
+	while (fgets(line, sizeof(line), f)) {
+		if (strncmp(line, "PPid:", 5) == 0) {
+			ppid = (int)strtol(line + 5, nullptr, 10);
+			break;
+		}
+	}
+	fclose(f);
+	return ppid;
+}
+
+// Processus (PID de la machine) lancé par le jeu : lui ou un de ses ancêtres porte PULSE_SINK=<sortie>
+// (launch_app, cyberrealm-launch). Les ancêtres comptent : un lanceur peut nettoyer l'environnement de l'app
+// (Vesktop : zypak-wrapper le retire de vesktop.bin, startvesktop l'a encore). On s'arrête au jeu lui-même (il
+// ne l'a pas, seuls ses enfants le reçoivent) ; pipewire-pulse non plus (ses flux ont déjà leur cible).
+static bool host_pid_is_game_app(int host_pid, const std::string &want) {
+	const int game = getpid();
+	int p = host_pid;
+	for (int depth = 0; depth < 8 && p > 1 && p != game; depth++) {
+		if (proc_env_has(p, want)) {
+			return true;
+		}
+		p = proc_ppid(p);
+	}
+	return false;
+}
+
+// `pid` est celui que PipeWire a reçu : pour une app Flatpak, son PID DANS le bac à sable (Vesktop : 192). On
+// essaie le PID tel quel (app de la machine), puis chaque processus de la machine dont le PID le plus profond
+// (dernière valeur de NSpid) vaut `pid` (chaque bac à sable a le sien : l'un d'eux suffit).
+bool AudioShare::is_game_app_pid(int pid) const {
+	if (pid <= 0 || pid == getpid() || spatial_sink_name.empty()) {
+		return false;
+	}
+	const std::string want = "PULSE_SINK=" + spatial_sink_name;
+	std::vector<int> own = proc_nspids(pid);
+	if (own.size() == 1 && host_pid_is_game_app(pid, want)) {
+		return true; // processus de la machine (pas dans un autre espace de noms)
+	}
+	DIR *d = opendir("/proc");
+	if (!d) {
+		return false;
+	}
+	bool found = false;
+	while (struct dirent *e = readdir(d)) {
+		if (!isdigit((unsigned char)e->d_name[0])) {
+			continue;
+		}
+		const int host = atoi(e->d_name);
+		if (host == pid) {
+			continue;
+		}
+		std::vector<int> ns = proc_nspids(host);
+		if (ns.size() > 1 && ns.back() == pid && host_pid_is_game_app(host, want)) {
+			found = true;
+			break;
+		}
+	}
+	closedir(d);
+	return found;
+}
+
 // Thread de la boucle PW (callbacks) ou sous son lock (set_spatial_sink).
 void AudioShare::route_native_streams() {
 	if (!metadata || !spatial_sink_proxy || spatial_sink_name.empty()) {
@@ -1053,10 +1144,14 @@ void AudioShare::route_native_streams() {
 	std::vector<uint32_t> todo;
 	for (const auto &kv : node_classes) {
 		const uint32_t id = kv.first;
+		auto pt = node_targets.find(id);
 		if (kv.second != "Stream/Output/Audio" || native_routed.count(id) || user_moved.count(id)
-				|| node_targets.count(id)) {
-			continue; // déjà fait, choix de l'utilisateur, ou cible dans les props (PULSE_SINK, app explicite)
+				|| (pt != node_targets.end() && pt->second == spatial_sink_name)) {
+			continue; // déjà fait, choix de l'utilisateur, ou déjà dirigé vers nous dans ses props (PULSE_SINK)
 		}
+		// Cible explicite vers une autre sortie dans les props : redirigée quand même si l'app vient du jeu (la
+		// cible de la métadonnée l'emporte, et s'efface quand la sortie disparaît). Electron (Vesktop) désigne la
+		// sortie par défaut par son nom au lieu de laisser faire PULSE_SINK.
 		auto a = node_is_app.find(id);
 		if (a == node_is_app.end()) {
 			const int pid = resolve_node_pid(id);

@@ -95,7 +95,10 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   How: apps launched by the game get `PULSE_SINK` set to `cyberrealm-spatial`
   (PulseAudio apps); native PipeWire apps such as mpv are sent there by the game
   itself (`target.object` in WirePlumber's default metadata, audio output
-  streams only, so screen sharing is untouched); the game
+  streams only, so screen sharing is untouched), as are streams of apps it
+  launched that name an output themselves (Electron apps such as Vesktop pick
+  the default device by name, and their launcher drops `PULSE_SINK`: an app
+  counts as launched by the game if it or one of its parents has it); the game
   creates that silent output only in Spatial mode (tied to its PipeWire
   connection, so it vanishes if the game crashes), apps switch to it by
   themselves and the game replays their sound. Only the output streams actually
