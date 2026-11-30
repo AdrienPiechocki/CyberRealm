@@ -444,6 +444,35 @@ func _open_windows() -> Array:
 func get_open_windows() -> Array:
 	return _open.values().duplicate(true)
 
+## Écrans branchés, pour le sélecteur du bind send_to_screen : [{name, size
+## (taille logique), setting (normalisé), slots: [{id, app_id, title} ou {}]}].
+func get_picker_screens() -> Array:
+	var out := []
+	for scr in _screens:
+		if not scr.get("connected", true):
+			continue
+		var setting := Config.screen_setting(_settings, scr["name"])
+		var ids := Config.match_windows(setting["windows"], _open_windows())
+		var slots := []
+		for id in ids:
+			slots.append(_open[id].duplicate() if _open.has(id) else {})
+		out.append({"name": scr["name"], "size": _logical_size(scr), "setting": setting, "slots": slots})
+	return out
+
+## Cases où une fenêtre est affichée en ce moment : [[écran, case], …].
+func get_window_slots(id: int) -> Array:
+	var out := []
+	for scr in _screens:
+		var ids: Array = scr["ids"]
+		for i in ids.size():
+			if ids[i] == id:
+				out.append([scr["name"], i])
+	return out
+
+## Infos d'une fenêtre ouverte ({id, app_id, title}), {} si inconnue.
+func get_window_info(id: int) -> Dictionary:
+	return _open[id].duplicate() if _open.has(id) else {}
+
 func _on_window_mapped(id: int, title: String, app_id: String) -> void:
 	_open[id] = {"id": id, "app_id": app_id, "title": title}
 	_queue_refresh()

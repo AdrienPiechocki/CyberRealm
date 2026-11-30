@@ -77,6 +77,14 @@ func test_presets_et_libre() -> Variant:
 	s = Config.screen_setting({"DP-1": {"layout": "custom"}}, "DP-1")
 	r = Runner.assert_eq(s["rects"], [Rect2(0, 0, 1, 1)], "libre sans rectangles : plein écran")
 	if r is String: return r
+	s = Config.screen_setting({"DP-1": {"layout": "custom", "rects": []}}, "DP-1")
+	r = Runner.assert_eq([s["rects"], s["windows"]], [[], []], "libre, liste vide : aucune fenêtre")
+	if r is String: return r
+	s = Config.as_custom(Config.screen_setting({"DP-1": {"layout": "columns_2", "windows": [{"app_id": "a"}]}}, "DP-1"))
+	r = Runner.assert_eq([s["layout"], s["rects"], s["windows"]], ["custom", [Rect2(0, 0, 0.5, 1), Rect2(0.5, 0, 0.5, 1)], [{"app_id": "a", "title": ""}, {}]], "préréglage converti")
+	if r is String: return r
+	r = Runner.assert_eq(Config.as_custom(Config.screen_setting({}, "DP-1"))["rects"], [], "fond seul converti : aucune case")
+	if r is String: return r
 	r = Runner.assert_eq(Config.snap_rect(Rect2(0.93, -0.1, 0.33, 0.01)), Rect2(0.65, 0.0, 0.35, 0.05), "aimanté et ramené dans l'écran")
 	if r is String: return r
 	r = Runner.assert_eq(Config.preset_rects("columns_2"), [Rect2(0, 0, 0.5, 1), Rect2(0.5, 0, 0.5, 1)], "départ depuis un préréglage")
@@ -136,3 +144,60 @@ func test_espacement_reglable() -> Variant:
 	s = Config.screen_setting({"DP-1": {"layout": "columns_2", "gap": 0}}, "DP-1")
 	cells = Config.setting_cells(s, size)
 	return Runner.assert_eq(cells, [Rect2(0, 0, 960, 1080), Rect2(960, 0, 960, 1080)], "espacement nul : bord à bord")
+
+func test_assign_window() -> Variant:
+	var mpv := {"app_id": "mpv", "title": "film"}
+	# Écran en « Wallpaper only » : passe à une fenêtre.
+	var all := Config.assign_window({}, "DP-1", 0, mpv)
+	var r = Runner.assert_eq(all["DP-1"], {"layout": "custom", "rects": [[0.0, 0.0, 1.0, 1.0]], "windows": [mpv]}, "fond seul -> une case plein écran")
+	if r is String: return r
+	all = Config.assign_window({"DP-1": {"layout": "custom", "rects": []}}, "DP-1", 0, mpv)
+	r = Runner.assert_eq(all["DP-1"]["rects"], [[0.0, 0.0, 1.0, 1.0]], "libre vide -> une case plein écran")
+	if r is String: return r
+	# Case choisie remplacée, le reste du réglage gardé (cases au-delà comprises).
+	var base := {"DP-1": {"layout": "columns_2", "gap": 8, "windows": [{"app_id": "a", "title": ""}, {"app_id": "b", "title": ""}, {"app_id": "c", "title": ""}]}}
+	all = Config.assign_window(base, "DP-1", 1, mpv)
+	r = Runner.assert_eq(all["DP-1"]["windows"], [{"app_id": "a", "title": ""}, mpv, {"app_id": "c", "title": ""}], "case 2 remplacée")
+	if r is String: return r
+	r = Runner.assert_eq(all["DP-1"]["gap"], 8, "espacement gardé")
+	if r is String: return r
+	r = Runner.assert_eq(base["DP-1"]["windows"][1], {"app_id": "b", "title": ""}, "réglage d'origine intact")
+	if r is String: return r
+	# Déplacée : quitte sa case exacte et celles où elle est affichée (correspondance par app_id).
+	base = {"DP-1": {"layout": "columns_2", "windows": [mpv, {}]},
+		"HDMI-A-1": {"layout": "single", "windows": [{"app_id": "mpv", "title": "ancien titre"}]}}
+	all = Config.assign_window(base, "DP-1", 1, mpv, [["HDMI-A-1", 0]])
+	r = Runner.assert_eq(all["DP-1"]["windows"], [{}, mpv], "déplacée sur le même écran")
+	if r is String: return r
+	r = Runner.assert_eq(all["HDMI-A-1"]["windows"], [{}], "retirée de l'autre écran")
+	if r is String: return r
+	# Case hors de la disposition : ramenée à la dernière.
+	all = Config.assign_window({"DP-1": {"layout": "single"}}, "DP-1", 5, mpv)
+	return Runner.assert_eq(all["DP-1"]["windows"], [mpv], "case bornée")
+
+func test_resize_corner() -> Variant:
+	var r0 := Rect2(0.2, 0.2, 0.4, 0.4) # bords 0.2 .. 0.6
+	var cases := [
+		[Config.Corner.TOP_LEFT, Vector2(0.1, 0.04), Rect2(0.1, 0.05, 0.5, 0.55), "haut-gauche : bas-droit fixe"],
+		[Config.Corner.TOP_RIGHT, Vector2(0.9, 0.3), Rect2(0.2, 0.3, 0.7, 0.3), "haut-droit : bas-gauche fixe"],
+		[Config.Corner.BOTTOM_LEFT, Vector2(-0.5, 1.5), Rect2(0.0, 0.2, 0.6, 0.8), "bas-gauche : borné à l'écran"],
+		[Config.Corner.BOTTOM_RIGHT, Vector2(0.0, 0.0), Rect2(0.2, 0.2, 0.05, 0.05), "coin passé de l'autre côté : une case de grille"],
+	]
+	for c in cases:
+		var got := Config.resize_corner(r0, c[0], c[1])
+		var r = Runner.assert_true(got.position.is_equal_approx(c[2].position) and got.size.is_equal_approx(c[2].size), "%s (%s)" % [c[3], got])
+		if r is String: return r
+	return true
+
+func test_restack() -> Variant:
+	var a := Rect2(0, 0, 1, 1)
+	var b := Rect2(0.5, 0.5, 0.5, 0.5)
+	var c := Rect2(0, 0, 0.5, 0.5)
+	var s := {"layout": "custom", "rects": [a, b, c], "windows": [{"app_id": "a"}, {"app_id": "b"}]}
+	var out := Config.restack(s, 0, 1)
+	var r = Runner.assert_eq([out["rects"], out["windows"]], [[b, a, c], [{"app_id": "b"}, {"app_id": "a"}, {}]], "devant d'un cran, fenêtre comprise")
+	if r is String: return r
+	r = Runner.assert_eq(s["rects"], [a, b, c], "réglage d'origine intact")
+	if r is String: return r
+	out = Config.restack(s, 2, 5)
+	return Runner.assert_eq(out["rects"], [a, b, c], "déjà dessus : inchangé")

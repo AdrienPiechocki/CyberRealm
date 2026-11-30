@@ -514,6 +514,10 @@ func _input(event):
 		return
 	if $CaptureSelectorLayer/CaptureSelector.visible:
 		return
+	# Sélecteur d'écran secondaire (bind send_to_screen), créé par wayland_room.
+	var screen_picker := get_node_or_null("ScreenPickerLayer/ScreenPicker")
+	if screen_picker and screen_picker.visible:
+		return
 	# Chargement de la map LAN : tout l'input jeu est gelé (déplacement,
 	# caméra, clics) sauf Escape pour ouvrir le menu pause (annuler).
 	if input_locked and not event.is_action_pressed("pause_menu"):

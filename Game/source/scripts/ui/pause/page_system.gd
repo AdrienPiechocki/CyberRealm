@@ -19,6 +19,7 @@ var open_windows: Callable
 var _outputs: Array = []
 # Variable en cours d'édition (nom), "" = ajout.
 var _editing_env := ""
+var _editor_selection: Dictionary = {} # écran -> case sélectionnée dans l'éditeur de disposition
 
 func _hint(text: String, color := Color(0.6, 0.65, 0.75)) -> Label:
 	var hint := Label.new()
@@ -156,9 +157,10 @@ func _add_secondary_screens() -> void:
 	var all := get_secondary_screens()
 	for i in names.size():
 		var screen: String = names[i]
-		var setting := ScreenConfig.screen_setting(all, screen)
+		# Disposition libre seulement : un réglage prédéfini y est converti.
+		var setting := ScreenConfig.as_custom(ScreenConfig.screen_setting(all, screen))
 		var sz := ScreenConfig.oriented_size(DisplayServer.screen_get_size(SecondaryScreens.screen_index(screen)), setting["orientation"])
-		box.add_child(menu._make_row_label("Second screen: %s  (%dx%d)" % [screen, sz.x, sz.y]))
+		box.add_child(menu._make_row_label("Secondary screen: %s  (%dx%d)" % [screen, sz.x, sz.y]))
 
 		var orient_opt := _option()
 		for o in ScreenConfig.ORIENTATIONS:
@@ -175,25 +177,10 @@ func _add_secondary_screens() -> void:
 		if mode_opt:
 			box.add_child(mode_opt)
 
-		var layout_opt := _option()
-		for l in ScreenConfig.LAYOUTS:
-			layout_opt.add_item(l["label"])
-			layout_opt.set_item_metadata(layout_opt.item_count - 1, String(l["id"]))
-			if l["id"] == setting["layout"]:
-				layout_opt.selected = layout_opt.item_count - 1
-		layout_opt.item_selected.connect(func(idx: int):
-			var layout := String(layout_opt.get_item_metadata(idx))
-			if layout == "custom":
-				setting["rects"] = _custom_start_rects(all.get(screen, {}), setting["layout"])
-			setting["layout"] = layout
-			_store_screen(screen, setting))
-		box.add_child(layout_opt)
-
-		if setting["layout"] != "wallpaper":
+		if not setting["rects"].is_empty():
 			box.add_child(_gap_row(screen, setting))
 
-		if setting["layout"] == "custom":
-			_add_layout_editor(box, screen, setting, Vector2(sz))
+		_add_layout_editor(box, screen, setting, Vector2(sz))
 
 		for slot in setting["windows"].size():
 			box.add_child(_window_slot_option(screen, setting, slot, open))
@@ -269,17 +256,10 @@ func _screen_mode_option(screen: String, setting: Dictionary) -> OptionButton:
 				_show_display()))
 	return opt
 
-# Disposition libre : les rectangles déjà réglés pour cet écran, sinon ceux de
-# la disposition prédéfinie qu'on quitte (pour l'ajuster), sinon plein écran.
-func _custom_start_rects(raw, previous_layout: String) -> Array:
-	if raw is Dictionary and raw.get("rects") is Array and not raw["rects"].is_empty():
-		var saved := ScreenConfig.screen_setting({"s": {"layout": "custom", "rects": raw["rects"]}}, "s")
-		return saved["rects"]
-	var preset := ScreenConfig.preset_rects(previous_layout)
-	return preset if not preset.is_empty() else [Rect2(0, 0, 1, 1)]
-
 func _add_layout_editor(box: VBoxContainer, screen: String, setting: Dictionary, screen_size: Vector2) -> void:
-	box.add_child(_hint("Drag a box to move it, its bottom-right corner to resize it, right-click to remove it."))
+	box.add_child(_hint("Drag a box to move it, one of its corners to resize it, right-click to remove it.\n" +
+		"Overlapping boxes: click again without dragging to select the one below,\n" +
+		"then bring it forward or send it backward (the last box is on top)."))
 	var labels := []
 	for w in setting["windows"]:
 		var t := ""
@@ -289,25 +269,63 @@ func _add_layout_editor(box: VBoxContainer, screen: String, setting: Dictionary,
 				t = String(w.get("app_id", ""))
 		labels.append(t)
 	var editor := LayoutEditor.new()
-	editor.setup(setting["rects"], labels, screen_size)
+	# La page est reconstruite à chaque changement : la sélection est rendue à l'éditeur neuf.
+	editor.setup(setting["rects"], labels, screen_size, 560.0, int(_editor_selection.get(screen, -1)))
 	editor.rects_changed.connect(func(rects: Array, removed: int):
 		if removed >= 0 and removed < setting["windows"].size():
 			setting["windows"].remove_at(removed)
 		setting["rects"] = rects
 		_store_screen(screen, setting))
 	box.add_child(editor)
+	if setting["rects"].size() > 1:
+		box.add_child(_stack_row(editor, screen, setting))
 	if setting["rects"].size() < ScreenConfig.MAX_CUSTOM_WINDOWS:
 		var add := menu._make_btn("Add a window")
 		add.custom_minimum_size = Vector2(200, 36)
 		add.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		add.pressed.connect(func():
-			# Nouvelle case décalée en cascade, pour ne pas recouvrir exactement la précédente.
+			# Première case : tout l'écran ; les suivantes décalées en cascade, pour ne
+			# pas recouvrir exactement la précédente.
 			var n: int = setting["rects"].size()
-			var r := ScreenConfig.snap_rect(Rect2(Vector2(0.05, 0.05) * (n % 6) + Vector2(0.1, 0.1), Vector2(0.4, 0.4)))
+			var r := Rect2(0, 0, 1, 1) if n == 0 else \
+				ScreenConfig.snap_rect(Rect2(Vector2(0.05, 0.05) * (n % 6) + Vector2(0.1, 0.1), Vector2(0.4, 0.4)))
 			setting["rects"] = setting["rects"] + [r]
+			_editor_selection[screen] = n
 			setting["windows"] = setting["windows"] + [{}]
 			_store_screen(screen, setting))
 		box.add_child(add)
+
+# Ordre d'empilement de la case sélectionnée : un cran devant / derrière (sa
+# fenêtre la suit). Boutons grisés sans sélection ou déjà au bout de la pile.
+func _stack_row(editor: Control, screen: String, setting: Dictionary) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var back := menu._make_btn("Send backward")
+	var front := menu._make_btn("Bring forward")
+	for b: Button in [back, front]:
+		b.custom_minimum_size = Vector2(180, 36)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		row.add_child(b)
+	var n: int = setting["rects"].size()
+	var update := func(i: int) -> void:
+		_editor_selection[screen] = i
+		back.disabled = i <= 0
+		front.disabled = i < 0 or i >= n - 1
+	update.call(int(editor.selected))
+	editor.selection_changed.connect(update)
+	var move := func(delta: int) -> void:
+		var i: int = editor.selected
+		if i < 0:
+			return
+		var moved := ScreenConfig.restack(setting, i, i + delta)
+		setting["rects"] = moved["rects"]
+		setting["windows"] = moved["windows"]
+		_editor_selection[screen] = clampi(i + delta, 0, n - 1)
+		_store_screen(screen, setting)
+	back.pressed.connect(move.bind(-1))
+	front.pressed.connect(move.bind(1))
+	return row
 
 func _window_slot_option(screen: String, setting: Dictionary, slot: int, open: Array) -> OptionButton:
 	var opt := _option()
@@ -345,6 +363,15 @@ func get_secondary_screens() -> Dictionary:
 	var v = menu._settings.get(ScreenConfig.SETTINGS_KEY, {})
 	return v if v is Dictionary else {}
 
+## Remplace tous les réglages des écrans secondaires (bind send_to_screen) :
+## enregistrés et appliqués tout de suite.
+func set_secondary_screens(all: Dictionary) -> void:
+	menu._settings[ScreenConfig.SETTINGS_KEY] = all
+	menu._save_settings()
+	menu.secondary_screens_changed.emit(all)
+	if menu.visible and menu._current_view == "display":
+		_show_display()
+
 func _store_screen(screen: String, setting: Dictionary) -> void:
 	var all := get_secondary_screens().duplicate(true)
 	# Les fenêtres au-delà du nombre de cases sont gardées : revenir à une
@@ -360,9 +387,9 @@ func _store_screen(screen: String, setting: Dictionary) -> void:
 	if String(setting.get("mode", "")) != "":
 		entry["mode"] = String(setting["mode"])
 	# La disposition libre est gardée même sous une disposition prédéfinie :
-	# y revenir la retrouve.
-	if setting["layout"] == "custom" and not setting.get("rects", []).is_empty():
-		entry["rects"] = ScreenConfig.rects_to_json(setting["rects"])
+	# y revenir la retrouve. Libre et vide : fond d'écran seul.
+	if setting["layout"] == "custom":
+		entry["rects"] = ScreenConfig.rects_to_json(setting.get("rects", []))
 	elif previous is Dictionary and previous.has("rects"):
 		entry["rects"] = previous["rects"]
 	all[screen] = entry

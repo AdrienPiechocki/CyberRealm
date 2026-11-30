@@ -6,7 +6,9 @@ extends RefCounted
 ##
 ## Réglage (settings.json, clé "secondary_screens"), par nom d'écran DRM :
 ##   {"DP-1": {"layout": "columns_2", "windows": [{"app_id": "mpv", "title": "…"}, …]}}
-## Disposition libre ("custom") : en plus "rects": [[x, y, w, h], …], fractions de l'écran.
+## Disposition libre ("custom") : en plus "rects": [[x, y, w, h], …], fractions de l'écran
+## ([] : aucune fenêtre, fond d'écran seul). Le menu n'édite plus que celle-ci : un
+## réglage prédéfini (anciennes versions) y est converti à l'ouverture (as_custom).
 ## Espacement : "gap": 4 (px de l'écran entre les fenêtres et au bord ; absent = MARGIN).
 ## Résolution : "mode": "1920x1080@60.00" (ou "1920x1080" ; absent = la plus grande),
 ## transmise au driver par CYBERREALM_KMS_SCREEN_MODES (modes_env).
@@ -100,14 +102,15 @@ static func screen_setting(all: Dictionary, screen: String) -> Dictionary:
 		layout = DEFAULT_LAYOUT
 	var rects := []
 	if layout == "custom":
-		var src_rects = raw.get("rects", [])
+		var src_rects = raw.get("rects", null)
 		if src_rects is Array:
 			for r in src_rects:
 				if rects.size() >= MAX_CUSTOM_WINDOWS:
 					break
 				if r is Array and r.size() == 4:
 					rects.append(clamp_rect(Rect2(float(r[0]), float(r[1]), float(r[2]), float(r[3]))))
-		if rects.is_empty():
+		else:
+			# Sans rectangles (ni liste vide explicite) : plein écran.
 			rects = [Rect2(0, 0, 1, 1)]
 	var count := rects.size() if layout == "custom" else layout_count(layout)
 	var src = raw.get("windows", [])
@@ -186,6 +189,52 @@ static func preset_rects(layout: String) -> Array:
 	for c: Rect2 in layout_cells(layout, Vector2.ONE, 0.0):
 		out.append(c)
 	return out
+
+## Réglage normalisé en disposition libre : une disposition prédéfinie devient
+## ses rectangles (fond d'écran seul : aucun), fenêtres gardées case par case.
+static func as_custom(setting: Dictionary) -> Dictionary:
+	var out := setting.duplicate(true)
+	if out["layout"] != "custom":
+		out["rects"] = preset_rects(out["layout"])
+		out["layout"] = "custom"
+	return out
+
+## Réglage libre dont la case `from` passe à la place `to` de l'ordre d'empilement
+## (la dernière dessus), avec sa fenêtre ; `to` est borné.
+static func restack(setting: Dictionary, from: int, to: int) -> Dictionary:
+	var out := setting.duplicate(true)
+	var rects: Array = out["rects"]
+	if from < 0 or from >= rects.size():
+		return out
+	to = clampi(to, 0, rects.size() - 1)
+	var wins: Array = out["windows"]
+	while wins.size() < rects.size():
+		wins.append({})
+	rects.insert(to, rects.pop_at(from))
+	wins.insert(to, wins.pop_at(from))
+	return out
+
+## Coins d'un rectangle, pour resize_corner : haut-gauche, haut-droit, bas-droit, bas-gauche.
+enum Corner { TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT }
+
+## Rectangle normalisé dont le coin `corner` est amené en `p` (aimanté sur la
+## grille, dans l'écran), le coin opposé restant fixe ; au moins une case de grille.
+static func resize_corner(r: Rect2, corner: int, p: Vector2, step: float = GRID_STEP) -> Rect2:
+	var x := snappedf(clampf(p.x, 0.0, 1.0), step)
+	var y := snappedf(clampf(p.y, 0.0, 1.0), step)
+	var left := r.position.x
+	var top := r.position.y
+	var right := r.end.x
+	var bottom := r.end.y
+	if corner == Corner.TOP_LEFT or corner == Corner.BOTTOM_LEFT:
+		left = minf(x, right - step)
+	else:
+		right = maxf(x, left + step)
+	if corner == Corner.TOP_LEFT or corner == Corner.TOP_RIGHT:
+		top = minf(y, bottom - step)
+	else:
+		bottom = maxf(y, top + step)
+	return Rect2(left, top, right - left, bottom - top)
 
 ## Rectangle normalisé aimanté sur la grille, dans l'écran, au moins une case de grille.
 static func snap_rect(r: Rect2, step: float = GRID_STEP) -> Rect2:
@@ -277,6 +326,44 @@ static func match_windows(slots: Array, open: Array) -> Array:
 				used[w["id"]] = true
 				break
 	return result
+
+## Réglages après « mettre cette fenêtre sur un écran secondaire » (bind
+## send_to_screen) : `win` ({app_id, title}) dans la case `slot` de `screen`.
+## Elle quitte les cases où elle est affichée ailleurs (`shown_at` : [[écran,
+## case], …], résolu par secondary_screens.gd) et celles qui la désignent
+## exactement (même app_id et titre) : une fenêtre est déplacée, pas dupliquée.
+## Un écran sans case (fond d'écran seul) reçoit une case plein écran. Le reste du réglage
+## (disposition, cases au-delà de la disposition, rectangles) est gardé.
+static func assign_window(all: Dictionary, screen: String, slot: int, win: Dictionary, shown_at: Array = []) -> Dictionary:
+	var out := all.duplicate(true)
+	var entry := {"app_id": String(win.get("app_id", "")), "title": String(win.get("title", ""))}
+	for scr_name in out.keys():
+		var raw = out[scr_name]
+		if not raw is Dictionary or not raw.get("windows") is Array:
+			continue
+		var wins: Array = raw["windows"]
+		for i in wins.size():
+			var w = wins[i]
+			var exact: bool = w is Dictionary and String(w.get("app_id", "")) == entry["app_id"] \
+				and String(w.get("title", "")) == entry["title"]
+			if exact or [scr_name, i] in shown_at:
+				wins[i] = {}
+	var raw = out.get(screen, {})
+	if not raw is Dictionary:
+		raw = {}
+	var setting := screen_setting(out, screen)
+	if setting["windows"].is_empty():
+		raw["layout"] = "custom"
+		raw["rects"] = [[0.0, 0.0, 1.0, 1.0]]
+		setting = screen_setting({screen: raw}, screen)
+	slot = clampi(slot, 0, maxi(setting["windows"].size() - 1, 0))
+	var wins: Array = raw.get("windows", []) if raw.get("windows") is Array else []
+	while wins.size() <= slot:
+		wins.append({})
+	wins[slot] = entry
+	raw["windows"] = wins
+	out[screen] = raw
+	return out
 
 ## Taille à demander à une fenêtre pour une case : la case elle-même, ou, si le
 ## client a une taille minimale plus grande (Discord : ~940 px de large), la case

@@ -25,10 +25,13 @@ var focus: Node3D
 var layers: Node3D
 var pins: Node3D
 var secondary_screens: Node # écrans secondaires de la session KMS (scripts/windows/secondary_screens.gd)
+var screen_picker: PanelContainer # bind send_to_screen : écran secondaire + case (scripts/ui/screen_picker.gd)
+var _screen_picker_window := -1 # fenêtre que le sélecteur envoie
 var fx: Node3D
 var presenter: Node3D # présente le viewport à l'output headless pour OBS
 const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
 const SystemConfig := preload("res://scripts/system_config.gd")
+const ScreenConfig := preload("res://scripts/secondary_screen_config.gd")
 # Environnement que le jeu pose lui-même aux apps (cf. start_headless).
 const GAME_APP_ENV := {"PULSE_SINK": "cyberrealm-spatial"}
 const AppThemeScript := preload("res://scripts/ui/app_theme.gd")
@@ -727,6 +730,15 @@ func _ready() -> void:
 	capture_selector.extra_screens = Callable(secondary_screens, "get_capture_targets")
 	capture_selector.target_chosen.connect(_on_capture_selector_chosen)
 	capture_selector.selector_cancelled.connect(_on_capture_selector_cancelled)
+	# Bind send_to_screen : sélecteur de l'écran secondaire et de la case.
+	var picker_layer := CanvasLayer.new()
+	picker_layer.name = "ScreenPickerLayer"
+	player.add_child(picker_layer)
+	screen_picker = PanelContainer.new()
+	screen_picker.name = "ScreenPicker"
+	screen_picker.set_script(preload("res://scripts/ui/screen_picker.gd"))
+	picker_layer.add_child(screen_picker)
+	screen_picker.slot_chosen.connect(_on_screen_picker_chosen)
 
 	pause_menu.visibility_changed.connect(_on_pause_menu_visibility_changed)
 	pause_menu.visibility_changed.connect(_on_menu_visibility_changed)
@@ -817,7 +829,7 @@ func _ready() -> void:
 	# Tout menu du jeu qui s'ouvre masque le clavier virtuel et quitte le mode
 	# interaction (le clavier n'a de raison d'être qu'en jeu, jamais derrière
 	# un menu). Le clavier lui-même (un GameMenu aussi) n'est PAS branché ici.
-	for menu: Control in [pause_menu, window_menu, radial_menu, capture_selector, tutorial]:
+	for menu: Control in [pause_menu, window_menu, radial_menu, capture_selector, screen_picker, tutorial]:
 		menu.visibility_changed.connect(_on_game_menu_visibility_changed.bind(menu))
 
 	# Tutoriel de premier lancement : capture les menus réels et montre les
@@ -1227,7 +1239,7 @@ func _process(delta: float) -> void:
 	# ouvre le sélecteur pour choisir l'écran ou une fenêtre.
 	_poll_capture_pending()
 
-	if capture_selector.visible:
+	if capture_selector.visible or screen_picker.visible:
 		return
 
 	# Tutoriel ouvert : le monde est gelé pendant les pages d'onboarding.
@@ -1398,6 +1410,12 @@ func _process(delta: float) -> void:
 				var priv: bool = capture_privacy.toggle(pid)
 				chat_box.add_system("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
 			return
+		# Fenêtre focalisée sur un écran secondaire (session KMS), locale seulement.
+		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("send_to_screen", true):
+			var sid: int = focus.get_focus_window_id()
+			if sid != -1:
+				_open_screen_picker(sid)
+			return
 		if not inhibited and Input.is_action_just_pressed("pin_zoom", true) and not interact_mode_active:
 			pins.toggle_zoom()
 			return
@@ -1516,6 +1534,13 @@ func _process(delta: float) -> void:
 			chat_box.add_system("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
 			return
 
+	# Super+M en visant une fenêtre LOCALE → l'afficher sur un écran secondaire (session KMS).
+	if Input.is_action_just_pressed("send_to_screen", true) and not interact_mode_active:
+		var target := _raycast_window_target(_aim_pos())
+		if target.has("local"):
+			_open_screen_picker(target["local"])
+			return
+
 	# S en visant une fenêtre LOCALE → basculer le partage screenshare
 	# (visibilité chez les autres joueurs, aucune interaction distante).
 	if lan.is_session_active() and Input.is_action_just_pressed("share_window", true) and not interact_mode_active:
@@ -1598,7 +1623,7 @@ func _input(event: InputEvent) -> void:
 
 	# Une layer surface keyboard-interactive (rofi, waybar menu) détient le
 	# focus clavier : forward vers elle, quel que soit le mode de la souris.
-	if layers.keyboard_busy() and not capture_selector.visible:
+	if layers.keyboard_busy() and not capture_selector.visible and not screen_picker.visible:
 		if event is InputEventKey:
 			layers.forward_keyboard_event(event)
 			return
@@ -1609,7 +1634,7 @@ func _input(event: InputEvent) -> void:
 	# prioritaires sur le mode focus et les binds — la touche est consommée. Ici, donc
 	# APRÈS le lockscreen et les layers keyboard-interactive : un overlay qui a pris le
 	# clavier reçoit ses propres touches (il referme lui-même avec la sienne).
-	if event is InputEventKey and not capture_selector.visible \
+	if event is InputEventKey and not capture_selector.visible and not screen_picker.visible \
 			and not toplevel_bridge.shortcuts_inhibited() and global_shortcuts.try_event(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -1629,7 +1654,7 @@ func _input(event: InputEvent) -> void:
 	# via le focus pointeur du seat (fenêtre survolée en 3D, fenêtre active en
 	# mode focus). Sans focus, wlroots ignore le geste. Interdit en vue libre :
 	# aucun zoom de fenêtre depuis la caméra détachée.
-	if event is InputEventMagnifyGesture and not window_menu.visible and not capture_selector.visible and not player.freecam_active:
+	if event is InputEventMagnifyGesture and not window_menu.visible and not capture_selector.visible and not screen_picker.visible and not player.freecam_active:
 		var mg := event as InputEventMagnifyGesture
 		var now := Time.get_ticks_msec()
 		# Ignorer le second événement de la paire (doublon du driver Wayland).
@@ -1647,7 +1672,7 @@ func _input(event: InputEvent) -> void:
 	# En mode focus, forward le clavier et tracker la souris capturée.
 	# Le focus DISTANT (vue seule) consomme aussi tout l'input (via
 	# handle_input_event) pour que rien ne fuie vers les binds du jeu.
-	if focus.is_active() and not capture_selector.visible \
+	if focus.is_active() and not capture_selector.visible and not screen_picker.visible \
 			and (focus.is_remote() or focus.get_focus_window_id() != -1):
 		# Mode annotation : les clics dessinent (traités dans _process), rien ne part à la fenêtre.
 		if annotations_view.active and (event is InputEventMouseButton or event is InputEventMouseMotion):
@@ -1658,7 +1683,8 @@ func _input(event: InputEvent) -> void:
 			return
 
 	# Custom binds: une touche enregistrée lance une commande/app.
-	if not interact_mode_active and not layers.keyboard_busy() and not window_menu.visible and not capture_selector.visible:
+	if not interact_mode_active and not layers.keyboard_busy() and not window_menu.visible and not capture_selector.visible \
+			and not screen_picker.visible:
 		if _try_custom_bind(event):
 			get_viewport().set_input_as_handled()
 			return
@@ -2242,6 +2268,31 @@ func _cleanup_stale_user_files() -> void:
 				or (f.begins_with("share_receiver_") and f.ends_with(".png")):
 			dir.remove(f)
 
+# ── Envoi d'une fenêtre sur un écran secondaire (bind send_to_screen) ──
+
+func _open_screen_picker(id: int) -> void:
+	var screens: Array = secondary_screens.get_picker_screens()
+	if screens.is_empty():
+		chat_box.add_system("No secondary screen connected")
+		return
+	var info: Dictionary = secondary_screens.get_window_info(id)
+	# Une case retrouve sa fenêtre par app_id : sans app_id, rien à enregistrer.
+	if info.is_empty() or String(info.get("app_id", "")) == "":
+		chat_box.add_system("This window has no app id: it can't be sent to a secondary screen")
+		return
+	_screen_picker_window = id
+	screen_picker.open_picker(info, screens)
+
+func _on_screen_picker_chosen(screen: String, slot: int) -> void:
+	var info: Dictionary = secondary_screens.get_window_info(_screen_picker_window)
+	if info.is_empty():
+		chat_box.add_system("Window closed in the meantime")
+		return
+	var all := ScreenConfig.assign_window(pause_menu.get_secondary_screens(), screen, slot, info,
+		secondary_screens.get_window_slots(_screen_picker_window))
+	pause_menu.set_secondary_screens(all)
+	chat_box.add_system("Window shown on %s" % screen)
+
 func _on_capture_selector_chosen(choice: String) -> void:
 	_write_capture_choice(choice)
 	_selector_waiting = true
@@ -2507,4 +2558,4 @@ func _waypoint_level_key() -> String:
 
 func _waypoints_allowed() -> bool:
 	return not (player.freecam_active or focus.is_active() or interact_mode_active or layers.keyboard_busy() or chat_box.is_typing()
-			or window_menu.visible or capture_selector.visible or pause_menu.visible)
+			or window_menu.visible or capture_selector.visible or screen_picker.visible or pause_menu.visible)

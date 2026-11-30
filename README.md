@@ -113,6 +113,15 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   choice is remembered per app (`user://private_apps.json`): all its windows,
   every session. The mask is the window's area on screen, so whatever passes in
   front of it is blacked out as well. LAN window sharing (Super+S) is separate.
+- **Send to a secondary screen** (`send_to_screen`, Super+M on the aimed or
+  focused window, KMS session with several screens) — a menu picks the screen,
+  then the place in its layout (a preview shows the boxes); the window is
+  mirrored there, as if chosen in Pause > Graphics > Display. It leaves the
+  place it had on another screen; a screen showing only the wallpaper gets one
+  full-screen box. In Display, each secondary screen's layout is drawn freely:
+  drag a box to move it, any of its 4 corners to resize it, right-click to
+  remove it; on overlapping boxes, clicking again without dragging selects the
+  one below, and *Bring forward* / *Send backward* change which one is on top.
 - **Session restore** — the apps still open when you quit the game come back
   by themselves at the next launch, each window at its place (position,
   orientation, the size you gave it, hidden / pinned / `force_game` state).

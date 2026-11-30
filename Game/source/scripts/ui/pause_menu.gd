@@ -518,6 +518,9 @@ func get_app_env() -> Dictionary:
 func get_secondary_screens() -> Dictionary:
 	return page_system.get_secondary_screens()
 
+func set_secondary_screens(settings: Dictionary) -> void:
+	page_system.set_secondary_screens(settings)
+
 # ── Polkit agent ────────────────────────────────────────────────────
 
 func get_polkit_agent() -> String:
