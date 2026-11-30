@@ -60,6 +60,38 @@ static func is_orientation(degrees: int) -> bool:
 			return true
 	return false
 
+## Rectangle normalisé (contenu droit) après une rotation physique de l'écran de
+## `degrees` (sens horaire, multiple de 90) : il reste au même endroit de la dalle.
+## Écran tourné à droite : ce qui était à gauche passe en haut.
+static func rotate_rect(r: Rect2, degrees: int) -> Rect2:
+	match posmod(degrees, 360):
+		90:
+			return Rect2(1.0 - r.end.y, r.position.x, r.size.y, r.size.x)
+		180:
+			return Rect2(1.0 - r.end.x, 1.0 - r.end.y, r.size.x, r.size.y)
+		270:
+			return Rect2(r.position.y, 1.0 - r.end.x, r.size.y, r.size.x)
+	return r
+
+## Rectangles d'une disposition quand l'orientation passe de `from` à `to` degrés.
+static func reorient_rects(rects: Array, from: int, to: int) -> Array:
+	var out := []
+	for r: Rect2 in rects:
+		out.append(clamp_rect(rotate_rect(r, to - from)))
+	return out
+
+## Côté où se trouve le bas d'origine de la dalle (pied, logo) une fois l'écran
+## tourné : SIDE_BOTTOM, SIDE_LEFT (tourné à droite), SIDE_TOP, SIDE_RIGHT.
+static func native_bottom_side(degrees: int) -> Side:
+	match posmod(degrees, 360):
+		90:
+			return SIDE_LEFT
+		180:
+			return SIDE_TOP
+		270:
+			return SIDE_RIGHT
+	return SIDE_BOTTOM
+
 ## Taille logique (contenu droit) d'un écran de taille physique `size`.
 static func oriented_size(size: Vector2i, degrees: int) -> Vector2i:
 	return Vector2i(size.y, size.x) if degrees == 90 or degrees == 270 else size

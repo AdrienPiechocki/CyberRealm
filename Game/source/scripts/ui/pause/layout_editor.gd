@@ -30,6 +30,7 @@ var rects: Array = [] # Rect2 normalisés 0..1, dans l'ordre d'empilement
 var labels: Array = [] # texte affiché dans chaque case
 var screen_size := Vector2(1920, 1080)
 var selected := -1
+var orientation := 0 # degrés (Config.ORIENTATIONS) : bord du bas d'origine de la dalle dessiné
 
 var _drag := -1 # case en cours de glissement
 var _corner := -1 # coin saisi (Config.Corner), -1 : déplacement
@@ -214,3 +215,21 @@ func _draw() -> void:
 			draw_rect(h, c)
 			draw_rect(h, Color.WHITE, false, 1.0)
 	draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.25), false, 1.0)
+	draw_native_bottom(self, Rect2(Vector2.ZERO, size), orientation)
+
+## Pose physique de l'écran sur une miniature (contenu droit) : bandeau épais sur
+## le côté où se trouve le bas d'origine de la dalle (pied, logo), comme le bord
+## inférieur épais d'un moniteur. Partagé avec le sélecteur de Super+M.
+static func draw_native_bottom(ci: CanvasItem, area: Rect2, degrees: int) -> void:
+	const T := 6.0
+	var band: Rect2
+	match Config.native_bottom_side(degrees):
+		SIDE_LEFT:
+			band = Rect2(area.position, Vector2(T, area.size.y))
+		SIDE_TOP:
+			band = Rect2(area.position, Vector2(area.size.x, T))
+		SIDE_RIGHT:
+			band = Rect2(Vector2(area.end.x - T, area.position.y), Vector2(T, area.size.y))
+		_:
+			band = Rect2(Vector2(area.position.x, area.end.y - T), Vector2(area.size.x, T))
+	ci.draw_rect(band, Color(0.55, 0.6, 0.7, 0.85))

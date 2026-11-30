@@ -1,7 +1,10 @@
 extends GameMenu
 ## Sélecteur du bind send_to_screen (« mettre cette fenêtre sur un écran
-## secondaire ») : choix de l'écran, puis de la case de sa disposition où
-## afficher la fenêtre visée / focalisée. Une seule étape s'il n'y a qu'un écran.
+## secondaire ») : la disposition de chaque écran secondaire en miniature, côte
+## à côte ; un clic dans une case y envoie la fenêtre visée / focalisée (écran et
+## place en un clic). Un écran sans case (fond d'écran seul) se clique en entier :
+## la fenêtre y sera seule. Clavier / manette : flèches ou d-pad / stick pour
+## changer de case, Entrée / Espace / A pour valider.
 ## Le réglage résultant (secondary_screen_config.gd assign_window) est
 ## enregistré par wayland_room comme s'il avait été fait dans le menu pause.
 
@@ -9,46 +12,82 @@ signal slot_chosen(screen: String, slot: int)
 signal picker_closed
 
 const Config := preload("res://scripts/secondary_screen_config.gd")
+const LayoutEditor := preload("res://scripts/ui/pause/layout_editor.gd")
+const PREVIEW_HEIGHT := 200.0
 
 var _window: Dictionary = {} # {id, app_id, title}
 var _screens: Array = [] # secondary_screens.gd get_picker_screens()
-var _title_label: Label
+var _targets: Array = [] # [index d'écran, case], dans l'ordre de navigation
+var _cursor := 0 # index dans _targets
+var _previews: Array = [] # LayoutPreview par écran
 var _hint_label: Label
-var _options: VBoxContainer
-var _preview: LayoutPreview
-var _back_btn: Button
+var _row: HBoxContainer
 var _prev_mouse_mode := Input.MOUSE_MODE_CAPTURED
 
-## Miniature de la disposition d'un écran : cases numérotées, la case survolée /
-## focalisée en surbrillance.
+## Miniature cliquable de la disposition d'un écran : cases numérotées avec la
+## fenêtre qu'elles affichent, la case visée en surbrillance.
 class LayoutPreview extends Control:
+	signal cell_hovered(slot: int)
+	signal cell_pressed(slot: int)
+
 	var setting: Dictionary = {}
 	var screen_size := Vector2(16, 9)
+	var orientation := 0
 	var labels: Array = []
 	var highlight := -1
+
+	func _area() -> Rect2:
+		var k := minf(size.x / screen_size.x, size.y / screen_size.y)
+		var area := screen_size * k
+		return Rect2((size - area) / 2.0, area)
+
+	func _cells() -> Array:
+		var area := _area()
+		var k := area.size.x / screen_size.x
+		var out := []
+		for r: Rect2 in Config.setting_cells(setting, screen_size):
+			out.append(Rect2(area.position + r.position * k, r.size * k).grow(-1.0))
+		return out
+
+	# Case sous `pos` : la dernière dessinée (dessus) d'abord.
+	func cell_at(pos: Vector2) -> int:
+		var cells := _cells()
+		for i in range(cells.size() - 1, -1, -1):
+			if cells[i].has_point(pos):
+				return i
+		return -1
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			var i := cell_at(event.position)
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if i >= 0 else Control.CURSOR_ARROW
+			if i >= 0 and i != highlight:
+				cell_hovered.emit(i)
+		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			var i := cell_at(event.position)
+			if i >= 0:
+				cell_pressed.emit(i)
+			accept_event()
 
 	func _draw() -> void:
 		if setting.is_empty():
 			return
-		var k := minf(size.x / screen_size.x, size.y / screen_size.y)
-		var area := screen_size * k
-		var origin := (size - area) / 2.0
-		draw_rect(Rect2(origin, area), Color(0.06, 0.07, 0.1))
-		draw_rect(Rect2(origin, area), Color(0.3, 0.4, 0.6, 0.6), false, 1.0)
+		var area := _area()
+		draw_rect(area, Color(0.06, 0.07, 0.1))
+		draw_rect(area, Color(0.3, 0.4, 0.6, 0.6), false, 1.0)
 		var font := get_theme_default_font()
-		var cells := Config.setting_cells(setting, screen_size)
+		var cells := _cells()
 		for i in cells.size():
-			var r: Rect2 = cells[i]
-			var cell := Rect2(origin + r.position * k, r.size * k).grow(-1.0)
+			var cell: Rect2 = cells[i]
 			var on := i == highlight
-			draw_rect(cell, Color(0.25, 0.45, 0.85, 0.55) if on else Color(0.16, 0.19, 0.28, 0.9))
-			draw_rect(cell, Color(0.55, 0.75, 1.0) if on else Color(0.35, 0.42, 0.6), false, 2.0 if on else 1.0)
+			draw_rect(cell, Color(0.25, 0.45, 0.85, 0.7) if on else Color(0.16, 0.19, 0.28, 0.95))
+			draw_rect(cell, Color(0.55, 0.75, 1.0) if on else Color(0.35, 0.42, 0.6), false, 3.0 if on else 1.0)
 			var text := str(i + 1)
 			if i < labels.size() and labels[i] != "":
 				text += "  " + labels[i]
-			var fs := 13
-			draw_string(font, cell.position + Vector2(6, fs + 4), text, HORIZONTAL_ALIGNMENT_LEFT,
-				maxf(cell.size.x - 12.0, 0.0), fs, Color(0.92, 0.94, 1.0))
+			draw_string(font, cell.position + Vector2(6, 17), text, HORIZONTAL_ALIGNMENT_LEFT,
+				maxf(cell.size.x - 12.0, 0.0), 13, Color(0.92, 0.94, 1.0))
+		LayoutEditor.draw_native_bottom(self, area, orientation)
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
@@ -72,11 +111,12 @@ func _build_ui() -> void:
 	vbox.add_theme_constant_override("separation", 10)
 	add_child(vbox)
 
-	_title_label = Label.new()
-	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_label.set_meta("ui_class", "title")
-	UITheme.apply_class(_title_label, "title")
-	vbox.add_child(_title_label)
+	var title := Label.new()
+	title.text = "SEND TO A SECONDARY SCREEN"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.set_meta("ui_class", "title")
+	UITheme.apply_class(title, "title")
+	vbox.add_child(title)
 
 	_hint_label = Label.new()
 	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -85,42 +125,25 @@ func _build_ui() -> void:
 	UITheme.apply_class(_hint_label, "hint")
 	vbox.add_child(_hint_label)
 
-	_preview = LayoutPreview.new()
-	_preview.custom_minimum_size = Vector2(0, 170)
-	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_preview)
-
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
-	_options = VBoxContainer.new()
-	_options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_options.add_theme_constant_override("separation", 6)
-	scroll.add_child(_options)
+	_row = HBoxContainer.new()
+	_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_row.add_theme_constant_override("separation", 18)
+	scroll.add_child(_row)
 
-	var bottom := HBoxContainer.new()
-	bottom.add_theme_constant_override("separation", 8)
-	vbox.add_child(bottom)
-	_back_btn = _make_button("BACK")
-	_back_btn.pressed.connect(_show_screens)
-	bottom.add_child(_back_btn)
-	var cancel := _make_button("CANCEL (ESCAPE)")
+	var cancel := Button.new()
+	cancel.text = "CANCEL (ESCAPE)"
+	cancel.custom_minimum_size.y = 38
+	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel.set_meta("ui_class", "action-button")
+	UITheme.apply_class(cancel, "action-button")
 	cancel.pressed.connect(close_picker)
-	bottom.add_child(cancel)
-
-func _make_button(text: String) -> Button:
-	var btn := Button.new()
-	btn.text = text
-	btn.custom_minimum_size.y = 38
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	btn.clip_text = true
-	btn.set_meta("ui_class", "action-button")
-	UITheme.apply_class(btn, "action-button")
-	return btn
+	vbox.add_child(cancel)
 
 ## Ouvre le sélecteur pour `window` ({id, app_id, title}) ; `screens` :
 ## secondary_screens.gd get_picker_screens() (non vide).
@@ -130,10 +153,7 @@ func open_picker(window: Dictionary, screens: Array) -> void:
 	_prev_mouse_mode = Input.mouse_mode
 	visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if _screens.size() == 1:
-		_show_slots(0)
-	else:
-		_show_screens()
+	_build_screens()
 
 func close_picker() -> void:
 	if not visible:
@@ -152,106 +172,96 @@ static func _short(w: Dictionary) -> String:
 		title = String(w.get("app_id", ""))
 	return title.substr(0, 37) + "…" if title.length() > 38 else title
 
-static func _slots_label(count: int) -> String:
-	if count == 0:
-		return "wallpaper only"
-	return "1 window" if count == 1 else "%d windows" % count
-
-func _clear_options() -> void:
-	for c in _options.get_children():
-		_options.remove_child(c)
+func _build_screens() -> void:
+	for c in _row.get_children():
+		_row.remove_child(c)
 		c.queue_free()
+	_previews.clear()
+	_targets.clear()
+	_hint_label.text = "Click where « %s » should go." % _window_label()
+	for s in _screens.size():
+		var scr: Dictionary = _screens[s]
+		var slots: Array = scr["slots"]
+		var setting: Dictionary = scr["setting"]
+		var labels := []
+		for w in slots:
+			if w.is_empty():
+				labels.append("(empty)")
+			elif int(w.get("id", -1)) == int(_window.get("id", -2)):
+				labels.append("this window")
+			else:
+				labels.append(_short(w))
+		if slots.is_empty():
+			# Fond d'écran seul : tout l'écran est une case, la fenêtre y sera seule.
+			setting = {"layout": "custom", "windows": [{}], "rects": [Rect2(0, 0, 1, 1)], "gap": setting["gap"]}
+			labels = ["show it alone (wallpaper only now)"]
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 4)
+		var name_label := Label.new()
+		name_label.text = String(scr["name"])
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(name_label)
+		var pv := LayoutPreview.new()
+		var sz := Vector2(maxi(scr["size"].x, 1), maxi(scr["size"].y, 1))
+		pv.setting = setting
+		pv.screen_size = sz
+		pv.orientation = int(scr["setting"].get("orientation", 0))
+		pv.labels = labels
+		pv.custom_minimum_size = Vector2(PREVIEW_HEIGHT * sz.x / sz.y, PREVIEW_HEIGHT)
+		pv.mouse_filter = Control.MOUSE_FILTER_STOP
+		pv.cell_hovered.connect(func(i: int): _set_cursor(_targets.find([s, i])))
+		pv.cell_pressed.connect(func(i: int): _choose_target([s, i]))
+		box.add_child(pv)
+		_row.add_child(box)
+		_previews.append(pv)
+		for i in maxi(slots.size(), 1):
+			_targets.append([s, i])
+	_set_cursor(0)
 
-# Étape 1 : un bouton par écran ; la miniature suit l'écran survolé.
-func _show_screens() -> void:
-	_clear_options()
-	_title_label.text = "SEND TO A SECONDARY SCREEN"
-	_hint_label.text = "Which screen should show « %s » ?" % _window_label()
-	_back_btn.visible = false
-	for i in _screens.size():
-		var scr: Dictionary = _screens[i]
-		var btn := _make_button("%s   (%s)" % [scr["name"], _slots_label(scr["slots"].size())])
-		btn.pressed.connect(_show_slots.bind(i))
-		btn.focus_entered.connect(_preview_screen.bind(i, -1))
-		btn.mouse_entered.connect(_preview_screen.bind(i, -1))
-		_options.add_child(btn)
-	_preview_screen(0, -1)
-	_focus_first.call_deferred()
-
-# Étape 2 : une case par bouton (avec la fenêtre qu'elle affiche).
-func _show_slots(index: int) -> void:
-	_clear_options()
-	var scr: Dictionary = _screens[index]
-	var screen: String = scr["name"]
-	_title_label.text = "SEND TO %s" % screen
-	_back_btn.visible = _screens.size() > 1
-	var slots: Array = scr["slots"]
-	if slots.is_empty():
-		# Fond d'écran seul : la fenêtre y sera seule, plein écran.
-		_hint_label.text = "%s shows only the wallpaper: « %s » will be shown alone on it." % [screen, _window_label()]
-		var btn := _make_button("SHOW IT ALONE ON %s" % screen)
-		btn.pressed.connect(func(): _choose(screen, 0))
-		_options.add_child(btn)
-		var single := {"layout": "custom", "windows": [{}], "rects": [Rect2(0, 0, 1, 1)], "gap": scr["setting"]["gap"]}
-		_set_preview(single, scr["size"], [_short(_window)], 0)
-	else:
-		_hint_label.text = "Which place on %s should « %s » take ?" % [screen, _window_label()]
-		for i in slots.size():
-			var w: Dictionary = slots[i]
-			var cur := "(empty)"
-			if not w.is_empty():
-				cur = "this window" if int(w.get("id", -1)) == int(_window.get("id", -2)) else _short(w)
-			var btn := _make_button("%d.  %s" % [i + 1, cur])
-			btn.pressed.connect(_choose.bind(screen, i))
-			btn.focus_entered.connect(_preview_screen.bind(index, i))
-			btn.mouse_entered.connect(_preview_screen.bind(index, i))
-			_options.add_child(btn)
-		_preview_screen(index, 0)
-	_focus_first.call_deferred()
-
-func _preview_screen(index: int, highlight: int) -> void:
-	if index >= _screens.size():
+func _set_cursor(i: int) -> void:
+	if i < 0 or _targets.is_empty():
 		return
-	var scr: Dictionary = _screens[index]
-	var labels := []
-	for w in scr["slots"]:
-		labels.append(_short(w) if not w.is_empty() else "")
-	_set_preview(scr["setting"], scr["size"], labels, highlight)
+	_cursor = posmod(i, _targets.size())
+	var t: Array = _targets[_cursor]
+	for s in _previews.size():
+		var pv: LayoutPreview = _previews[s]
+		pv.highlight = t[1] if s == t[0] else -1
+		pv.queue_redraw()
 
-func _set_preview(setting: Dictionary, screen_size: Vector2i, labels: Array, highlight: int) -> void:
-	_preview.setting = setting
-	_preview.screen_size = Vector2(maxi(screen_size.x, 1), maxi(screen_size.y, 1))
-	_preview.labels = labels
-	_preview.highlight = highlight
-	_preview.queue_redraw()
-
-func _choose(screen: String, slot: int) -> void:
-	slot_chosen.emit(screen, slot)
+func _choose_target(t: Array) -> void:
+	slot_chosen.emit(String(_screens[t[0]]["name"]), int(t[1]))
 	close_picker()
 
-func _focus_first() -> void:
-	for c in _options.get_children():
-		if c is BaseButton and not c.is_queued_for_deletion():
-			c.grab_focus()
-			return
+# Manette (d-pad / stick, via GameMenu) : de case en case, tous écrans confondus.
+func _move_focus(action: String) -> void:
+	_set_cursor(_cursor + (1 if action in ["ui_right", "ui_down"] else -1))
 
 func _input(event: InputEvent) -> void:
 	super(event) # GameMenu : consomme les JoypadMotion
 	if not visible:
 		return
-	var back := false
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		back = true
-	# Manette : B revient à la liste des écrans (ou ferme), Start ferme.
-	if event is InputEventJoypadButton and event.pressed:
-		if event.button_index == JOY_BUTTON_START:
-			close_picker()
-			get_viewport().set_input_as_handled()
-			return
-		back = event.button_index == JOY_BUTTON_B
-	if back:
-		if _back_btn.visible:
-			_show_screens()
-		else:
-			close_picker()
+	if event is InputEventKey and event.pressed:
+		match event.keycode:
+			KEY_ESCAPE:
+				if not event.echo:
+					close_picker()
+			KEY_LEFT, KEY_UP:
+				_set_cursor(_cursor - 1)
+			KEY_RIGHT, KEY_DOWN:
+				_set_cursor(_cursor + 1)
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+				if not event.echo and not _targets.is_empty():
+					_choose_target(_targets[_cursor])
+			_:
+				return
+		get_viewport().set_input_as_handled()
+	elif event is InputEventJoypadButton and event.pressed:
+		match event.button_index:
+			JOY_BUTTON_A:
+				if not _targets.is_empty():
+					_choose_target(_targets[_cursor])
+			JOY_BUTTON_B, JOY_BUTTON_START:
+				close_picker()
+			_:
+				return
 		get_viewport().set_input_as_handled()

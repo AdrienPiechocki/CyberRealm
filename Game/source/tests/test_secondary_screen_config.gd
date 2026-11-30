@@ -188,3 +188,23 @@ func test_resize_corner() -> Variant:
 		var r = Runner.assert_true(got.position.is_equal_approx(c[2].position) and got.size.is_equal_approx(c[2].size), "%s (%s)" % [c[3], got])
 		if r is String: return r
 	return true
+
+func test_rotation_des_cases() -> Variant:
+	var left := Rect2(0, 0, 0.5, 1) # moitié gauche
+	var cases := [
+		[90, Rect2(0, 0, 1, 0.5), "tourné à droite : la gauche passe en haut"],
+		[180, Rect2(0.5, 0, 0.5, 1), "à l'envers : la gauche passe à droite"],
+		[270, Rect2(0, 0.5, 1, 0.5), "tourné à gauche : la gauche passe en bas"],
+		[360, left, "un tour complet : inchangé"],
+	]
+	for c in cases:
+		var got := Config.rotate_rect(left, c[0])
+		var r = Runner.assert_true(got.position.is_equal_approx(c[1].position) and got.size.is_equal_approx(c[1].size), "%s (%s)" % [c[2], got])
+		if r is String: return r
+	var corner := Rect2(0.1, 0.2, 0.3, 0.4)
+	var back: Rect2 = Config.reorient_rects(Config.reorient_rects([corner], 0, 90), 90, 0)[0]
+	var r = Runner.assert_true(back.position.is_equal_approx(corner.position) and back.size.is_equal_approx(corner.size), "aller-retour : %s" % back)
+	if r is String: return r
+	r = Runner.assert_eq([Config.native_bottom_side(0), Config.native_bottom_side(90), Config.native_bottom_side(180), Config.native_bottom_side(270)],
+		[SIDE_BOTTOM, SIDE_LEFT, SIDE_TOP, SIDE_RIGHT], "bas d'origine de la dalle")
+	return r

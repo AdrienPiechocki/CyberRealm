@@ -178,7 +178,10 @@ func _add_secondary_screens() -> void:
 			if o["degrees"] == setting["orientation"]:
 				orient_opt.selected = orient_opt.item_count - 1
 		orient_opt.item_selected.connect(func(idx: int):
-			setting["orientation"] = int(orient_opt.get_item_metadata(idx))
+			# Les cases restent au même endroit de la dalle : elles tournent avec l'écran.
+			var to := int(orient_opt.get_item_metadata(idx))
+			setting["rects"] = ScreenConfig.reorient_rects(setting["rects"], int(setting["orientation"]), to)
+			setting["orientation"] = to
 			_store_screen(screen, setting))
 		box.add_child(orient_opt)
 
@@ -278,7 +281,8 @@ func _restore_scroll(scroll: ScrollContainer, value: int) -> void:
 
 func _add_layout_editor(box: VBoxContainer, screen: String, setting: Dictionary, screen_size: Vector2) -> void:
 	box.add_child(_hint("Drag a box to move it, one of its corners to resize it, right-click to remove it.\n" +
-		"A clicked box comes to the front; click again without dragging to bring the one below."))
+		"A clicked box comes to the front; click again without dragging to bring the one below.\n" +
+		"The thick edge is the bottom of the screen's panel: boxes turn with the screen when you change its orientation."))
 	var labels := []
 	for w in setting["windows"]:
 		var t := ""
@@ -290,6 +294,7 @@ func _add_layout_editor(box: VBoxContainer, screen: String, setting: Dictionary,
 	var editor := LayoutEditor.new()
 	# La page est reconstruite à chaque changement : la sélection est rendue à l'éditeur neuf.
 	editor.setup(setting["rects"], labels, screen_size, 560.0, int(_editor_selection.get(screen, -1)))
+	editor.orientation = int(setting["orientation"])
 	editor.selection_changed.connect(func(i: int): _editor_selection[screen] = i)
 	editor.layout_changed.connect(func(rects: Array, order: Array):
 		# Les fenêtres suivent leur case (réordonnée ou retirée).

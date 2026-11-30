@@ -119,14 +119,18 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   sets where it stays relative to you; Super+O again leaves it in place.
   Not kept across sessions.
 - **Send to a secondary screen** (`send_to_screen`, Super+M on the aimed or
-  focused window, KMS session with several screens) — a menu picks the screen,
-  then the place in its layout (a preview shows the boxes); the window is
-  mirrored there, as if chosen in Pause > Graphics > Display. It leaves the
-  place it had on another screen; a screen showing only the wallpaper gets one
-  full-screen box. In Display, each secondary screen's layout is drawn freely:
-  drag a box to move it, any of its 4 corners to resize it, right-click to
-  remove it; a clicked box comes to the front, and clicking again without
-  dragging brings the one below it (repeated clicks rotate overlapping boxes).
+  focused window, KMS session with several screens) — a menu shows the layout
+  of every secondary screen side by side: click the box where the window
+  should go (arrows / d-pad + Enter / A work too). The window is mirrored
+  there, as if chosen in Pause > Graphics > Display, and leaves the place it
+  had on another screen; a screen showing only the wallpaper is clicked as a
+  whole and gets one full-screen box. In Display, each secondary screen's
+  layout is drawn freely: drag a box to move it, any of its 4 corners to
+  resize it, right-click to remove it; a clicked box comes to the front, and
+  clicking again without dragging brings the one below it (repeated clicks
+  rotate overlapping boxes). Changing a screen's orientation turns its boxes
+  with it (what was on the left of a screen turned right ends up at the top);
+  the thick edge of the preview marks the bottom of the panel.
 - **Session restore** — the apps still open when you quit the game come back
   by themselves at the next launch, each window at its place (position,
   orientation, the size you gave it, hidden / pinned / `force_game` state).

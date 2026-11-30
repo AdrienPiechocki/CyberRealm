@@ -75,7 +75,7 @@ tutorial { dim-color: rgba(5,5,8,.9); }
 panel.pause-menu    { margin: 9% 14%; padding: 0; }
 panel.window-menu   { margin: 18% 25%; }
 panel.capture-menu  { margin: 30% 33%; }
-panel.screen-menu   { margin: 20% 30%; }
+panel.screen-menu   { margin: 20% 18%; }
 panel.keyboard-menu { margin: 78% 35% 0% 35%; }
 
 /* ── Menu pause : en-tête, sidebar, panneau de contenu ───────────────── */
