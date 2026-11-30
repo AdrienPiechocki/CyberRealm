@@ -108,3 +108,18 @@ func test_glisser_et_ecran_suivant() -> Variant:
 	p.leave_to_game()
 	p.queue_free()
 	return r
+
+func test_super_tab_revient_en_jeu() -> Variant:
+	var p := _pointer()
+	p._enter("DP-1", Vector2(500, 500))
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	var k := InputEventKey.new()
+	k.physical_keycode = KEY_TAB
+	k.meta_pressed = true
+	k.pressed = true
+	var r = Runner.assert_true(InputMap.event_is_action(k, "layer_interact", true), "Super+Tab = layer_interact")
+	if r is String: return r
+	r = Runner.assert_eq([p.handle_input(k), p.active, p.focus.input.keys], [true, false, []], "retour en jeu, touche non envoyée à la fenêtre")
+	p.queue_free()
+	return r

@@ -1,7 +1,8 @@
 extends Control
 ## Disposition des écrans (menu pause > Display) : l'écran du jeu, fixe, et les
-## écrans secondaires à placer autour en les glissant ; leurs bords s'aimantent à
-## ceux des autres (SecondaryScreenConfig.snap_screen). La souris passe d'un écran
+## écrans secondaires à placer autour en les glissant. Un écran est toujours collé
+## à un autre relié à celui du jeu, sans chevauchement (SecondaryScreenConfig.
+## attach_screen) ; le long du bord, aligné sur le voisin ou sur la grille. La souris passe d'un écran
 ## à l'autre par les bords qui se touchent (secondary_pointer.gd). Le nouvel
 ## emplacement est émis au relâchement (screen_moved) ; le menu l'enregistre.
 
@@ -69,15 +70,39 @@ func _gui_input(event: InputEvent) -> void:
 		if _drag == "":
 			mouse_default_cursor_shape = Control.CURSOR_MOVE if screen_at_px(event.position) != "" else Control.CURSOR_ARROW
 			return
+		# Toujours collé à un écran relié à celui du jeu (sans chevaucher les autres).
 		var r: Rect2 = rects[_drag]
 		r.position = _to_space(event.position) - _grab
-		r.position = Config.snap_screen(r, _others(_drag))
-		rects[_drag] = r
+		var anchors := []
+		for n in Config.connected_screens(rects, _drag):
+			anchors.append(rects[n])
+		var pos := Config.attach_screen(r, anchors)
+		var placed := Rect2(pos, r.size)
+		var free := true
+		for o: Rect2 in _others(_drag):
+			if placed.intersection(o).get_area() > 0.5:
+				free = false
+		if free:
+			r.position = pos
+			rects[_drag] = r
 		queue_redraw()
 		accept_event()
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.06, 0.07, 0.1))
+	# Grille de placement (Config.ARRANGE_GRID), un trait plus marqué tous les 4 pas.
+	var g := Config.ARRANGE_GRID
+	if g * _k >= 3.0:
+		var x0 := ceilf(_view.position.x / g)
+		var x1 := floorf(_view.end.x / g)
+		for i in range(int(x0), int(x1) + 1):
+			var x := (i * g - _view.position.x) * _k
+			draw_line(Vector2(x, 0), Vector2(x, size.y), Color(1, 1, 1, 0.09 if i % 4 == 0 else 0.04))
+		var y0 := ceilf(_view.position.y / g)
+		var y1 := floorf(_view.end.y / g)
+		for i in range(int(y0), int(y1) + 1):
+			var y := (i * g - _view.position.y) * _k
+			draw_line(Vector2(0, y), Vector2(size.x, y), Color(1, 1, 1, 0.09 if i % 4 == 0 else 0.04))
 	var font := get_theme_default_font()
 	for n in rects:
 		var px := _to_px(rects[n])

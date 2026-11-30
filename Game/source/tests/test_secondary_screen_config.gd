@@ -223,10 +223,31 @@ func test_disposition_des_ecrans() -> Variant:
 	r = Runner.assert_eq([Config.screen_at(rects, Vector2(-1, 500)), Config.screen_at(rects, Vector2(10, 10)), Config.screen_at(rects, Vector2(-1, -1))],
 		["DP-1", "", null], "écran sous un point")
 	if r is String: return r
+	var game_r := Rect2(0, 0, 1920, 1080)
 	# Glissé près du bord droit de l'écran du jeu : collé, et aligné en haut.
-	r = Runner.assert_eq(Config.snap_screen(Rect2(1950, 30, 1920, 1080), [Rect2(0, 0, 1920, 1080)]), Vector2(1920, 0), "aimantation")
+	r = Runner.assert_eq(Config.attach_screen(Rect2(1950, 30, 1920, 1080), [game_r]), Vector2(1920, 0), "collé à droite, aligné")
 	if r is String: return r
-	r = Runner.assert_eq(Config.snap_screen(Rect2(2500, 400, 1920, 1080), [Rect2(0, 0, 1920, 1080)]), Vector2(2500, 400), "loin : libre")
+	r = Runner.assert_eq(Config.attach_screen(Rect2(2500, 400, 1920, 1080), [game_r]), Vector2(1920, 360), "loin : collé, sur la grille")
+	if r is String: return r
+	# En diagonale : collé par le bord le plus proche, avec au moins MIN_SHARED_EDGE en commun.
+	r = Runner.assert_eq(Config.attach_screen(Rect2(2000, 1200, 1920, 1080), [game_r]), Vector2(1800, 1080), "coin : bord partagé minimal")
+	if r is String: return r
+	# Place prise par un autre écran : collé ailleurs, sans chevauchement.
+	var b := Rect2(1920, 0, 1920, 1080)
+	var c := Rect2(Config.attach_screen(Rect2(1950, 30, 1920, 1080), [game_r, b]), Vector2(1920, 1080))
+	r = Runner.assert_true(c.intersection(game_r).get_area() == 0.0 and c.intersection(b).get_area() == 0.0
+		and (Config.touching(c, game_r) or Config.touching(c, b)), "place prise : %s" % c)
+	if r is String: return r
+	# Écran de taille hors grille (1366 de large) : collé au bord de son voisin.
+	r = Runner.assert_eq(Config.attach_screen(Rect2(1366 + 20, 0, 1920, 1080), [Rect2(0, 0, 1366, 768)]), Vector2(1366, 0), "taille hors grille")
+	if r is String: return r
+	# Position enregistrée détachée (réglage ancien) : recollée au chargement.
+	var re := Config.screen_rects(Vector2(1920, 1080), {"DP-1": Vector2(1920, 1080)}, {"DP-1": {"position": [5000, 3000]}})
+	r = Runner.assert_true(Config.touching(re["DP-1"], re[""]), "recollé : %s" % re["DP-1"])
+	if r is String: return r
+	# Reliés au jeu : C, collé seulement à B, ne l'est plus si B est retiré (déplacé).
+	var rel := {"": game_r, "B": b, "C": Rect2(3840, 0, 1920, 1080)}
+	r = Runner.assert_eq([Config.connected_screens(rel).size(), Config.connected_screens(rel, "B")], [3, [""]], "écrans reliés")
 	if r is String: return r
 	r = Runner.assert_eq(Config.position_of({"position": [12.4, "x"]}), null, "position illisible")
 	if r is String: return r

@@ -67,10 +67,14 @@ static func is_orientation(degrees: int) -> bool:
 
 ## Distance (px) sous laquelle un écran glissé s'aimante au bord d'un autre.
 const ARRANGE_SNAP := 48.0
+## Grille de la disposition (px logiques) : 1920×1080 = 16×9 cases, 2560×1440 = 64×36 demi-cases.
+const ARRANGE_GRID := 120.0
 
 ## Rectangles des écrans : {nom: Rect2}, "" pour l'écran du jeu. `sizes` : {nom:
 ## taille logique} des écrans secondaires, dans l'ordre. Sans position enregistrée,
-## un écran est posé à droite du précédent, en haut.
+## un écran est posé à droite du précédent, en haut. Les écrans sont toujours collés :
+## un écran qui ne touche aucun de ceux déjà placés (réglage ancien, voisin déplacé,
+## résolution changée) ou en chevauche un est recollé au plus près (attach_screen).
 static func screen_rects(game_size: Vector2, sizes: Dictionary, all: Dictionary) -> Dictionary:
 	var out := {"": Rect2(Vector2.ZERO, game_size)}
 	var right := game_size.x
@@ -79,9 +83,93 @@ static func screen_rects(game_size: Vector2, sizes: Dictionary, all: Dictionary)
 		if pos == null:
 			pos = Vector2(right, 0)
 		var r := Rect2(pos, sizes[name])
+		var placed: Array = out.values()
+		if not _touches_any(r, placed) or _overlaps_any(r, placed):
+			r.position = attach_screen(r, placed)
 		out[name] = r
 		right = maxf(right, r.end.x)
 	return out
+
+## Longueur minimale (px) du bord partagé entre deux écrans collés : de quoi y
+## faire passer la souris sans viser au pixel.
+const MIN_SHARED_EDGE := 120.0
+
+## Les deux écrans se touchent-ils par un bord (sur une longueur > 0) ?
+static func touching(a: Rect2, b: Rect2) -> bool:
+	var vshare := minf(a.end.y, b.end.y) - maxf(a.position.y, b.position.y)
+	var hshare := minf(a.end.x, b.end.x) - maxf(a.position.x, b.position.x)
+	if vshare > 0.5 and (absf(a.end.x - b.position.x) < 0.5 or absf(b.end.x - a.position.x) < 0.5):
+		return true
+	return hshare > 0.5 and (absf(a.end.y - b.position.y) < 0.5 or absf(b.end.y - a.position.y) < 0.5)
+
+static func _touches_any(r: Rect2, others: Array) -> bool:
+	for o: Rect2 in others:
+		if touching(r, o):
+			return true
+	return false
+
+static func _overlaps_any(r: Rect2, others: Array) -> bool:
+	for o: Rect2 in others:
+		if r.intersection(o).get_area() > 0.5:
+			return true
+	return false
+
+## Position la plus proche de `r` où il est collé à l'un des écrans `others` (bord
+## partagé d'au moins MIN_SHARED_EDGE, ou toute la longueur du plus court) sans en
+## chevaucher aucun. Le long du bord choisi : aligné sur un bord du voisin s'il est
+## à moins de `snap` px, sinon sur la grille. Aucune place libre : position inchangée.
+static func attach_screen(r: Rect2, others: Array, snap: float = ARRANGE_SNAP, grid: float = ARRANGE_GRID) -> Vector2:
+	var best := r.position
+	var best_d := INF
+	for o: Rect2 in others:
+		for side in 4:
+			var horizontal := side < 2 # 0 : à droite de o, 1 : à gauche ; 2 : dessous, 3 : dessus
+			var fixed: float
+			if side == 0:
+				fixed = o.end.x
+			elif side == 1:
+				fixed = o.position.x - r.size.x
+			elif side == 2:
+				fixed = o.end.y
+			else:
+				fixed = o.position.y - r.size.y
+			# Coordonnée libre, le long du bord de o.
+			var want := r.position.y if horizontal else r.position.x
+			var o_lo := o.position.y if horizontal else o.position.x
+			var o_len := o.size.y if horizontal else o.size.x
+			var r_len := r.size.y if horizontal else r.size.x
+			var shared := minf(MIN_SHARED_EDGE, minf(o_len, r_len))
+			var lo := o_lo - r_len + shared
+			var hi := o_lo + o_len - shared
+			var free := snappedf(want, grid) if grid > 0.0 else want
+			for edge in [o_lo, o_lo + o_len - r_len]: # alignés en haut / en bas (à gauche / à droite)
+				if absf(edge - want) < snap:
+					free = edge
+			free = clampf(free, lo, hi)
+			var cand := Vector2(fixed, free) if horizontal else Vector2(free, fixed)
+			var cr := Rect2(cand, r.size)
+			if _overlaps_any(cr, others):
+				continue
+			var d := cand.distance_squared_to(r.position)
+			if d < best_d:
+				best_d = d
+				best = cand
+	return Vector2(roundf(best.x), roundf(best.y))
+
+## Écrans reliés à celui du jeu ("") de proche en proche par des bords partagés,
+## sans `exclude` : ceux contre lesquels un écran déplacé peut se coller.
+static func connected_screens(rects: Dictionary, exclude: String = "") -> Array:
+	var seen := {"": true}
+	var todo := [""]
+	while not todo.is_empty():
+		var cur: String = todo.pop_back()
+		for n in rects:
+			if n == exclude or seen.has(n):
+				continue
+			if touching(rects[cur], rects[n]):
+				seen[n] = true
+				todo.append(n)
+	return seen.keys()
 
 ## Écran qui contient le point `p` (espace commun) : son nom, "" pour celui du
 ## jeu, null pour aucun.
@@ -90,25 +178,6 @@ static func screen_at(rects: Dictionary, p: Vector2):
 		if (rects[name] as Rect2).has_point(p):
 			return name
 	return null
-
-## Position d'un écran glissé en `r` : ses bords s'aimantent à ceux des autres
-## écrans (`others`) à moins de `snap` px — côte à côte, puis alignés.
-static func snap_screen(r: Rect2, others: Array, snap: float = ARRANGE_SNAP) -> Vector2:
-	var pos := r.position
-	var best_x := snap
-	var best_y := snap
-	var sx := pos.x
-	var sy := pos.y
-	for o: Rect2 in others:
-		for cand in [o.end.x, o.position.x - r.size.x, o.position.x, o.end.x - r.size.x]:
-			if absf(cand - pos.x) < best_x:
-				best_x = absf(cand - pos.x)
-				sx = cand
-		for cand in [o.end.y, o.position.y - r.size.y, o.position.y, o.end.y - r.size.y]:
-			if absf(cand - pos.y) < best_y:
-				best_y = absf(cand - pos.y)
-				sy = cand
-	return Vector2(roundf(sx), roundf(sy))
 
 ## Zone où l'image d'une fenêtre est affichée dans sa case : `img` (taille de
 ## l'image) réduite au ratio, centrée (TextureRect STRETCH_KEEP_ASPECT_CENTERED).

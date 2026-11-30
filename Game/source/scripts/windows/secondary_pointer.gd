@@ -34,6 +34,7 @@ var _prev_mouse_mode := Input.MOUSE_MODE_VISIBLE
 var _hover: Dictionary = {}   # cible survolée (secondary_screens.pointer_target)
 var _pressed: Dictionary = {} # bouton evdev -> cible au moment de l'appui (le relâchement y retourne)
 var _keyboard_wid := -1       # fenêtre qui reçoit le clavier (dernière cliquée)
+var _left_at := Vector2.ZERO  # point de l'écran du jeu d'où le pointeur est parti
 
 func _process(_delta: float) -> void:
 	if screens == null:
@@ -69,7 +70,11 @@ func _enter(screen_name: String, p: Vector2) -> void:
 	active = true
 	screen = screen_name
 	pos = p
+	_left_at = Vector2(DisplayServer.mouse_get_position())
 	_prev_mouse_mode = Input.mouse_mode
+	# Mode focus : son curseur (celui de l'app, dessiné en overlay) resterait figé sur l'écran du jeu.
+	if focus != null and focus.get("cursor_overlay") != null:
+		focus.cursor_overlay.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if player != null:
 		player.secondary_pointer_active = true
@@ -120,9 +125,16 @@ func handle_input(event: InputEvent) -> bool:
 					_axis(1, -WHEEL_STEP if mb.button_index == MOUSE_BUTTON_WHEEL_LEFT else WHEEL_STEP)
 		return true
 	if event is InputEventKey:
+		var key := event as InputEventKey
+		# Super+Tab (layer_interact) : retour en jeu, sans passer la touche à la fenêtre. Le même appui est
+		# ensuite vu par wayland_room._process (pointeur revenu), qui quitte le mode Tab : la souris redevient
+		# la caméra. En mode focus, on revient simplement à la fenêtre focalisée.
+		if key.pressed and not key.echo and InputMap.event_is_action(key, "layer_interact", true):
+			leave_to_game(_left_at)
+			return true
 		if _keyboard_wid == -1:
 			return false
-		focus.input.forward_key_to_client(event as InputEventKey)
+		focus.input.forward_key_to_client(key)
 		return true
 	return event is InputEventMouse
 

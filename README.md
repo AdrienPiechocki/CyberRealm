@@ -136,13 +136,16 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   the thick edge of the preview marks the bottom of the panel.
 - **Mouse on the secondary screens** (KMS session) — place the secondary
   screens around the game screen in Pause > Graphics > Display > *Screen
-  arrangement* (drag them; edges snap). When the pointer is visible (Tab mode,
+  arrangement* (drag them: a screen always stays stuck to another one, linked to
+  the game screen, never overlapping; along the edge it aligns with its
+  neighbour or sits on a 120 px grid). When the pointer is visible (Tab mode,
   focus mode) and touches an edge shared with a secondary screen, it moves onto
   it: hover, clicks, wheel and drags go to the window under it, its menus and
   pop-ups included (they are drawn there too), with the app's own cursor. The
   keyboard goes to the window last clicked there, with the same handling as
   focus mode (dead keys, AZERTY). The game is frozen meanwhile; move the mouse
-  back through the shared edge to return. Opening a menu, locking the session
+  back through the shared edge, or press Super+Tab (`layer_interact`), to return —
+  Super+Tab also leaves Tab mode, back to the camera. Opening a menu, locking the session
   or a pop-up of the game brings the pointer back automatically.
 - **Session restore** — the apps still open when you quit the game come back
   by themselves at the next launch, each window at its place (position,
