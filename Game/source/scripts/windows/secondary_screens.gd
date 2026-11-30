@@ -16,6 +16,11 @@ extends Node
 ## écran nouveau reçoit sa fenêtre ; un écran débranché garde la sienne (le
 ## driver n'y présente plus rien) et la retrouve à son retour.
 ##
+## Session verrouillée (ext-session-lock-v1) : chaque écran secondaire affiche
+## l'image du lockscreen par-dessus tout. Les outputs des écrans secondaires
+## sont cachés aux clients (filtre de globals, sauf portail) : le lockscreen ne
+## crée qu'une surface, celle de l'écran du jeu, reprise ici sur chaque écran.
+##
 ## Créé et configuré par wayland_room.gd (setup), réglages via apply().
 
 const Config := preload("res://scripts/secondary_screen_config.gd")
@@ -63,6 +68,10 @@ var _capture_started := false
 # (écran du jeu <-> secondaire), repris s'il redevient secondaire.
 var _capture_outputs: Dictionary = {}
 var _screens_env := "" # CYBERREALM_KMS_SCREENS + _OFF au dernier passage
+# Lockscreen : état et dernière image (reprise par un écran branché pendant le verrouillage).
+var _locked := false
+var _lock_texture: Texture2D = null
+var _lock_size := Vector2i.ZERO
 const SCREEN_POLL_S := 1.0
 
 ## Noms des écrans dans l'ordre des index du DisplayServer (publiés par le
@@ -120,6 +129,10 @@ func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dicti
 	compositor.layer_surface_mapped.connect(_on_layer_mapped)
 	compositor.layer_surface_unmapped.connect(_on_layer_unmapped)
 	compositor.layer_surface_texture_updated.connect(_on_layer_texture_updated)
+	if compositor.has_signal("session_lock_locked"):
+		compositor.session_lock_locked.connect(_on_session_lock_locked)
+		compositor.session_lock_unlocked.connect(_on_session_lock_unlocked)
+		compositor.session_lock_surface_texture_updated.connect(_on_session_lock_texture_updated)
 	_queue_refresh()
 
 ## Crée les fenêtres des écrans apparus, suspend celles des écrans débranchés.
@@ -264,6 +277,21 @@ func _create_screen(index: int, screen_name: String) -> Dictionary:
 	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vp.add_child(slots)
 
+	# Lockscreen, au-dessus des fenêtres : fond noir (rien ne transparaît d'un
+	# lockscreen translucide) puis l'image, recadrée et étirée à l'écran.
+	var lock := ColorRect.new()
+	lock.color = Color.BLACK
+	lock.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lock.visible = false
+	var lock_image := TextureRect.new()
+	lock_image.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lock_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	lock_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	lock_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lock.add_child(lock_image)
+	vp.add_child(lock)
+
 	add_child(w)
 	w.visible = true
 	if w.get_window_id() == DisplayServer.INVALID_WINDOW_ID:
@@ -273,9 +301,10 @@ func _create_screen(index: int, screen_name: String) -> Dictionary:
 		return {}
 	var scr := {"name": screen_name, "index": index, "window": w, "viewport": vp, "view": view,
 		"orientation": 0, "wallpaper": wallpaper, "slots": slots, "setting": {}, "rects": [],
-		"ids": [], "output": -1, "connected": true}
+		"ids": [], "output": -1, "connected": true, "lock": lock, "lock_image": lock_image}
 	w.size_changed.connect(func(): _apply_orientation(scr))
 	_screens.append(scr)
+	_update_lock(scr)
 	return scr
 
 # Taille du contenu droit : celle de l'écran, largeur et hauteur échangées en portrait.
@@ -518,6 +547,45 @@ func _update_wallpapers() -> void:
 		atlas.region = region if region.has_area() else full
 		rect.texture = atlas
 
+# ── Lockscreen ───────────────────────────────────────────────────────
+
+func _on_session_lock_locked() -> void:
+	_locked = true
+	for scr in _screens:
+		_update_lock(scr)
+
+func _on_session_lock_unlocked() -> void:
+	_locked = false
+	_lock_texture = null
+	_lock_size = Vector2i.ZERO
+	for scr in _screens:
+		_update_lock(scr)
+
+func _on_session_lock_texture_updated(_id: int, texture: Texture2D, width: int, height: int) -> void:
+	_lock_texture = texture
+	_lock_size = Vector2i(width, height)
+	for scr in _screens:
+		_update_lock(scr)
+
+## Calque de verrouillage d'un écran : visible pendant le verrouillage (noir
+## tant que le lockscreen n'a pas encore livré d'image), sinon caché.
+func _update_lock(scr: Dictionary) -> void:
+	var lock: ColorRect = scr["lock"]
+	var image: TextureRect = scr["lock_image"]
+	lock.visible = _locked
+	if not _locked or _lock_texture == null:
+		image.texture = null
+		return
+	var atlas := image.texture as AtlasTexture
+	if atlas == null:
+		atlas = AtlasTexture.new()
+		atlas.filter_clip = true
+	atlas.atlas = _lock_texture
+	var full := Rect2(Vector2.ZERO, _lock_texture.get_size())
+	var region := Rect2(Vector2.ZERO, Vector2(_lock_size)).intersection(full)
+	atlas.region = region if region.has_area() else full
+	image.texture = atlas
+
 # ── Partage d'écran ──────────────────────────────────────────────────
 # Même principe que present_manager.gd pour l'écran du jeu : relecture
 # asynchrone du viewport de la fenêtre, à chaque frame tant qu'un client
@@ -580,7 +648,9 @@ func _on_screen_readback(data: PackedByteArray, scr: Dictionary, w: int, h: int,
 # Fenêtres privées (Super+Ctrl+H) affichées sur cet écran : leur case en noir.
 func _private_masks(scr: Dictionary, frame_size: Vector2) -> Array:
 	var out := []
-	if privacy == null:
+	# Verrouillé : le lockscreen recouvre tout l'écran, rien à noircir (un
+	# masque percerait des trous noirs dans son image).
+	if privacy == null or _locked:
 		return out
 	var logical := _logical_size(scr)
 	var k := frame_size / Vector2(maxi(logical.x, 1), maxi(logical.y, 1))
