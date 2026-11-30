@@ -107,7 +107,8 @@ static func _unshaded(priority: int = PRIORITY_FRAME) -> StandardMaterial3D:
 ## Pose la texture d'une pièce du cadre. Le matériau est celui du shader de
 ## bordure personnalisé s'il existe (`window_border.gdshader`), sinon le
 ## StandardMaterial historique. Contrat du shader : `border_texture`,
-## `part_offset`, `piece_size`, `window_half_size` (remplis si déclarés).
+## `part_offset`, `piece_size`, `window_half_size`, `glow_color` (remplis si
+## déclarés).
 static func _skin(visual: MeshInstance3D, priority: int, tex: Texture2D,
 		offset: Vector2, size: Vector2, half: Vector2, thick: Vector2) -> void:
 	var cur := visual.material_override
@@ -130,6 +131,8 @@ static func _skin(visual: MeshInstance3D, priority: int, tex: Texture2D,
 		# x = épaisseur du cadre, y = hauteur de la barre (monde).
 		WindowShaders.set_param(sm, "frame_thickness", thick.x)
 		WindowShaders.set_param(sm, "bar_thickness", thick.y)
+		# Couleur du liseré (métrique `glow_color`, réglable dans le menu pause).
+		WindowShaders.set_param(sm, "glow_color", Decorations.metrics().get("glow_color", Color(0.3, 0.8, 1.0)))
 	else:
 		var std := cur as StandardMaterial3D
 		if std == null:

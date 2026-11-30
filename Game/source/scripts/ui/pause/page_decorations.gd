@@ -202,6 +202,8 @@ func _add_effect(fx: Dictionary, m: Dictionary) -> void:
 	menu.container.add_child(check)
 	check.toggled.connect(func(on: bool): _set_value("effect_" + kind, on))
 
+	if kind == "border":
+		_add_glow_color_row(m)
 	var duration_key := String(fx["duration"])
 	if duration_key == "":
 		return
@@ -312,3 +314,19 @@ func _add_button_states_row(m: Dictionary) -> void:
 	row.add_child(opt)
 	opt.item_selected.connect(func(i: int):
 		_set_value("button_states", float(opt.get_item_metadata(i))))
+
+## Couleur du liseré de « Glowing border » (uniform `glow_color` du shader).
+func _add_glow_color_row(m: Dictionary) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	menu.container.add_child(row)
+	row.add_child(menu.page_general._make_row_label("  Glow color"))
+	var btn := ColorPickerButton.new()
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.edit_alpha = false
+	btn.color = m.get("glow_color", Color(0.3, 0.8, 1.0)) as Color
+	btn.custom_minimum_size = Vector2(64, 30)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(btn)
+	btn.color_changed.connect(func(c: Color):
+		_set_value("glow_color", "#" + c.to_html(false)))

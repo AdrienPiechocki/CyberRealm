@@ -897,3 +897,27 @@ func test_menu_svg_wins_and_missing_falls_back() -> Variant:
 	if not _fail(r):
 		r = Runner.assert_true(after_delete != abs_path and after_delete != "", "fichier disparu : repli sur le défaut")
 	return r
+
+func test_glow_color_reaches_the_border_shader() -> Variant:
+	if FileAccess.file_exists("user://window_border.gdshader") \
+			or FileAccess.file_exists("res://user/window_border.gdshader"):
+		return true # le shader du joueur passe avant l'exemple
+	Decorations.set_overrides({"effect_border": true, "glow_color": "#ff8000"})
+	Decorations.load_config()
+	var build: Variant = _build_world()
+	if _fail(build):
+		Decorations.set_overrides({})
+		_reset_deco()
+		return build
+	var got: Variant = null
+	var titlebar := _quad().get_node_or_null("Titlebar") as MeshInstance3D
+	if titlebar != null and titlebar.material_override is ShaderMaterial:
+		got = (titlebar.material_override as ShaderMaterial).get_shader_parameter("glow_color")
+	_teardown()
+	Decorations.set_overrides({})
+	_reset_deco()
+	if got == null:
+		return "la barre de titre n'a pas le shader de bordure"
+	var c := Color(got) if got is Color else Color(got.x, got.y, got.z)
+	return Runner.assert_true(c.is_equal_approx(Color.from_string("#ff8000", Color.WHITE)),
+		"glow_color transmis au shader : %s" % str(got))

@@ -1,7 +1,8 @@
 // Exemple de shader de bordure : le motif du cadre, avec un liseré lumineux qui
 // parcourt le pourtour. Copier dans user://window_border.gdshader pour
 // l'activer ; le rechargement est à chaud. S'applique aux pièces du cadre ET à
-// la bande de titre.
+// la bande de titre. `glow_color` est rempli par le jeu (clé glow_color de
+// decorations.json, ou « Glow color » dans le menu pause).
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
 

@@ -54,6 +54,9 @@ static func default_metrics() -> Dictionary:
 		# window_open / window_close existe (voir windows/window_shaders.gd).
 		"transition_open_duration": 0.3,
 		"transition_close_duration": 0.3,
+		# Couleur du liseré des shaders de bordure qui déclarent `glow_color`
+		# (exemple livré : « Glowing border » du menu pause).
+		"glow_color": Color(0.3, 0.8, 1.0),
 		# Facteur de taille du décor 3D (cadre, barre, boutons, titre). Il
 		# multiplie l'échelle px → monde, pas les marges du 9-patch : le motif
 		# grossit sans être redécoupé ni déformé.

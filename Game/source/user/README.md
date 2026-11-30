@@ -497,7 +497,9 @@ shader declares them**:
   Deform in *window space* (`VERTEX.xy + part_offset`) so frame and content
   move together. The title text is hidden during a transition.
 - Border: `sampler2D border_texture`, `vec2 part_offset`, `vec2 piece_size`,
-  `vec2 window_half_size`. Use `TIME` for animation.
+  `vec2 window_half_size`, `vec3 glow_color` (the `glow_color` key of
+  `decorations.json`, or *Glow color* in the pause menu). Use `TIME` for
+  animation.
 
 Durations are set in `decorations.json`: `transition_open_duration` and
 `transition_close_duration` (seconds, default 0.3). Delete the file to go back
