@@ -6,7 +6,7 @@ const Config := preload("res://scripts/secondary_screen_config.gd")
 
 func test_screen_setting_normalise() -> Variant:
 	var s := Config.screen_setting({}, "DP-1")
-	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": [], "rects": [], "orientation": 0, "mode": ""}, "défaut : fond d'écran seul")
+	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": [], "rects": [], "orientation": 0, "mode": "", "gap": 4}, "défaut : fond d'écran seul")
 	if r is String: return r
 	s = Config.screen_setting({"DP-1": {"layout": "columns_2", "windows": [{"app_id": "mpv", "title": "a"}]}}, "DP-1")
 	r = Runner.assert_eq(s["windows"], [{"app_id": "mpv", "title": "a"}, {}], "case manquante complétée")
@@ -118,3 +118,21 @@ func test_orientation() -> Variant:
 	var top_left := Transform2D(t90["rotation"], t90["position"]) * Vector2.ZERO
 	return Runner.assert_true(top_left.distance_to(Vector2(0, 1080)) < 0.01, "90° : coin haut-gauche du contenu en bas à gauche")
 
+
+func test_espacement_reglable() -> Variant:
+	var size := Vector2(1920, 1080)
+	var r = Runner.assert_eq(Config.screen_setting({}, "DP-1")["gap"], int(Config.MARGIN), "défaut : MARGIN")
+	if r is String: return r
+	r = Runner.assert_eq(Config.screen_setting({"DP-1": {"gap": 500}}, "DP-1")["gap"], Config.GAP_MAX, "borné au maximum")
+	if r is String: return r
+	r = Runner.assert_eq(Config.screen_setting({"DP-1": {"gap": "large"}}, "DP-1")["gap"], int(Config.MARGIN), "illisible : défaut")
+	if r is String: return r
+	var s := Config.screen_setting({"DP-1": {"layout": "columns_2", "gap": 20}}, "DP-1")
+	var cells: Array = Config.setting_cells(s, size)
+	r = Runner.assert_eq(cells[0].position, Vector2(20, 20), "bord de 20 px")
+	if r is String: return r
+	r = Runner.assert_eq(cells[1].position.x - cells[0].end.x, 20.0, "20 px entre les fenêtres")
+	if r is String: return r
+	s = Config.screen_setting({"DP-1": {"layout": "columns_2", "gap": 0}}, "DP-1")
+	cells = Config.setting_cells(s, size)
+	return Runner.assert_eq(cells, [Rect2(0, 0, 960, 1080), Rect2(960, 0, 960, 1080)], "espacement nul : bord à bord")

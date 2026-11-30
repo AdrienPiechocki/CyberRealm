@@ -7,6 +7,7 @@ extends RefCounted
 ## Réglage (settings.json, clé "secondary_screens"), par nom d'écran DRM :
 ##   {"DP-1": {"layout": "columns_2", "windows": [{"app_id": "mpv", "title": "…"}, …]}}
 ## Disposition libre ("custom") : en plus "rects": [[x, y, w, h], …], fractions de l'écran.
+## Espacement : "gap": 4 (px de l'écran entre les fenêtres et au bord ; absent = MARGIN).
 ## Résolution : "mode": "1920x1080@60.00" (ou "1920x1080" ; absent = la plus grande),
 ## transmise au driver par CYBERREALM_KMS_SCREEN_MODES (modes_env).
 ## Une fenêtre est retrouvée par son app_id (et son titre s'il correspond
@@ -14,6 +15,9 @@ extends RefCounted
 
 const SETTINGS_KEY := "secondary_screens"
 const MARGIN := 4.0
+## Bornes de l'espacement réglable dans le menu (px de l'écran).
+const GAP_MIN := 0
+const GAP_MAX := 64
 ## Disposition libre : nombre maximal de fenêtres, et pas de la grille
 ## d'aimantation (fraction de l'écran).
 const MAX_CUSTOM_WINDOWS := 6
@@ -122,7 +126,15 @@ static func screen_setting(all: Dictionary, screen: String) -> Dictionary:
 	var mode := String(raw.get("mode", "")).strip_edges()
 	if not is_mode(mode):
 		mode = ""
-	return {"layout": layout, "windows": wins, "rects": rects, "orientation": orientation, "mode": mode}
+	return {"layout": layout, "windows": wins, "rects": rects, "orientation": orientation, "mode": mode,
+		"gap": gap_of(raw)}
+
+## Espacement d'un réglage brut, borné ; MARGIN si absent ou illisible.
+static func gap_of(raw: Dictionary) -> int:
+	var v = raw.get("gap", MARGIN)
+	if not (v is int or v is float):
+		return int(MARGIN)
+	return clampi(int(round(float(v))), GAP_MIN, GAP_MAX)
 
 ## Vrai pour "WxH" ou "WxH@Hz" (mode d'écran).
 static func is_mode(mode: String) -> bool:
@@ -154,8 +166,11 @@ static func rects_to_json(rects: Array) -> Array:
 			snappedf(r.size.x, 0.0001), snappedf(r.size.y, 0.0001)])
 	return out
 
-## Cases d'un réglage dans un écran de taille `size`, en pixels.
-static func setting_cells(setting: Dictionary, size: Vector2, margin: float = MARGIN) -> Array:
+## Cases d'un réglage dans un écran de taille `size`, en pixels. `margin` < 0 :
+## l'espacement du réglage ("gap").
+static func setting_cells(setting: Dictionary, size: Vector2, margin: float = -1.0) -> Array:
+	if margin < 0.0:
+		margin = float(setting.get("gap", MARGIN))
 	if setting.get("layout", "") != "custom":
 		return layout_cells(String(setting.get("layout", DEFAULT_LAYOUT)), size, margin)
 	var cells := []

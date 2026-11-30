@@ -189,11 +189,54 @@ func _add_secondary_screens() -> void:
 			_store_screen(screen, setting))
 		box.add_child(layout_opt)
 
+		if setting["layout"] != "wallpaper":
+			box.add_child(_gap_row(screen, setting))
+
 		if setting["layout"] == "custom":
 			_add_layout_editor(box, screen, setting, Vector2(sz))
 
 		for slot in setting["windows"].size():
 			box.add_child(_window_slot_option(screen, setting, slot, open))
+
+# Espacement entre les fenêtres (et au bord) d'un écran secondaire, en px de
+# l'écran. _store_screen reconstruit la page : pendant un glissement, on
+# n'enregistre qu'au relâchement, sinon la reconstruction couperait le geste ;
+# au clavier / à la manette (pas de glissement), chaque cran est enregistré.
+func _gap_row(screen: String, setting: Dictionary) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(menu.page_general._make_row_label("Window spacing"))
+	var slider := HSlider.new()
+	slider.min_value = ScreenConfig.GAP_MIN
+	slider.max_value = ScreenConfig.GAP_MAX
+	slider.step = 1
+	slider.value = int(setting["gap"])
+	slider.custom_minimum_size = Vector2(0, 30)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(slider)
+	var val := Label.new()
+	val.text = "%d px" % int(slider.value)
+	val.custom_minimum_size = Vector2(56, 0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.add_theme_font_size_override("font_size", 13)
+	val.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+	row.add_child(val)
+	var dragging := [false]
+	var store := func() -> void:
+		if int(slider.value) == int(setting["gap"]):
+			return
+		setting["gap"] = int(slider.value)
+		_store_screen(screen, setting)
+	slider.drag_started.connect(func(): dragging[0] = true)
+	slider.drag_ended.connect(func(_changed: bool):
+		dragging[0] = false
+		store.call())
+	slider.value_changed.connect(func(v: float):
+		val.text = "%d px" % int(v)
+		if not dragging[0]:
+			store.call())
+	return row
 
 # Résolution d'un écran secondaire : appliquée à chaud par le driver
 # (CYBERREALM_KMS_SCREEN_MODES, publiée par secondary_screens.gd). null si les
@@ -312,7 +355,8 @@ func _store_screen(screen: String, setting: Dictionary) -> void:
 		var old: Array = previous["windows"]
 		for i in range(wins.size(), old.size()):
 			wins.append(old[i])
-	var entry := {"layout": setting["layout"], "windows": wins, "orientation": int(setting.get("orientation", 0))}
+	var entry := {"layout": setting["layout"], "windows": wins, "orientation": int(setting.get("orientation", 0)),
+		"gap": int(setting.get("gap", ScreenConfig.MARGIN))}
 	if String(setting.get("mode", "")) != "":
 		entry["mode"] = String(setting["mode"])
 	# La disposition libre est gardée même sous une disposition prédéfinie :
