@@ -740,6 +740,12 @@ func _ready() -> void:
 	window_menu.action_share.connect(_on_window_menu_share)
 	window_menu.action_screenshot.connect(_on_window_menu_screenshot)
 	window_menu.action_quit.connect(_on_window_menu_quit)
+	window_menu.action_private.connect(_on_window_menu_private)
+	window_menu.action_orbit.connect(_on_window_menu_orbit)
+	window_menu.action_orbit_group.connect(_on_window_menu_orbit_group)
+	window_menu.action_send_to_screen.connect(_on_window_menu_send_to_screen)
+	window_menu.setup_states(capture_privacy.is_private, win3d.is_window_orbiting,
+		func() -> bool: return not secondary_screens.get_picker_screens().is_empty())
 	window_menu.menu_closed.connect(_on_window_menu_closed)
 	# Sélecteur de cible de capture OBS : ouvert quand portal-wlr signale une
 	# nouvelle source « Screen Capture (PipeWire) » (cyberrealm-capture-pending).
@@ -2063,6 +2069,22 @@ func _save_screenshot_img(img: Image, prefix: String) -> void:
 		return
 	_flash_screenshot()
 	_action_message("Screenshot saved: %s" % path.get_file() if saved else "Screenshot copied to the clipboard")
+
+# Privée / orbite : bascule sur place, le menu reste ouvert (le bouton affiche le nouvel état).
+func _on_window_menu_private(wid: int) -> void:
+	var priv: bool = capture_privacy.toggle(wid)
+	_action_message("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
+
+func _on_window_menu_orbit(wid: int) -> void:
+	_toggle_orbit(wid)
+
+func _on_window_menu_orbit_group(wid: int) -> void:
+	_toggle_orbit(wid, true)
+
+# Le sélecteur d'écran remplace le menu fenêtre (il reprend la souris à sa fermeture).
+func _on_window_menu_send_to_screen(wid: int) -> void:
+	window_menu.hide_menu()
+	_open_screen_picker(wid)
 
 func _on_window_menu_quit(wid: int) -> void:
 	compositor.close_window(wid)

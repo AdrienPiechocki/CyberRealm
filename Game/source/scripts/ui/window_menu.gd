@@ -10,6 +10,10 @@ signal action_find(window_id: int)
 signal action_pin(window_id: int)
 signal action_share(window_id: int)
 signal action_screenshot(window_id: int)
+signal action_private(window_id: int)
+signal action_orbit(window_id: int)
+signal action_orbit_group(window_id: int)
+signal action_send_to_screen(window_id: int)
 signal action_quit(window_id: int)
 signal menu_closed()
 
@@ -26,10 +30,16 @@ var _share_button: Button
 ## Session multijoueur en cours : le bouton SHARE n'existe qu'en session (aucun pair à qui partager en solo).
 var share_available := false
 var _grab_button: Button
+var _private_button: Button
+var _orbit_button: Button
+var _send_button: Button
 
 var _get_texture_func: Callable # Callable(window_id) -> Texture2D
 var _get_shared_func: Callable # Callable(window_id) -> bool
 var _get_grabbed_id_func: Callable # Callable() -> int (wid du grab en cours, -1 sinon)
+var _get_private_func: Callable # Callable(window_id) -> bool (noire dans le partage d'écran)
+var _get_orbiting_func: Callable # Callable(window_id) -> bool (suit le joueur)
+var _get_screens_func: Callable # Callable() -> bool (au moins un écran secondaire branché)
 
 var _preview_box: Control = null
 
@@ -82,6 +92,12 @@ func setup(compositor_ref: WlrCompositor, get_texture: Callable, get_shared: Cal
 	_get_shared_func = get_shared
 	_get_grabbed_id_func = get_grabbed_id
 
+## États affichés sur les boutons PRIVATE / ORBIT, et présence du bouton SEND TO SCREEN.
+func setup_states(get_private: Callable, get_orbiting: Callable, has_screens: Callable) -> void:
+	_get_private_func = get_private
+	_get_orbiting_func = get_orbiting
+	_get_screens_func = has_screens
+
 func _apply_styling() -> void:
 	theme = UITheme.theme
 	set_meta("ui_class", "menu-panel window-menu")
@@ -99,6 +115,10 @@ func _build_action_buttons() -> void:
 		{"label": "HIDE/SHOW", "signal": "action_toggle_hide"},
 		{"label": "PIN", "signal": "action_pin"},
 		{"label": "SHARE", "signal": "action_share"},
+		{"label": "PRIVATE", "signal": "action_private"},
+		{"label": "ORBIT", "signal": "action_orbit"},
+		{"label": "ORBIT GROUP", "signal": "action_orbit_group"},
+		{"label": "SEND TO SCREEN", "signal": "action_send_to_screen"},
 		{"label": "SCREENSHOT", "signal": "action_screenshot"},
 		{"label": "FIND", "signal": "action_find"},
 		{"label": "QUIT", "signal": "action_quit"},
@@ -120,6 +140,12 @@ func _build_action_buttons() -> void:
 			btn.visible = share_available
 		elif sig_name == "action_grab":
 			_grab_button = btn
+		elif sig_name == "action_private":
+			_private_button = btn
+		elif sig_name == "action_orbit":
+			_orbit_button = btn
+		elif sig_name == "action_send_to_screen":
+			_send_button = btn
 		actions_container.add_child(btn)
 		action_buttons.append(btn)
 
@@ -153,6 +179,17 @@ func _on_action(sig_name: String) -> void:
 				return
 			action_share.emit(selected_window_id)
 			_update_share_label()
+		"action_private":
+			action_private.emit(selected_window_id)
+			_update_state_labels()
+		"action_orbit":
+			action_orbit.emit(selected_window_id)
+			_update_state_labels()
+		"action_orbit_group":
+			action_orbit_group.emit(selected_window_id)
+			_update_state_labels()
+		"action_send_to_screen":
+			action_send_to_screen.emit(selected_window_id)
 		"action_quit":
 			action_quit.emit(selected_window_id)
 			# Rafraîchir après un court délai pour laisser le temps au client de fermer
@@ -173,6 +210,9 @@ func show_menu() -> void:
 		var grabbed_id := int(_get_grabbed_id_func.call())
 		if grabbed_id != -1:
 			selected_window_id = grabbed_id
+	# SEND TO SCREEN seulement si un écran secondaire est branché (session KMS).
+	if _send_button != null:
+		_send_button.visible = _get_screens_func.is_valid() and bool(_get_screens_func.call())
 	_refresh_tabs()
 	#Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -277,11 +317,13 @@ func _update_preview() -> void:
 		preview_rect.texture = null
 		_update_share_label()
 		_update_grab_label()
+		_update_state_labels()
 		return
 	var tex: Texture2D = _get_texture_func.call(selected_window_id)
 	preview_rect.texture = tex
 	_update_share_label()
 	_update_grab_label()
+	_update_state_labels()
 
 func refresh_preview() -> void:
 	if visible:
@@ -293,6 +335,15 @@ func _update_grab_label() -> void:
 		return
 	var grabbed: bool = int(_get_grabbed_id_func.call()) == selected_window_id
 	_grab_button.text = "GRAB: ON" if grabbed else "GRAB: OFF"
+
+# Affiche l'état privé / orbite de la fenêtre sélectionnée (toggles ON/OFF).
+func _update_state_labels() -> void:
+	if selected_window_id == -1:
+		return
+	if _private_button != null and _get_private_func.is_valid():
+		_private_button.text = "PRIVATE: ON" if bool(_get_private_func.call(selected_window_id)) else "PRIVATE: OFF"
+	if _orbit_button != null and _get_orbiting_func.is_valid():
+		_orbit_button.text = "ORBIT: ON" if bool(_get_orbiting_func.call(selected_window_id)) else "ORBIT: OFF"
 
 # Affiche l'état de partage (« screenshare ») de la fenêtre sélectionnée.
 func _update_share_label() -> void:
