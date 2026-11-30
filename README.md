@@ -146,8 +146,11 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   focus mode (dead keys, AZERTY). The game is frozen meanwhile; move the mouse
   back through the shared edge, or, in Tab mode, press Super+Tab (`layer_interact`) —
   it also leaves Tab mode, back to the camera; in focus mode Super+Tab is just a
-  key for the window, the edge is the way back. Opening a menu, locking the session
-  or a pop-up of the game brings the pointer back automatically.
+  key for the window, the edge is the way back — but Super+F (`focus_window`)
+  still leaves focus mode from there. The game's menus (pause, window
+  menu, Super+M…) free the mouse too: it can go to every screen while they are
+  open. Locking the session, or an overlay or the chat taking the keyboard,
+  brings the pointer back automatically.
 - **Session restore** — the apps still open when you quit the game come back
   by themselves at the next launch, each window at its place (position,
   orientation, the size you gave it, hidden / pinned / `force_game` state).

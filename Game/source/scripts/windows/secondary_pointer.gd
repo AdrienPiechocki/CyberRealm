@@ -12,7 +12,9 @@ extends Node
 ## revenant par un bord donnant sur l'écran du jeu, la souris y est replacée et
 ## retrouve son mode. Pendant ce temps le jeu est gelé (wayland_room, player.gd).
 ##
-## Créé par wayland_room.gd ; handle_input() est appelé en tête de son _input.
+## Créé par wayland_room.gd et placé en dernier enfant de la racine : son _input
+## passe avant celui des menus du jeu et de la scène. Les menus restent utilisables :
+## la souris libre (menu ouvert, mode Tab, mode focus) peut aller sur tous les écrans.
 
 const Config := preload("res://scripts/secondary_screen_config.gd")
 const BTN_LEFT := 0x110
@@ -41,9 +43,14 @@ func _process(_delta: float) -> void:
 		return
 	if active:
 		if not can_leave.call():
-			leave_to_game() # un menu s'est ouvert, la session s'est verrouillée…
-		else:
-			_update_hover() # la fenêtre sous le pointeur peut changer sans que la souris bouge
+			leave_to_game() # session verrouillée, overlay qui prend le clavier…
+			return
+		# Un menu du jeu s'est ouvert ou fermé entre-temps (manette, clavier) et a changé le mode de la souris :
+		# c'est celui à rendre au retour ; ici elle reste capturée.
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			_prev_mouse_mode = Input.mouse_mode
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_update_hover() # la fenêtre sous le pointeur peut changer sans que la souris bouge
 		return
 	if not can_leave.call() or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
 			or Input.get_mouse_button_mask() != 0:
@@ -100,6 +107,10 @@ func leave_to_game(game_pos = null) -> void:
 	if focus != null and focus.is_active() and not focus.is_remote() and focus.get_focus_window_id() != -1:
 		compositor.set_window_keyboard_focus(focus.get_focus_window_id())
 
+func _input(event: InputEvent) -> void:
+	if handle_input(event):
+		get_viewport().set_input_as_handled()
+
 ## Événement d'entrée pendant que le pointeur est sur un écran secondaire : renvoie
 ## true s'il est consommé (toujours, sauf le clavier sans fenêtre cliquée).
 func handle_input(event: InputEvent) -> bool:
@@ -132,6 +143,12 @@ func handle_input(event: InputEvent) -> bool:
 		# la fenêtre cliquée) : on revient par le bord de l'écran.
 		if key.pressed and not key.echo and InputMap.event_is_action(key, "layer_interact", true) \
 				and not (focus != null and focus.is_active()):
+			leave_to_game(_left_at)
+			return true
+		# Super+F (focus_window) en mode focus : quitte le focus. Même principe : le pointeur revient sur
+		# l'écran du jeu, puis wayland_room._process voit l'appui et sort du mode focus.
+		if key.pressed and not key.echo and InputMap.event_is_action(key, "focus_window", true) \
+				and focus != null and focus.is_active():
 			leave_to_game(_left_at)
 			return true
 		if _keyboard_wid == -1:

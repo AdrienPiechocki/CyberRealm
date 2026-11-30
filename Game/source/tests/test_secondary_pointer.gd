@@ -142,3 +142,26 @@ func test_super_tab_sans_effet_en_mode_focus() -> Variant:
 	p.leave_to_game()
 	p.queue_free()
 	return r
+
+func test_super_f_quitte_le_focus() -> Variant:
+	var p := _pointer()
+	p.focus.on = true
+	p._enter("DP-1", Vector2(500, 500))
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	var k := InputEventKey.new()
+	k.physical_keycode = KEY_F
+	k.meta_pressed = true
+	k.pressed = true
+	var r = Runner.assert_true(InputMap.event_is_action(k, "focus_window", true), "Super+F = focus_window")
+	if r is String: return r
+	r = Runner.assert_eq([p.handle_input(k), p.active, p.focus.input.keys], [true, false, []],
+		"mode focus : retour en jeu (sortie du focus par wayland_room), touche non envoyée")
+	if r is String: return r
+	# Hors mode focus, Super+F est une touche pour la fenêtre.
+	p.focus.on = false
+	p._enter("DP-1", Vector2(500, 500))
+	r = Runner.assert_eq([p.handle_input(k), p.active, p.focus.input.keys.size()], [true, true, 1], "hors focus : touche pour la fenêtre")
+	p.leave_to_game()
+	p.queue_free()
+	return r

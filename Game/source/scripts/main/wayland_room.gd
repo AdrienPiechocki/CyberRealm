@@ -574,7 +574,10 @@ func _ready() -> void:
 	secondary_pointer.player = player
 	secondary_pointer.can_leave = _pointer_can_leave
 	secondary_pointer.process_mode = Node.PROCESS_MODE_ALWAYS
-	add_child(secondary_pointer)
+	# Dernier enfant de la racine : son _input passe AVANT celui des menus du jeu (GameMenu remet la souris
+	# visible à chaque mouvement) et de la scène ; il suit la vie de la salle.
+	get_tree().root.add_child.call_deferred(secondary_pointer)
+	tree_exiting.connect(secondary_pointer.queue_free)
 	compositor.window_unmapped.connect(secondary_pointer.on_window_unmapped)
 
 	# Disposition des fenêtres retrouvée d'une session à l'autre (scripts/main/window_layouts.gd).
@@ -1675,11 +1678,6 @@ func _input(event: InputEvent) -> void:
 	if pause_menu.visible:
 		return
 
-	# Souris sur un écran secondaire : souris et clavier vont à ses fenêtres (secondary_pointer.gd).
-	if secondary_pointer != null and secondary_pointer.handle_input(event):
-		get_viewport().set_input_as_handled()
-		return
-
 	# Session verrouillée : tout le clavier part vers le lockscreen (le
 	# champ password de quickshell), aucun bind du jeu ne doit répondre.
 	if layers.is_locked():
@@ -2367,13 +2365,12 @@ func _toggle_pin_zoom() -> void:
 	if pins.zooming != was:
 		_action_message("Picture-in-picture zoom on" if pins.zooming else "Picture-in-picture zoom off")
 
-# La souris peut-elle quitter l'écran du jeu (ou y rester ailleurs) : aucun menu,
-# pas verrouillé, pas de saisie, pas de loupe ni de vue libre.
+# La souris peut-elle quitter l'écran du jeu (ou y rester ailleurs) : dès qu'elle est
+# libre, menus du jeu compris ; pas en session verrouillée, ni quand un overlay ou
+# le chat tient le clavier, ni pendant la loupe ou la vue libre.
 func _pointer_can_leave() -> bool:
-	return not (pause_menu.visible or window_menu.visible or radial_menu.visible or capture_selector.visible
-		or screen_picker.visible or tutorial.visible or keyboard.visible or layers.is_locked()
-		or layers.keyboard_busy() or chat_box.is_typing() or pins.zooming or player.freecam_active
-		or (file_share != null and file_share.is_modal_open()) or player.input_locked)
+	return not (layers.is_locked() or layers.keyboard_busy() or chat_box.is_typing() or pins.zooming
+		or player.freecam_active)
 
 func _toggle_orbit(id: int) -> void:
 	var on: bool = win3d.toggle_orbit(id)
