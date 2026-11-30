@@ -36,6 +36,40 @@ const LAYOUTS := [
 ]
 const DEFAULT_LAYOUT := "wallpaper"
 
+## Orientation de l'écran : rotation physique de l'écran, en degrés dans le sens
+## horaire (comme l'écran qu'on tourne de la main). Le contenu est tourné en sens
+## inverse pour rester droit.
+const ORIENTATIONS := [
+	{"degrees": 0, "label": "Landscape"},
+	{"degrees": 90, "label": "Portrait (screen turned right)"},
+	{"degrees": 270, "label": "Portrait (screen turned left)"},
+	{"degrees": 180, "label": "Landscape (upside down)"},
+]
+
+static func is_orientation(degrees: int) -> bool:
+	for o in ORIENTATIONS:
+		if o["degrees"] == degrees:
+			return true
+	return false
+
+## Taille logique (contenu droit) d'un écran de taille physique `size`.
+static func oriented_size(size: Vector2i, degrees: int) -> Vector2i:
+	return Vector2i(size.y, size.x) if degrees == 90 or degrees == 270 else size
+
+## Placement du contenu (taille logique) dans l'écran physique : {rotation
+## (radians, pour CanvasItem.rotation), position (coin haut-gauche du contenu,
+## en pixels physiques)}. Écran tourné à droite : son ancien bord gauche est en
+## haut, le haut du contenu va donc sur le bord gauche physique.
+static func orientation_transform(physical: Vector2, degrees: int) -> Dictionary:
+	match degrees:
+		90:
+			return {"rotation": -PI / 2.0, "position": Vector2(0, physical.y)}
+		270:
+			return {"rotation": PI / 2.0, "position": Vector2(physical.x, 0)}
+		180:
+			return {"rotation": PI, "position": physical}
+	return {"rotation": 0.0, "position": Vector2.ZERO}
+
 static func layout_count(layout: String) -> int:
 	for l in LAYOUTS:
 		if l["id"] == layout:
@@ -80,7 +114,10 @@ static func screen_setting(all: Dictionary, screen: String) -> Dictionary:
 			wins.append({"app_id": String(w["app_id"]), "title": String(w.get("title", ""))})
 		else:
 			wins.append({})
-	return {"layout": layout, "windows": wins, "rects": rects}
+	var orientation := int(raw.get("orientation", 0))
+	if not is_orientation(orientation):
+		orientation = 0
+	return {"layout": layout, "windows": wins, "rects": rects, "orientation": orientation}
 
 ## Rectangles normalisés (0..1) pour settings.json : [[x, y, w, h], …].
 static func rects_to_json(rects: Array) -> Array:

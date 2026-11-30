@@ -41,7 +41,8 @@ var _sizes: Dictionary = {}
 # Délai avant de redemander la taille à un client qui ne l'a pas prise.
 const RESIZE_RETRY_MS := 1000
 
-# Un écran : {name, index, window: Window, wallpaper: TextureRect, slots: Control,
+# Un écran : {name, index, window: Window, viewport: SubViewport (contenu droit),
+# view: TextureRect (le contenu tourné selon orientation), wallpaper: TextureRect, slots: Control,
 # setting: {layout, windows}, rects: [TextureRect], ids: [window id ou -1]}
 var _screens: Array = []
 var _settings: Dictionary = {}
@@ -98,8 +99,8 @@ func start_capture_outputs() -> void:
 	if not compositor or not compositor.has_method("add_screen_output"):
 		return
 	for scr in _screens:
-		var w: Window = scr["window"]
-		scr["output"] = compositor.add_screen_output(scr["name"], w.size.x, w.size.y)
+		var size := _logical_size(scr)
+		scr["output"] = compositor.add_screen_output(scr["name"], size.x, size.y)
 	process_mode = Node.PROCESS_MODE_ALWAYS # la capture continue menu pause ouvert
 
 ## Cibles du sélecteur de capture : [{label, choice}].
@@ -130,23 +131,41 @@ func _create_screen(index: int, screen_name: String) -> void:
 	w.initial_position = Window.WINDOW_INITIAL_POSITION_CENTER_OTHER_SCREEN
 	w.size = DisplayServer.screen_get_size(index)
 
+	# Contenu droit (taille logique) dans un SubViewport, affiché tourné selon
+	# l'orientation de l'écran : la disposition, la taille des fenêtres et la
+	# capture d'écran restent dans le sens de lecture.
+	var vp := SubViewport.new()
+	vp.size = w.size
+	vp.disable_3d = true
+	vp.gui_disable_input = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	w.add_child(vp)
+	var view := TextureRect.new()
+	view.texture = vp.get_texture()
+	view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	view.stretch_mode = TextureRect.STRETCH_SCALE
+	view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST # quarts de tour : pixels 1:1
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view.size = Vector2(w.size)
+	w.add_child(view)
+
 	var bg := ColorRect.new()
 	bg.color = Color.BLACK
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	w.add_child(bg)
+	vp.add_child(bg)
 
 	var wallpaper := TextureRect.new()
 	wallpaper.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wallpaper.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	wallpaper.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	wallpaper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	w.add_child(wallpaper)
+	vp.add_child(wallpaper)
 
 	var slots := Control.new()
 	slots.set_anchors_preset(Control.PRESET_FULL_RECT)
 	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	w.add_child(slots)
+	vp.add_child(slots)
 
 	add_child(w)
 	w.visible = true
@@ -155,10 +174,27 @@ func _create_screen(index: int, screen_name: String) -> void:
 		push_warning("secondary_screens: pas de fenêtre native sur l'écran %s" % screen_name)
 		w.queue_free()
 		return
-	var scr := {"name": screen_name, "index": index, "window": w, "wallpaper": wallpaper,
-		"slots": slots, "setting": {}, "rects": [], "ids": [], "output": -1}
-	w.size_changed.connect(func(): _layout_screen(scr))
+	var scr := {"name": screen_name, "index": index, "window": w, "viewport": vp, "view": view,
+		"orientation": 0, "wallpaper": wallpaper, "slots": slots, "setting": {}, "rects": [],
+		"ids": [], "output": -1}
+	w.size_changed.connect(func(): _apply_orientation(scr))
 	_screens.append(scr)
+
+# Taille du contenu droit : celle de l'écran, largeur et hauteur échangées en portrait.
+func _logical_size(scr: Dictionary) -> Vector2i:
+	return Config.oriented_size(Vector2i(scr["window"].size), int(scr["orientation"]))
+
+func _apply_orientation(scr: Dictionary) -> void:
+	var w: Window = scr["window"]
+	var logical := _logical_size(scr)
+	var vp: SubViewport = scr["viewport"]
+	vp.size = logical
+	var view: TextureRect = scr["view"]
+	var t := Config.orientation_transform(Vector2(w.size), int(scr["orientation"]))
+	view.size = Vector2(logical)
+	view.rotation = t["rotation"]
+	view.position = t["position"]
+	_layout_screen(scr)
 
 func _queue_refresh() -> void:
 	if _refresh_queued:
@@ -175,11 +211,14 @@ func _refresh() -> void:
 	var targets := {} # id -> taille de sa case
 	for scr in _screens:
 		var setting := Config.screen_setting(_settings, scr["name"])
+		if int(setting["orientation"]) != int(scr["orientation"]):
+			scr["orientation"] = setting["orientation"]
+			_apply_orientation(scr)
 		if setting != scr["setting"]:
 			scr["setting"] = setting
 			_rebuild_slots(scr)
 		scr["ids"] = Config.match_windows(setting["windows"], open)
-		var cells := Config.setting_cells(setting, Vector2(scr["window"].size))
+		var cells := Config.setting_cells(setting, Vector2(_logical_size(scr)))
 		for i in scr["rects"].size():
 			var id: int = scr["ids"][i]
 			var rect: TextureRect = scr["rects"][i]
@@ -313,8 +352,7 @@ func _rebuild_slots(scr: Dictionary) -> void:
 	_layout_screen(scr)
 
 func _layout_screen(scr: Dictionary) -> void:
-	var w: Window = scr["window"]
-	var cells := Config.setting_cells(scr["setting"], Vector2(w.size))
+	var cells := Config.setting_cells(scr["setting"], Vector2(_logical_size(scr)))
 	for i in mini(cells.size(), scr["rects"].size()):
 		var rect: TextureRect = scr["rects"][i]
 		rect.position = cells[i].position
@@ -403,7 +441,9 @@ func _process(_delta: float) -> void:
 		scr["idle"] = idle
 
 func _present_screen(scr: Dictionary) -> void:
-	var w: Window = scr["window"]
+	# Le contenu droit (SubViewport), pas la fenêtre tournée : la capture d'un écran
+	# en portrait est en portrait.
+	var w: SubViewport = scr["viewport"]
 	var now := Time.get_ticks_msec()
 	if scr.get("in_flight", 0) >= MAX_READBACKS_IN_FLIGHT:
 		# Relecture jamais rendue (callback perdu) : on ne bloque pas la capture pour toujours.
@@ -444,8 +484,8 @@ func _private_masks(scr: Dictionary, frame_size: Vector2) -> Array:
 	var out := []
 	if privacy == null:
 		return out
-	var w: Window = scr["window"]
-	var k := frame_size / Vector2(maxi(w.size.x, 1), maxi(w.size.y, 1))
+	var logical := _logical_size(scr)
+	var k := frame_size / Vector2(maxi(logical.x, 1), maxi(logical.y, 1))
 	for i in mini(scr["ids"].size(), scr["rects"].size()):
 		var id: int = scr["ids"][i]
 		var rect: TextureRect = scr["rects"][i]

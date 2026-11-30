@@ -157,8 +157,19 @@ func _add_secondary_screens() -> void:
 	for i in names.size():
 		var screen: String = names[i]
 		var setting := ScreenConfig.screen_setting(all, screen)
-		var sz := DisplayServer.screen_get_size(i + 1)
+		var sz := ScreenConfig.oriented_size(DisplayServer.screen_get_size(i + 1), setting["orientation"])
 		box.add_child(menu._make_row_label("Second screen: %s  (%dx%d)" % [screen, sz.x, sz.y]))
+
+		var orient_opt := _option()
+		for o in ScreenConfig.ORIENTATIONS:
+			orient_opt.add_item(o["label"])
+			orient_opt.set_item_metadata(orient_opt.item_count - 1, int(o["degrees"]))
+			if o["degrees"] == setting["orientation"]:
+				orient_opt.selected = orient_opt.item_count - 1
+		orient_opt.item_selected.connect(func(idx: int):
+			setting["orientation"] = int(orient_opt.get_item_metadata(idx))
+			_store_screen(screen, setting))
+		box.add_child(orient_opt)
 
 		var layout_opt := _option()
 		for l in ScreenConfig.LAYOUTS:
@@ -266,7 +277,7 @@ func _store_screen(screen: String, setting: Dictionary) -> void:
 		var old: Array = previous["windows"]
 		for i in range(wins.size(), old.size()):
 			wins.append(old[i])
-	var entry := {"layout": setting["layout"], "windows": wins}
+	var entry := {"layout": setting["layout"], "windows": wins, "orientation": int(setting.get("orientation", 0))}
 	# La disposition libre est gardée même sous une disposition prédéfinie :
 	# y revenir la retrouve.
 	if setting["layout"] == "custom" and not setting.get("rects", []).is_empty():

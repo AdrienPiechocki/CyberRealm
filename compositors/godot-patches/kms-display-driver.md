@@ -104,6 +104,9 @@ dans l'ordre des index) ; `CYBERREALM_KMS_SECONDARY_SCREENS=0` les ignore. Écra
 
 Côté jeu : `Game/source/scripts/windows/secondary_screens.gd` (fond d'écran = layer wlr background du
 compositeur, + 1 à 4 fenêtres en miroir), réglé dans menu pause > Graphics > Display.
+Orientation (paysage, portrait tourné à droite/gauche, retourné) : gérée côté jeu, wsi_display n'offrant que
+la transformation identité. Le contenu est rendu droit dans un SubViewport à la taille logique puis affiché
+tourné dans la fenêtre native ; dispositions, taille des fenêtres et capture restent dans le sens de lecture.
 Partage d'écran : chaque écran secondaire a un output headless « SCREEN-<nom> » dans le compositeur,
 annoncé au seul xdg-desktop-portal-wlr (filtre de globals) ; le sélecteur de capture propose
 « SCREEN <nom> » (choix `screen:SCREEN-<nom>`), alimenté par relecture du viewport de sa fenêtre.

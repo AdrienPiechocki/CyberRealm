@@ -6,7 +6,7 @@ const Config := preload("res://scripts/secondary_screen_config.gd")
 
 func test_screen_setting_normalise() -> Variant:
 	var s := Config.screen_setting({}, "DP-1")
-	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": [], "rects": []}, "défaut : fond d'écran seul")
+	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": [], "rects": [], "orientation": 0}, "défaut : fond d'écran seul")
 	if r is String: return r
 	s = Config.screen_setting({"DP-1": {"layout": "columns_2", "windows": [{"app_id": "mpv", "title": "a"}]}}, "DP-1")
 	r = Runner.assert_eq(s["windows"], [{"app_id": "mpv", "title": "a"}, {}], "case manquante complétée")
@@ -83,3 +83,28 @@ func test_presets_et_libre() -> Variant:
 	if r is String: return r
 	var json := Config.rects_to_json([Rect2(0.1, 0.2, 0.3, 0.4)])
 	return Runner.assert_eq(Config.screen_setting({"s": {"layout": "custom", "rects": json}}, "s")["rects"], [Rect2(0.1, 0.2, 0.3, 0.4)], "aller-retour JSON")
+
+func test_orientation() -> Variant:
+	var r = Runner.assert_eq(Config.oriented_size(Vector2i(1920, 1080), 90), Vector2i(1080, 1920), "portrait : taille inversée")
+	if r is String: return r
+	r = Runner.assert_eq(Config.oriented_size(Vector2i(1920, 1080), 180), Vector2i(1920, 1080), "180° : même taille")
+	if r is String: return r
+	r = Runner.assert_eq(Config.screen_setting({"s": {"orientation": 45}}, "s")["orientation"], 0, "orientation invalide -> 0")
+	if r is String: return r
+	# Le contenu (taille logique) tourné et placé doit recouvrir exactement l'écran physique.
+	var phys := Vector2(1920, 1080)
+	for o in Config.ORIENTATIONS:
+		var logical := Vector2(Config.oriented_size(Vector2i(phys), o["degrees"]))
+		var t := Config.orientation_transform(phys, o["degrees"])
+		var xf := Transform2D(t["rotation"], t["position"])
+		var box := Rect2(xf * Vector2.ZERO, Vector2.ZERO)
+		for c in [Vector2(logical.x, 0), logical, Vector2(0, logical.y)]:
+			box = box.expand(xf * c)
+		r = Runner.assert_true(box.position.distance_to(Vector2.ZERO) < 0.01 and box.size.distance_to(phys) < 0.01,
+			"%d° : contenu sur tout l'écran (%s)" % [o["degrees"], box])
+		if r is String: return r
+	# Écran tourné à droite : le haut du contenu sur le bord gauche physique.
+	var t90 := Config.orientation_transform(phys, 90)
+	var top_left := Transform2D(t90["rotation"], t90["position"]) * Vector2.ZERO
+	return Runner.assert_true(top_left.distance_to(Vector2(0, 1080)) < 0.01, "90° : coin haut-gauche du contenu en bas à gauche")
+
