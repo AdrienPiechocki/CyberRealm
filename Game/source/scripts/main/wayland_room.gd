@@ -947,7 +947,8 @@ func _ready() -> void:
 	lan.discovery_results.connect(pause_menu.set_lan_discovery_results)
 	lan.pin_changed.connect(pause_menu.set_lan_pin)
 	lan.windows_provider = win3d.get_windows_state
-	lan.windows_moving_provider = win3d.is_window_interacting
+	# Fenêtres en orbite : elles bougent avec le joueur, envoyées à la cadence d'un déplacement.
+	lan.windows_moving_provider = func() -> bool: return win3d.is_window_interacting() or win3d.orbit.is_moving()
 	lan.window_image_provider = win3d.get_window_image
 	lan.window_version_provider = win3d.get_window_texture_version
 	lan.compositor = win3d.compositor
@@ -1410,6 +1411,12 @@ func _process(delta: float) -> void:
 				var priv: bool = capture_privacy.toggle(pid)
 				chat_box.add_system("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
 			return
+		# Orbite de la fenêtre focalisée autour du joueur, locale seulement.
+		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("orbit_window", true):
+			var oid: int = focus.get_focus_window_id()
+			if oid != -1:
+				_toggle_orbit(oid)
+			return
 		# Fenêtre focalisée sur un écran secondaire (session KMS), locale seulement.
 		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("send_to_screen", true):
 			var sid: int = focus.get_focus_window_id()
@@ -1532,6 +1539,13 @@ func _process(delta: float) -> void:
 		if target.has("local"):
 			var priv: bool = capture_privacy.toggle(target["local"])
 			chat_box.add_system("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
+			return
+
+	# Super+O en visant une fenêtre LOCALE → orbite : elle suit la position du joueur, pas sa rotation.
+	if Input.is_action_just_pressed("orbit_window", true) and not interact_mode_active:
+		var target := _raycast_window_target(_aim_pos())
+		if target.has("local"):
+			_toggle_orbit(target["local"])
 			return
 
 	# Super+M en visant une fenêtre LOCALE → l'afficher sur un écran secondaire (session KMS).
@@ -2267,6 +2281,10 @@ func _cleanup_stale_user_files() -> void:
 		if (f.begins_with("avatar_peer_") and f.ends_with(".scn")) \
 				or (f.begins_with("share_receiver_") and f.ends_with(".png")):
 			dir.remove(f)
+
+func _toggle_orbit(id: int) -> void:
+	var on: bool = win3d.toggle_orbit(id)
+	chat_box.add_system("Window follows you" if on else "Window stays in place")
 
 # ── Envoi d'une fenêtre sur un écran secondaire (bind send_to_screen) ──
 

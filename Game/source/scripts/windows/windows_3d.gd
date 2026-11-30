@@ -258,11 +258,13 @@ const GrabModule := preload("res://scripts/windows/windows_3d/grab.gd")
 const SnapModule := preload("res://scripts/windows/windows_3d/snap.gd")
 const SortingModule := preload("res://scripts/windows/windows_3d/sorting.gd")
 const AlphaModule := preload("res://scripts/windows/windows_3d/alpha.gd")
+const OrbitModule := preload("res://scripts/windows/windows_3d/orbit.gd")
 var pointer: PointerModule = null
 var grab: GrabModule = null
 var snap: SnapModule = null
 var sorting: SortingModule = null
 var alpha: AlphaModule = null
+var orbit: OrbitModule = null
 
 func _init() -> void:
 	pointer = PointerModule.new()
@@ -285,6 +287,10 @@ func _init() -> void:
 	alpha.name = "Alpha"
 	alpha.w3d = self
 	add_child(alpha)
+	orbit = OrbitModule.new()
+	orbit.name = "Orbit"
+	orbit.w3d = self
+	add_child(orbit)
 
 func setup(compositor_ref: WlrCompositor, player_ref: Node3D) -> void:
 	compositor = compositor_ref
@@ -777,6 +783,7 @@ func on_window_unmapped(id: int) -> void:
 		snapshot = snap[0]
 		snapshot_rid = snap[1]
 	snap._erase_window_state(id)
+	orbit.forget(id)
 	if quads.has(id):
 		var quad = quads[id]
 		if is_instance_valid(quad):
@@ -1153,6 +1160,13 @@ func set_window_translucent(wid: int, translucent: bool) -> void:
 
 func toggle_grab_window(wid: int, at_spawn_distance := false) -> void:
 	grab.toggle_grab_window(wid, at_spawn_distance)
+
+## Fenêtre en orbite du joueur (suit sa position, pas sa rotation) : bascule, renvoie le nouvel état.
+func toggle_orbit(wid: int) -> bool:
+	return orbit.toggle(wid)
+
+func is_window_orbiting(wid: int) -> bool:
+	return orbit.is_orbiting(wid)
 
 func toggle_group_grab(wid: int) -> void:
 	grab.toggle_group_grab(wid)

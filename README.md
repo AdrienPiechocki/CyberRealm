@@ -113,6 +113,11 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   choice is remembered per app (`user://private_apps.json`): all its windows,
   every session. The mask is the window's area on screen, so whatever passes in
   front of it is blacked out as well. LAN window sharing (Super+S) is separate.
+- **Orbit** (`orbit_window`, Super+O on the aimed or focused window) — the
+  window follows your position (walking, jumping) but not your rotation: it
+  keeps its orientation and you can turn around it. Moving or resizing it
+  sets where it stays relative to you; Super+O again leaves it in place.
+  Not kept across sessions.
 - **Send to a secondary screen** (`send_to_screen`, Super+M on the aimed or
   focused window, KMS session with several screens) — a menu picks the screen,
   then the place in its layout (a preview shows the boxes); the window is
