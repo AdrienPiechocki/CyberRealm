@@ -45,7 +45,8 @@ class FakeComp extends Node:
 	var ppids: Dictionary = {}       # pid -> ppid
 	var routed: Array = []
 	var audio: Array = []
-	var pcm: Dictionary = {}
+	var pcm: Dictionary = {}         # pid -> PCM de tous ses flux de sortie
+	var direct: Array = []           # PIDs dont le flux sonore joue directement (pas vers la sortie muette)
 	var sink_calls: Array = []
 	var targets: Array = []
 	var encoded: Array = []
@@ -59,7 +60,11 @@ class FakeComp extends Node:
 	func audio_routed_pids() -> PackedInt32Array: return PackedInt32Array(routed)
 	func audio_pids() -> PackedInt32Array: return PackedInt32Array(audio)
 	func audio_drain_pcm() -> Dictionary:
-		var d := pcm
+		var spatial := {}
+		for pid in pcm:
+			if routed.has(pid) and not direct.has(pid):
+				spatial[pid] = pcm[pid]
+		var d := {"all": pcm, "spatial": spatial}
 		pcm = {}
 		return d
 	func audio_encode(key: int, _f: PackedVector2Array) -> Array: encoded.append(key); return [PackedByteArray([1])]
@@ -155,6 +160,24 @@ func test_only_routed_apps_are_replayed_from_their_window():
 	r = Runner.assert_true(p is AudioStreamPlayer3D and p.get_parent() == wa.win3d.quads[1], "son joué depuis le quad de la fenêtre")
 	if r is String: _cleanup(); return r
 	r = Runner.assert_true(not wa._players.has("l:2"), "app non redirigée jamais rejouée (pas de double son)")
+	_cleanup()
+	return r
+
+func test_direct_stream_of_routed_app_not_replayed():
+	# Vesktop : un flux vers la sortie muette (sons de l'interface), la voix directement vers le casque choisi dans
+	# Discord. L'app est « routée » mais le son capturé ici vient du flux direct : ne pas le rejouer.
+	var wa := _make()
+	wa.lan.session = true
+	wa.win3d.shared[1] = true
+	wa.compositor.pids = {1: 100}
+	wa.compositor.routed = [100]
+	wa.compositor.direct = [100]
+	_tick(wa)
+	wa.compositor.pcm = {100: _frames()}
+	_tick(wa)
+	var r: Variant = Runner.assert_true(not wa._players.has("l:1"), "flux direct d'une app routée : pas de double son")
+	if r is String: _cleanup(); return r
+	r = Runner.assert_eq(wa.lan.audio_share.sent, [[1, 1]], "mais toujours partagé avec la fenêtre")
 	_cleanup()
 	return r
 

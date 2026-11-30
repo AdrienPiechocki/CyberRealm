@@ -6,7 +6,8 @@ extends Node
 ##  - Spatialisé : le jeu crée la sortie muette « cyberrealm-spatial ». Les apps qu'il lance (PULSE_SINK, voir
 ##    WlrCompositor.set_app_env et cyberrealm-launch) y basculent d'elles-mêmes ; le jeu capture leur son (par PID)
 ##    et le rejoue depuis le quad de leur fenêtre (AudioStreamPlayer3D). Seules les apps réellement reliées à cette
-##    sortie sont rejouées : une app qui joue encore directement n'est jamais entendue deux fois. Son d'une app sans
+##    sortie sont rejouées, et seulement leurs flux qui y vont : une app (ou un flux d'une app : la voix de Vesktop
+##    vers la sortie choisie dans Discord) qui joue encore directement n'est jamais entendue deux fois. Son d'une app sans
 ##    fenêtre : celui de la fenêtre de son ancêtre (un `paplay` lancé dans un terminal sort du terminal), sinon en 2D.
 ##    Fenêtre en mode focus : 2D à plein volume ; cachée : 2D atténuée ; épinglée (PiP) : 2D.
 ## En multijoueur, le son des fenêtres partagées est envoyé fenêtre par fenêtre (scripts/network/lan/audio_share.gd).
@@ -93,15 +94,24 @@ func _process(delta: float) -> void:
 	if not _capture_on:
 		return
 	var share_ok := _share_ok()
-	var data: Dictionary = compositor.audio_drain_pcm()
+	var drained: Dictionary = compositor.audio_drain_pcm()
+	# « spatial » : seuls les flux reliés à la sortie muette. Une app peut en avoir un autre qui joue directement
+	# (Vesktop : voix vers la sortie choisie dans Discord) : le rejouer la ferait entendre deux fois.
+	if _spatial:
+		var local: Dictionary = drained.get("spatial", {})
+		for pid in local:
+			var lf: PackedVector2Array = local[pid]
+			if not lf.is_empty():
+				_play_local(int(pid), _owner_of(int(pid)), lf)
+	if not share_ok:
+		return
+	var data: Dictionary = drained.get("all", {})
 	for pid in data:
 		var frames: PackedVector2Array = data[pid]
 		if frames.is_empty():
 			continue
 		var wid := _owner_of(int(pid))
-		if _spatial and _routed.has(int(pid)):
-			_play_local(int(pid), wid, frames)
-		if share_ok and wid != -1 and win3d.is_window_shared(wid) and _visible(wid):
+		if wid != -1 and win3d.is_window_shared(wid) and _visible(wid):
 			lan.audio_share.send_window_audio(wid, compositor.audio_encode(wid, frames))
 
 func _share_ok() -> bool:

@@ -98,8 +98,10 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   streams only, so screen sharing is untouched); the game
   creates that silent output only in Spatial mode (tied to its PipeWire
   connection, so it vanishes if the game crashes), apps switch to it by
-  themselves and the game replays their sound. Only apps actually linked to it
-  are replayed, so nothing is ever heard twice; desktop apps are never touched
+  themselves and the game replays their sound. Only the output streams actually
+  linked to it are replayed (an app may also have a stream that plays directly,
+  like Vesktop's voice on the output device picked in Discord), so nothing is
+  ever heard twice; desktop apps are never touched
   and nothing is stored by WirePlumber; recording streams keep the default
   microphone. Flatpak apps (Vesktop / Discord…) play from their window too: the
   game maps the PID they give PipeWire (the one inside their sandbox) back to

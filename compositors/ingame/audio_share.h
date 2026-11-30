@@ -91,9 +91,11 @@ public:
 	PackedByteArray decode_opus_packet(const PackedByteArray &p_in, int p_sender);
 
 	// --- Son par fenêtre (spatialisé localement, flux par fenêtre en LAN) ---
-	// Vide les rings et renvoie le PCM capturé PAR PID ({pid: PackedVector2Array},
-	// stéréo 48 kHz). Ne pas mélanger avec poll_opus_packet (les deux vident les rings).
-	Dictionary drain_pcm();
+	// Vide les rings et renvoie le PCM capturé PAR PID (stéréo 48 kHz) : {"all": {pid: PackedVector2Array}} (tous
+	// les flux de sortie de l'app, pour le partage) et {"spatial": {pid: …}} (seulement ses flux reliés à la sortie
+	// `sink_name` : une app peut jouer un flux vers elle et un autre directement, à ne pas rejouer).
+	// Ne pas mélanger avec poll_opus_packet (les deux vident les rings).
+	Dictionary drain_pcm(const String &sink_name);
 	// PIDs des applications qui ont actuellement un flux de sortie audio.
 	PackedInt32Array audio_pids();
 	// PIDs dont le flux de sortie est relié à la sortie `sink_name` : seules ces apps doivent être rejouées par le

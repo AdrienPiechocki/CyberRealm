@@ -16,6 +16,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <csignal>
+#include <set>
+#include <string>
 #include <execinfo.h>
 #include <unistd.h>
 
@@ -580,29 +582,29 @@ void AudioShare::apply_targets() {
 		free(s->hook);
 		delete s;
 	}
-	// 2. On connecte un stream pour chaque PID ciblé dont un node est connu.
+	// 2. On connecte un stream pour chaque flux de SORTIE (Stream/Output/Audio) des PID ciblés : une app peut en
+	// avoir plusieurs (Vesktop : sons de l'interface vers la sortie par défaut, voix vers la sortie choisie dans
+	// Discord) ; drain_pcm distingue ensuite ceux qui vont vers la sortie de spatialisation. Le nœud de capture
+	// d'une app qui enregistre aussi (micro, visio) n'est pas écouté ; à défaut de flux de sortie, le premier nœud.
 	for (int pid : target_pids) {
-		if (find_stream_for_pid(pid) != nullptr) {
-			continue; // déjà capturé
-		}
-		// Le flux de SORTIE de l'app (Stream/Output/Audio) d'abord : une app qui enregistre aussi (micro, visio)
-		// a un second nœud de capture qu'il ne faut pas écouter.
-		uint32_t chosen = 0;
+		uint32_t fallback = 0;
+		bool has_output = false;
 		for (const auto &kv : node_pids) {
 			if (kv.second != pid) {
 				continue;
 			}
 			auto c = node_classes.find(kv.first);
 			if (c != node_classes.end() && c->second == "Stream/Output/Audio") {
-				chosen = kv.first;
-				break;
-			}
-			if (chosen == 0) {
-				chosen = kv.first;
+				has_output = true;
+				if (find_stream_for_node(kv.first) == nullptr) {
+					create_stream_for(kv.first, pid);
+				}
+			} else if (fallback == 0) {
+				fallback = kv.first;
 			}
 		}
-		if (chosen != 0) {
-			create_stream_for(chosen, pid);
+		if (!has_output && fallback != 0 && find_stream_for_pid(pid) == nullptr) {
+			create_stream_for(fallback, pid);
 		}
 	}
 }
@@ -1141,8 +1143,54 @@ PackedInt32Array AudioShare::routed_pids(const String &sink_name) {
 	return out;
 }
 
-Dictionary AudioShare::drain_pcm() {
+// Ajoute `frames` au PCM de `pid` dans `dict` (mélange sur la plus grande longueur, l'autre complétée de silence).
+static void mix_into(Dictionary &dict, int pid, const PackedVector2Array &frames) {
+	if (!dict.has(pid)) {
+		dict[pid] = frames;
+		return;
+	}
+	PackedVector2Array prev = dict[pid];
+	const int64_t n = prev.size() < frames.size() ? prev.size() : frames.size();
+	if (prev.size() < frames.size()) {
+		PackedVector2Array longer = frames;
+		Vector2 *w = longer.ptrw();
+		const Vector2 *r = prev.ptr();
+		for (int64_t i = 0; i < n; i++) {
+			w[i] = Vector2(limit_sample(w[i].x + r[i].x), limit_sample(w[i].y + r[i].y));
+		}
+		dict[pid] = longer;
+		return;
+	}
+	Vector2 *w = prev.ptrw();
+	const Vector2 *r = frames.ptr();
+	for (int64_t i = 0; i < n; i++) {
+		w[i] = Vector2(limit_sample(w[i].x + r[i].x), limit_sample(w[i].y + r[i].y));
+	}
+	dict[pid] = prev;
+}
+
+Dictionary AudioShare::drain_pcm(const String &sink_name) {
+	Dictionary all;
+	Dictionary spatial;
 	Dictionary out;
+	out["all"] = all;          // Dictionary : référence partagée, remplie plus bas
+	out["spatial"] = spatial;
+	if (!thread_loop) {
+		return out;
+	}
+	// Nœuds reliés à la sortie `sink_name` (ordre des verrous : boucle PW puis streams_mutex, comme apply_targets ;
+	// relâché avant de prendre streams_mutex).
+	std::set<uint32_t> routed;
+	const std::string want = sink_name.utf8().get_data();
+	pw_thread_loop_lock((pw_thread_loop *)thread_loop);
+	for (const auto &l : links) {
+		auto in_name = node_names.find(l.second.second);
+		if (in_name != node_names.end() && in_name->second == want) {
+			routed.insert(l.second.first);
+		}
+	}
+	pw_thread_loop_unlock((pw_thread_loop *)thread_loop);
+
 	std::lock_guard<std::mutex> lk(streams_mutex);
 	for (AudioCaptureStream *s : streams) {
 		PackedVector2Array frames;
@@ -1160,18 +1208,9 @@ Dictionary AudioShare::drain_pcm() {
 			s->ring_head = (s->ring_head + s->ring_count) % RING_CAPACITY_FRAMES;
 			s->ring_count = 0;
 		}
-		if (out.has(s->pid)) {
-			// Plusieurs nœuds pour un même PID : mélange sur la longueur commune.
-			PackedVector2Array prev = out[s->pid];
-			int64_t n = prev.size() < frames.size() ? prev.size() : frames.size();
-			Vector2 *w = prev.ptrw();
-			const Vector2 *r = frames.ptr();
-			for (int64_t i = 0; i < n; i++) {
-				w[i] = Vector2(limit_sample(w[i].x + r[i].x), limit_sample(w[i].y + r[i].y));
-			}
-			out[s->pid] = prev;
-		} else {
-			out[s->pid] = frames;
+		mix_into(all, s->pid, frames);
+		if (routed.count(s->node_id)) {
+			mix_into(spatial, s->pid, frames);
 		}
 	}
 	return out;

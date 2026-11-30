@@ -1409,7 +1409,7 @@ public:
     float voice_get_gain_db() const { return voice_chat.get_gain_db(); }
     // Son par fenêtre (audio_share.cpp) : sortie muette pour la spatialisation, PCM par PID, codecs par fenêtre.
     bool audio_set_spatial_sink(bool on) { return audio_share.set_spatial_sink(on, String(SPATIAL_SINK_NAME)); }
-    Dictionary audio_drain_pcm() { return audio_share.drain_pcm(); }
+    Dictionary audio_drain_pcm() { return audio_share.drain_pcm(String(SPATIAL_SINK_NAME)); }
     PackedInt32Array audio_pids() { return audio_share.audio_pids(); }
     PackedInt32Array audio_routed_pids() { return audio_share.routed_pids(String(SPATIAL_SINK_NAME)); }
     Array audio_encode(int key, const PackedVector2Array &pcm) { return audio_share.encode_pcm(key, pcm); }
