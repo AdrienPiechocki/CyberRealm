@@ -129,7 +129,7 @@ const _PARENT_VIEW := {
 	"startup": "general",
 	"polkit": "general",
 	"screenshots": "general",
-	"cursor": "general",
+	"cursor": "graphics",
 	"env_vars": "general",
 	"display": "graphics",
 	"graphics_general": "graphics",

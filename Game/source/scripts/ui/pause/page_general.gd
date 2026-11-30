@@ -48,7 +48,6 @@ func _show_general() -> void:
 	menu.container.add_child(menu._make_nav_row("Startup Apps", "Apps launched with the game", menu.page_startup_apps._show_startup_apps))
 	menu.container.add_child(menu._make_nav_row("Polkit Agent", "Authentication dialog used in game", _show_polkit))
 	menu.container.add_child(menu._make_nav_row("Screenshot Folder", "Where captures are saved", _show_screenshots))
-	menu.container.add_child(menu._make_nav_row("Mouse Cursor", "Cursor theme and size", _show_cursor))
 	menu.container.add_child(menu._make_nav_row("Environment Variables", "Environment of the in-game apps", menu.page_system._show_env_vars))
 
 	_add_profile_rows()
@@ -294,6 +293,7 @@ func _show_graphics() -> void:
 	menu.container.add_child(menu._make_nav_row("General", "Anti-aliasing, effects, color adjustments", _show_graphics_general))
 	menu.container.add_child(menu._make_nav_row("Pinned Windows", "Layer, opacity, position and size of pins", _show_pins))
 	menu.container.add_child(menu._make_nav_row("Window Decorations", "Frame size, title, buttons and animations", menu.page_decorations._show_decorations))
+	menu.container.add_child(menu._make_nav_row("Mouse Cursor", "Cursor theme and size", _show_cursor))
 	menu.container.add_child(menu._make_nav_row("Display", "Screen, resolution, refresh rate and second screens", menu.page_system._show_display))
 
 	menu.container.add_child(menu._make_section("Appearance"))
