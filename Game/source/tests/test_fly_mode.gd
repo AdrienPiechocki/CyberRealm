@@ -19,6 +19,10 @@ func test_fly_direction() -> Variant:
 	if r is String: return r
 	r = _approx(Player.fly_direction(0.0, 0.0, Vector2.ZERO, true), Vector3.UP, "saut tenu : monter")
 	if r is String: return r
+	r = _approx(Player.fly_direction(0.0, 0.0, Vector2.ZERO, false, true), Vector3.DOWN, "fly_down tenu : descendre")
+	if r is String: return r
+	r = _approx(Player.fly_direction(0.0, 0.0, Vector2.ZERO, true, true), Vector3.ZERO, "monter + descendre : s'annulent")
+	if r is String: return r
 	r = Runner.assert_true(is_equal_approx(Player.fly_direction(0.0, 0.0, fwd, true).length(), 1.0), "vitesse bornée")
 	if r is String: return r
 	return _approx(Player.fly_direction(1.0, 0.3, Vector2.ZERO, false), Vector3.ZERO, "sans entrée : sur place")

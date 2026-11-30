@@ -199,7 +199,8 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
 - **Fly mode** (`SUPER+CTRL+F`) — like the free camera, but you stay in your
   avatar: your body flies with the view, walls and floors still block it. No
   gravity; `W`/`A`/`S`/`D` (or the left stick) move toward wherever you are
-  looking, `Space` held climbs, and you hover when nothing is pressed. Windows
+  looking, `Space` (gamepad A) held climbs, `Shift+Space` (gamepad LT) held
+  descends (`fly_down`), and you hover when nothing is pressed. Windows
   stay usable. Press the key again to land (gravity is back).
 - **HUD hide** (`SUPER+SHIFT+H`) — toggle the crosshair and FPS counter on and
   off for clean captures.
@@ -602,6 +603,7 @@ networks. Full details: `Game/source/user/README.md`.
 | `SUPER+TAB`          | Hand the pointer to a layer overlay (waybar/rofi) |
 | `SUPER+SHIFT+F`      | Free camera mode (detach the view)                |
 | `SUPER+CTRL+F`       | Fly mode (no gravity, stay in your avatar)        |
+| `Space` / `SHIFT+Space` | Fly mode: climb / descend                      |
 | `SUPER+SHIFT+H`      | Hide / show the HUD (crosshair, FPS counter)      |
 | `SUPER+SHIFT+Esc`    | Take back the shortcuts captured by a VM / remote desktop in focus mode |
 | `Print Screen`       | Take a full-screen screenshot                     |

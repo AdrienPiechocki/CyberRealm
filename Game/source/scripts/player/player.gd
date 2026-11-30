@@ -47,7 +47,8 @@ var freecam_active := false
 ## Mode vol (Super+Ctrl+F, basculé par wayland_room.gd) : inspiré de la caméra libre,
 ## mais c'est le corps qui vole — la vue reste celle de l'avatar et les collisions
 ## s'appliquent. Pas de gravité ; on avance vers la direction visée (regarder en
-## haut + avancer = monter), le saut tenu fait monter. Sans entrée, sur place.
+## haut + avancer = monter), le saut tenu fait monter, fly_down (Maj+Espace / LT)
+## descendre. Sans entrée, sur place.
 var fly_active := false
 const FLY_SPEED := 8.0
 var _menu_just_closed := false
@@ -163,7 +164,7 @@ func _physics_process(delta):
 	var movement_dir: Vector3
 	if fly_active:
 		movement_dir = fly_direction(get_view_yaw(), ($Camera3D as Camera3D).rotation.x, input,
-			Input.is_action_pressed("jump", true) and not _menu_just_closed)
+			Input.is_action_pressed("jump", true) and not _menu_just_closed, Input.is_action_pressed("fly_down", true))
 		if tps_active:
 			if tps_face_view:
 				_tps_turn_body_to(rotation.y + tps_orbit_yaw, delta)
@@ -230,11 +231,14 @@ func _physics_process(delta):
 
 ## Mode vol : direction de déplacement (longueur 0..1) pour l'entrée `input` (stick /
 ## ZQSD), dans la vue de lacet `yaw` et de tangage `pitch` — avancer suit le regard,
-## montée comprise ; `up` (saut tenu) ajoute une montée verticale.
-static func fly_direction(yaw: float, pitch: float, input: Vector2, up: bool) -> Vector3:
+## montée comprise ; `up` (saut tenu) ajoute une montée verticale, `down` (fly_down
+## tenu) une descente (les deux : s'annulent).
+static func fly_direction(yaw: float, pitch: float, input: Vector2, up: bool, down: bool = false) -> Vector3:
 	var dir := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Vector3(input.x, 0, input.y)
 	if up:
 		dir += Vector3.UP
+	if down:
+		dir += Vector3.DOWN
 	return dir.limit_length(1.0)
 
 func set_fly_active(on: bool) -> void:
