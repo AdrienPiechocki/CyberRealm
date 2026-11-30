@@ -122,6 +122,12 @@ The server relays players' voice (20 ms OPUS frames, checked for size, rate and 
 turn it off: `sudo ./server/install-server.sh update --no-voice` (`--voice` turns it back on; by hand: `--no-voice`).
 The server never decodes nor records audio.
 
+## Fly mode
+
+Players may use fly mode (`SUPER+CTRL+F`) by default. To forbid it on the server:
+`sudo ./server/install-server.sh update --no-fly` (`--fly` allows it again; by hand: `--no-fly`). Players already
+flying land when they join.
+
 ## Admin player (level settings)
 
 On a dedicated server nobody is "the host", so the level options (time of day, fog, clouds, rain — pause menu >

@@ -500,8 +500,10 @@ func _serialize_event(ev: InputEvent) -> Dictionary:
 	if ev is InputEventKey:
 		var kev := ev as InputEventKey
 		var code := kev.physical_keycode
-		if code == 0:
-			code = kev.keycode
+		if code == 0 and kev.keycode != 0:
+			# Touche logique (lettre de la disposition, ex. M de send_to_screen en AZERTY) :
+			# gardée logique, sinon le rechargement la changerait en position QWERTY.
+			return {"type": "key", "code": kev.keycode, "logical": true, "mods": _mods_from_event(kev)}
 		return {"type": "key", "code": code, "mods": _mods_from_event(kev)}
 	if ev is InputEventMouseButton:
 		return {"type": "mouse", "button": ev.button_index, "mods": _mods_from_event(ev)}
@@ -517,7 +519,10 @@ static func _deserialize_event(d: Dictionary) -> InputEvent:
 	match d.get("type", ""):
 		"key":
 			var kev := InputEventKey.new()
-			kev.physical_keycode = int(d.get("code", 0))
+			if bool(d.get("logical", false)):
+				kev.keycode = int(d.get("code", 0))
+			else:
+				kev.physical_keycode = int(d.get("code", 0))
 			return kev
 		"mouse":
 			var mev := InputEventMouseButton.new()

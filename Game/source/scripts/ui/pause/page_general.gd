@@ -100,6 +100,19 @@ func _show_general() -> void:
 		menu.snapping_disabled_changed.emit(on)
 	)
 
+	# Confirmations des actions dans le chat (« Fly mode on », « Window pinned »…).
+	var msg_check := CheckButton.new()
+	msg_check.text = "Action messages in chat (fly mode on/off, window pinned…)"
+	msg_check.button_pressed = menu.are_action_messages_enabled()
+	msg_check.custom_minimum_size = Vector2(0, 36)
+	msg_check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	msg_check.add_theme_font_size_override("font_size", 14)
+	menu.container.add_child(msg_check)
+	msg_check.toggled.connect(func(on: bool):
+		menu._settings["action_messages"] = on
+		menu._save_settings()
+	)
+
 	# toggle_ui masque aussi les noms des joueurs (Label3D des avatars).
 	var names_check := CheckButton.new()
 	names_check.text = "toggle_ui hides player names"

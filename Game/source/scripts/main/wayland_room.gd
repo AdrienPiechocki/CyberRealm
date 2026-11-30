@@ -868,6 +868,11 @@ func _ready() -> void:
 	pause_menu.head_bob_changed.connect(func(_on): _refresh_body_view())
 	_spawn_body_avatar.call_deferred()
 	pause_menu.lan_host_requested.connect(lan.host_game)
+	# Mode vol autorisé (règle de session) : celle de l'hôte, transmise aux clients.
+	lan.allow_fly = pause_menu.is_lan_fly_allowed()
+	pause_menu.lan_allow_fly_changed.connect(lan.set_allow_fly)
+	lan.session_rules_changed.connect(_enforce_fly_rule)
+	lan.session_state_changed.connect(func(_active: bool): _enforce_fly_rule())
 	pause_menu.lan_host_invite_requested.connect(lan.host_invite)
 	pause_menu.lan_join_invite_requested.connect(lan.join_invite)
 	pause_menu.lan_join_requested.connect(lan.join_game)
@@ -1130,19 +1135,23 @@ func _raycast_window_target(mouse_pos: Vector2) -> Dictionary:
 func _toggle_pin(wid: int) -> void:
 	if pins.is_pinned(wid):
 		pins.unpin(wid)
+		_action_message("Window unpinned")
 	else:
 		if not win3d.quads.has(wid):
 			return
 		pins.pin(wid, win3d.get_window_texture(wid))
+		_action_message("Window pinned")
 
 # Pin/unpin d'une fenêtre DISTANTE en PiP (vue seule, aucun input).
 func _toggle_remote_pin(peer_id: int, wid: int) -> void:
 	if pins.is_pinned_remote(peer_id, wid):
 		pins.unpin_remote(peer_id, wid)
+		_action_message("Window unpinned")
 	else:
 		var tex: Texture2D = lan.get_remote_window_texture(peer_id, wid)
 		if tex != null:
 			pins.pin_remote(peer_id, wid, tex)
+			_action_message("Window pinned")
 
 # Loupe sur le PiP (SUPER+SHIFT+P) : fige le joueur. La souris reste capturée,
 # mais elle recadre la fenêtre épinglée au lieu de tourner la caméra.
@@ -1357,20 +1366,25 @@ func _process(delta: float) -> void:
 			and not focus.is_active() and not interact_mode_active \
 			and not layers.keyboard_busy():
 		_toggle_freecam()
+		_action_message("Free camera on" if player.freecam_active else "Free camera off")
 		return
 
 	# Mode vol (Super+Ctrl+F) : comme la vue libre, mais le corps vole avec la
 	# vue de l'avatar (collisions comprises). Pas pendant la vue libre.
 	if Input.is_action_just_pressed("fly", true) and not focus.is_active() and not interact_mode_active \
 			and not layers.keyboard_busy() and not player.freecam_active:
+		if not player.fly_active and lan != null and not lan.fly_allowed():
+			chat_box.add_system("Fly mode is not allowed on this server")
+			return
 		player.set_fly_active(not player.fly_active)
-		chat_box.add_system("Fly mode on" if player.fly_active else "Fly mode off")
+		_action_message("Fly mode on" if player.fly_active else "Fly mode off")
 		return
 
 	# Vue 3e personne (F5) : caméra reculée derrière le joueur, qui devient visible (avatar personnel).
 	if Input.is_action_just_pressed("toggle_tps", true) \
 			and not focus.is_active() and not layers.keyboard_busy() and not player.freecam_active:
 		_set_tps(not player.tps_active)
+		_action_message("Third-person view" if player.tps_active else "First-person view")
 
 	# Masque/affiche le HUD (réticule, FPS) pour des captures propres.
 	# Bloqué en mode focus (le layer UI porte les overlays focus).
@@ -1378,6 +1392,7 @@ func _process(delta: float) -> void:
 			and _ui_toggle_allowed(focus.is_active(), layers.keyboard_busy()):
 		ui.visible = not ui.visible
 		_refresh_name_labels()
+		_action_message("HUD shown" if ui.visible else "HUD hidden")
 		return
 
 	# Mode focus: le raccourci focus (ex. Super+F) pour sortir, kill_window
@@ -1395,7 +1410,8 @@ func _process(delta: float) -> void:
 		# force_game (remapable) : bascule is_game de la fenêtre focus pour la
 		# traiter (ou non) comme un jeu vidéo.
 		if not inhibited and Input.is_action_just_pressed("force_game", true) and not keyboard.visible:
-			focus.toggle_force_game()
+			var game: bool = focus.toggle_force_game()
+			_action_message("Window treated as a game" if game else "Window no longer treated as a game")
 			return
 		# Kill : seulement pour une fenêtre LOCALE en focus. Le focus d'une
 		# fenêtre distante est vue seule : pas de fermeture possible.
@@ -1410,14 +1426,14 @@ func _process(delta: float) -> void:
 				var on: bool = not win3d.is_window_shared(fid)
 				win3d.set_window_shared(fid, on)
 				# Le quad 3D (et son indicateur de partage) est masqué par le focus : confirmation dans le chat.
-				chat_box.add_system("Window shared" if on else "Window no longer shared")
+				_action_message("Window shared" if on else "Window no longer shared")
 			return
 		# Fenêtre privée (noire dans le partage d'écran) : la fenêtre focalisée, locale seulement.
 		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("private_window", true):
 			var pid: int = focus.get_focus_window_id()
 			if pid != -1:
 				var priv: bool = capture_privacy.toggle(pid)
-				chat_box.add_system("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
+				_action_message("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
 			return
 		# Orbite de la fenêtre focalisée autour du joueur, locale seulement.
 		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("orbit_window", true):
@@ -1538,6 +1554,7 @@ func _process(delta: float) -> void:
 		var target := _raycast_window_target(_aim_pos())
 		if target.has("local"):
 			win3d.toggle_hide(target["local"])
+			_action_message("Window shown" if win3d.quads[target["local"]].visible else "Window hidden")
 			return
 
 	# Super+Ctrl+H en visant une fenêtre LOCALE → privée (noire dans le partage d'écran OBS/Discord).
@@ -1546,7 +1563,7 @@ func _process(delta: float) -> void:
 		var target := _raycast_window_target(_aim_pos())
 		if target.has("local"):
 			var priv: bool = capture_privacy.toggle(target["local"])
-			chat_box.add_system("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
+			_action_message("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
 			return
 
 	# Super+O en visant une fenêtre LOCALE → orbite : elle suit la position du joueur, pas sa rotation.
@@ -1568,7 +1585,9 @@ func _process(delta: float) -> void:
 	if lan.is_session_active() and Input.is_action_just_pressed("share_window", true) and not interact_mode_active:
 		var target := _raycast_window_target(_aim_pos())
 		if target.has("local"):
-			win3d.set_window_shared(target["local"], not win3d.is_window_shared(target["local"]))
+			var shared: bool = not win3d.is_window_shared(target["local"])
+			win3d.set_window_shared(target["local"], shared)
+			_action_message("Window shared" if shared else "Window no longer shared")
 			return
 
 	# On inverse l'état du mode interaction à chaque fois que la touche est pressée
@@ -2290,9 +2309,22 @@ func _cleanup_stale_user_files() -> void:
 				or (f.begins_with("share_receiver_") and f.ends_with(".png")):
 			dir.remove(f)
 
+## Confirmation d'une action (bind) dans le chat : « Fly mode on », « Window pinned »…
+## Désactivable (General > Behaviour > Action messages in chat). Les refus et
+## erreurs passent toujours par chat_box.add_system.
+func _action_message(text: String) -> void:
+	if pause_menu.are_action_messages_enabled():
+		chat_box.add_system(text)
+
+# Règle de session changée (ou session rejointe) : on atterrit si le vol n'est plus permis.
+func _enforce_fly_rule() -> void:
+	if player.fly_active and lan != null and not lan.fly_allowed():
+		player.set_fly_active(false)
+		chat_box.add_system("Fly mode is not allowed on this server")
+
 func _toggle_orbit(id: int) -> void:
 	var on: bool = win3d.toggle_orbit(id)
-	chat_box.add_system("Window follows you" if on else "Window stays in place")
+	_action_message("Window follows you" if on else "Window stays in place")
 
 # ── Envoi d'une fenêtre sur un écran secondaire (bind send_to_screen) ──
 
@@ -2317,7 +2349,7 @@ func _on_screen_picker_chosen(screen: String, slot: int) -> void:
 	var all := ScreenConfig.assign_window(pause_menu.get_secondary_screens(), screen, slot, info,
 		secondary_screens.get_window_slots(_screen_picker_window))
 	pause_menu.set_secondary_screens(all)
-	chat_box.add_system("Window shown on %s" % screen)
+	_action_message("Window shown on %s" % screen)
 
 func _on_capture_selector_chosen(choice: String) -> void:
 	_write_capture_choice(choice)

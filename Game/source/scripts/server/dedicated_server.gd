@@ -7,7 +7,7 @@ extends Node
 ##   1. Sur une machine de jeu :  godot --headless --path Game/source --script scripts/tools/export_level_blob.gd \\
 ##          -- [res://user/Levels/<Nom>/level.tscn] [level.crblob]
 ##   2. Sur le serveur :          godot --headless --path Game/source scenes/dedicated_server.tscn \\
-##          -- --blob=level.crblob [--pin=1234] [--name=Serveur] [--max-players=8] [--no-dtls] [--no-voice]
+##          -- --blob=level.crblob [--pin=1234] [--name=Serveur] [--max-players=8] [--no-dtls] [--no-voice] [--no-fly]
 ##             [--state=fichier]  (état du monde, défaut : <blob>.state ; --state= vide : pas de persistance)
 ##   Online (Internet) : ... -- --online --tls-cert=fullchain.pem --tls-key=privkey.pem  (mot de passe >= 12 caractères,
 ##   de préférence via CYBERREALM_PASSWORD) — voir docs/dedicated-server.md.
@@ -61,6 +61,8 @@ func _ready() -> void:
 	lan.encryption_enabled = not args.has("no-dtls")
 	# Chat vocal : relayé par défaut (y compris en online) ; --no-voice coupe le relais.
 	lan.voice.disabled = args.has("no-voice")
+	# Mode vol des joueurs (Super+Ctrl+F) : autorisé par défaut ; --no-fly l'interdit.
+	lan.allow_fly = not args.has("no-fly")
 	# Mot de passe admin : de préférence par l'environnement (un argument de ligne de commande est visible dans `ps`).
 	lan.admin_password = String(args.get("admin-password", OS.get_environment("CYBERREALM_ADMIN_PASSWORD")))
 	var level := _instantiate_level(blob)

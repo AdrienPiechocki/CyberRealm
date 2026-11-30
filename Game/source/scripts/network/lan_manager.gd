@@ -52,6 +52,12 @@ var session_online := false
 ## Client : la session a un serveur dédié (renseigné par le serveur à l'inscription). Le décor physique est alors
 ## simulé par le SERVEUR (autorité) ; le client n'envoie que des demandes (toucher, prendre, lancer…).
 var session_dedicated := false
+## Règles de la session, fixées par l'hôte (joueur hôte : menu Multiplayer ; serveur
+## dédié : --no-fly) et transmises aux clients (players.gd, _session_rules).
+## allow_fly : mode vol (Super+Ctrl+F) autorisé, pour tous les joueurs (hôte compris).
+signal session_rules_changed
+var allow_fly := true          # hôte : règle qu'il impose
+var session_allow_fly := true  # client : règle reçue de l'hôte
 var forced_pin := ""                 # PIN imposé (sinon tiré au sort)
 var max_players := MAX_PLAYERS
 # Chiffrement DTLS de la session (toggle pause_menu). Exposé en var publique.
@@ -527,6 +533,9 @@ func _disconnect_session(keep_context := false) -> void:
 		multiplayer.server_disconnected.disconnect(session._on_server_disconnected)
 	session_dedicated = false
 	session_online = false
+	if not session_allow_fly:
+		session_allow_fly = true
+		session_rules_changed.emit()
 	session._auth_sent = false
 	session._teardown_engine_auth()
 	if session.admin:
@@ -706,6 +715,22 @@ func set_video_settings(bitrate: int, codec: String, fps: int) -> void:
 
 func discover_games() -> void:
 	discovery.discover_games()
+
+## Mode vol autorisé pour le joueur local : toujours hors session ; l'hôte suit sa
+## propre règle, un client celle reçue de l'hôte.
+func fly_allowed() -> bool:
+	if not session_active:
+		return true
+	return allow_fly if is_host else session_allow_fly
+
+## Hôte : change la règle du mode vol et la transmet aux clients connectés.
+func set_allow_fly(on: bool) -> void:
+	if allow_fly == on:
+		return
+	allow_fly = on
+	if session_active and is_host:
+		players.broadcast_session_rules()
+	session_rules_changed.emit()
 
 func is_admin(peer: int = 0) -> bool:
 	return session.is_admin(peer)

@@ -182,6 +182,7 @@ func _register_player(pname: String, color: Color) -> void:
 	# Contrôle parti depuis un tube vide (snapshot + broadcasts ci-dessus) →
 	# SEULEMENT MAINTENANT démarrer les transferts lourds vers ce pair.
 	_session_info.rpc_id(from, lan.dedicated)
+	_session_rules.rpc_id(from, session_rules())
 	lan.level_transfer._send_level_to(from)
 	_send_avatar_to(from)
 
@@ -191,6 +192,20 @@ func _session_info(is_dedicated: bool) -> void:
 	if lan.is_host or multiplayer.get_remote_sender_id() != 1:
 		return
 	lan.session_dedicated = is_dedicated
+
+# Règles de la session (lan_manager.gd, allow_fly…) : à l'arrivée, puis à chaque changement.
+func session_rules() -> Dictionary:
+	return {"allow_fly": lan.allow_fly}
+
+func broadcast_session_rules() -> void:
+	_session_rules.rpc(session_rules())
+
+@rpc("authority", "call_remote", "reliable", 1)
+func _session_rules(rules: Dictionary) -> void:
+	if lan.is_host or multiplayer.get_remote_sender_id() != 1:
+		return
+	lan.session_allow_fly = bool(rules.get("allow_fly", true))
+	lan.session_rules_changed.emit()
 
 # Roster complet envoyé par l'hôte dès la registration du client : peuplé
 # AVANT tout transfert lourd, il permet au différé de niveau de connaître

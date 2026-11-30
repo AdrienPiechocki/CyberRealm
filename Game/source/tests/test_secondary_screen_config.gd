@@ -188,16 +188,3 @@ func test_resize_corner() -> Variant:
 		var r = Runner.assert_true(got.position.is_equal_approx(c[2].position) and got.size.is_equal_approx(c[2].size), "%s (%s)" % [c[3], got])
 		if r is String: return r
 	return true
-
-func test_restack() -> Variant:
-	var a := Rect2(0, 0, 1, 1)
-	var b := Rect2(0.5, 0.5, 0.5, 0.5)
-	var c := Rect2(0, 0, 0.5, 0.5)
-	var s := {"layout": "custom", "rects": [a, b, c], "windows": [{"app_id": "a"}, {"app_id": "b"}]}
-	var out := Config.restack(s, 0, 1)
-	var r = Runner.assert_eq([out["rects"], out["windows"]], [[b, a, c], [{"app_id": "b"}, {"app_id": "a"}, {}]], "devant d'un cran, fenêtre comprise")
-	if r is String: return r
-	r = Runner.assert_eq(s["rects"], [a, b, c], "réglage d'origine intact")
-	if r is String: return r
-	out = Config.restack(s, 2, 5)
-	return Runner.assert_eq(out["rects"], [a, b, c], "déjà dessus : inchangé")

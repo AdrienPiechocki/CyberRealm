@@ -5,12 +5,12 @@ extends Control
 ## redimensionne, le coin opposé restant fixe (aimantation sur la grille de
 ## SecondaryScreenConfig.GRID_STEP) ; clic droit la retire.
 ##
-## Superpositions : la case sélectionnée (contour blanc, poignées dessinées
-## par-dessus tout) garde la main là où elle est, même sous une autre ; un clic
-## sans glisser sur plusieurs cases superposées sélectionne la suivante en
-## dessous. Une case entièrement recouverte reste ainsi atteignable.
+## Superpositions, tout au clic : la case cliquée passe devant (sa fenêtre aussi
+## sur l'écran) ; un clic sans glisser sur des cases superposées dont celle du
+## dessus est déjà sélectionnée fait passer devant la plus en dessous — des clics
+## répétés font donc tourner toutes les cases sous le pointeur.
 ##
-## Les changements sont émis au relâchement (rects_changed) ; le menu enregistre
+## Les changements sont émis au relâchement (layout_changed) ; le menu enregistre
 ## et reconstruit la page : la sélection lui est remontée (selection_changed)
 ## pour être rendue à l'éditeur reconstruit.
 
@@ -21,8 +21,9 @@ const COLORS := [
 	Color(0.85, 0.35, 0.75), Color(0.95, 0.85, 0.3), Color(0.35, 0.85, 0.85),
 ]
 
-## rects : [Rect2 normalisés], removed : index de la case retirée (-1 : aucune).
-signal rects_changed(rects: Array, removed: int)
+## rects : [Rect2 normalisés] ; order[i] : ancien index de la case i (une case
+## retirée en est absente), pour réordonner les fenêtres des cases.
+signal layout_changed(rects: Array, order: Array)
 signal selection_changed(index: int)
 
 var rects: Array = [] # Rect2 normalisés 0..1, dans l'ordre d'empilement
@@ -34,13 +35,16 @@ var _drag := -1 # case en cours de glissement
 var _corner := -1 # coin saisi (Config.Corner), -1 : déplacement
 var _grab_offset := Vector2.ZERO # position de la souris dans la case (normalisée)
 var _changed := false
+var _moved := false # la case a bougé pendant ce clic (pas de rotation de la pile)
 var _cycle: Array = [] # cases sous le clic, du dessus vers le dessous (clic sans glisser)
+var _order: Array = [] # ancien index de chaque case (réordonnancement en cours)
 
 func setup(p_rects: Array, p_labels: Array, p_screen_size: Vector2, width: float = 560.0, p_selected: int = -1) -> void:
 	rects = p_rects.duplicate()
 	labels = p_labels
 	screen_size = p_screen_size
 	selected = p_selected if p_selected < rects.size() else -1
+	_order = range(rects.size())
 	custom_minimum_size = Vector2(width, width * screen_size.y / maxf(screen_size.x, 1.0))
 	size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -72,20 +76,33 @@ func _corner_at(i: int, pos: Vector2) -> int:
 	return -1
 
 # Case et coin saisis par un clic en `pos` : [case, coin] (coin -1 : déplacement).
-# Ordre : poignées de la case sélectionnée, poignées des autres (du dessus vers
-# le dessous), case sélectionnée si le clic est dessus, puis celle du dessus.
+# Poignées d'abord (du dessus vers le dessous : un coin dépassant d'une case
+# recouverte reste saisissable), puis la case du dessus.
 func _pick(pos: Vector2, hits: Array) -> Array:
-	if selected >= 0:
-		var c := _corner_at(selected, pos)
-		if c >= 0:
-			return [selected, c]
 	for i in range(rects.size() - 1, -1, -1):
 		var c := _corner_at(i, pos)
 		if c >= 0:
 			return [i, c]
 	if hits.is_empty():
 		return [-1, -1]
-	return [selected if hits.has(selected) else hits[0], -1]
+	return [hits[0], -1]
+
+# La case `i` passe devant (dernière de la pile) ; renvoie son nouvel index.
+func _raise(i: int) -> int:
+	var last := rects.size() - 1
+	if i < 0 or i == last:
+		return i
+	rects.append(rects.pop_at(i))
+	_order.append(_order.pop_at(i))
+	if i < labels.size():
+		labels.append(labels.pop_at(i))
+	_changed = true
+	return last
+
+func _emit_layout() -> void:
+	_changed = false
+	layout_changed.emit(rects.duplicate(), _order.duplicate())
+	_order = range(rects.size())
 
 func _select(i: int) -> void:
 	if i == selected:
@@ -101,34 +118,37 @@ func _gui_input(event: InputEvent) -> void:
 			if mb.pressed:
 				var hits := _hits(mb.position)
 				var picked := _pick(mb.position, hits)
-				# Clic répété sur la case déjà sélectionnée : au relâchement sans
-				# glisser, on passe à celle du dessous.
+				# Re-clic sur la case du dessus déjà sélectionnée : au relâchement sans
+				# glisser, la plus en dessous passe devant.
 				_cycle = hits if picked[1] < 0 and picked[0] == selected and hits.size() > 1 else []
-				_drag = picked[0]
+				_drag = _raise(picked[0])
+				if not _cycle.is_empty():
+					_cycle = _hits(mb.position) # index après _raise
 				_corner = picked[1]
 				if _drag >= 0:
 					_grab_offset = mb.position / size - rects[_drag].position
-					_select(_drag)
-				else:
-					_select(-1)
+				_select(_drag)
+				queue_redraw()
 			elif _drag >= 0:
+				var moved := _moved
 				_drag = -1
-				if _changed:
-					_changed = false
-					rects_changed.emit(rects.duplicate(), -1)
-				elif not _cycle.is_empty():
-					_select(_cycle[(_cycle.find(selected) + 1) % _cycle.size()])
+				_moved = false
+				if not moved and not _cycle.is_empty():
+					_select(_raise(_cycle[-1]))
 				_cycle = []
+				if _changed:
+					_emit_layout()
 				queue_redraw()
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			var hits := _hits(mb.position)
 			if not hits.is_empty():
-				var i: int = selected if hits.has(selected) else hits[0]
+				var i: int = hits[0]
 				rects.remove_at(i)
+				_order.remove_at(i)
 				selected = -1
 				selection_changed.emit(-1)
-				rects_changed.emit(rects.duplicate(), i)
+				_emit_layout()
 			accept_event()
 	elif event is InputEventMouseMotion:
 		var pos := (event as InputEventMouseMotion).position
@@ -145,6 +165,7 @@ func _gui_input(event: InputEvent) -> void:
 		if moved != rects[_drag]:
 			rects[_drag] = moved
 			_changed = true
+			_moved = true
 			queue_redraw()
 		accept_event()
 

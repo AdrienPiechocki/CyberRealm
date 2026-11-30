@@ -19,6 +19,8 @@ var open_windows: Callable
 var _outputs: Array = []
 # Variable en cours d'édition (nom), "" = ajout.
 var _editing_env := ""
+var _screens_scroll: ScrollContainer = null # défilement de la page Display (écrans secondaires)
+var _keep_scroll := -1
 var _editor_selection: Dictionary = {} # écran -> case sélectionnée dans l'éditeur de disposition
 
 func _hint(text: String, color := Color(0.6, 0.65, 0.75)) -> Label:
@@ -40,6 +42,10 @@ func _option() -> OptionButton:
 # ── Display ──────────────────────────────────────────────────────────
 
 func _show_display() -> void:
+	# Page reconstruite après une modification : on garde la position de défilement.
+	_keep_scroll = -1
+	if menu._current_view == "display" and is_instance_valid(_screens_scroll):
+		_keep_scroll = _screens_scroll.scroll_vertical
 	menu._clear()
 	menu._waiting_action = ""
 	menu._current_view = "display"
@@ -152,6 +158,9 @@ func _add_secondary_screens() -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(box)
 	menu.container.add_child(scroll)
+	_screens_scroll = scroll
+	if _keep_scroll > 0:
+		_restore_scroll(scroll, _keep_scroll)
 
 	var open: Array = open_windows.call() if open_windows.is_valid() else []
 	var all := get_secondary_screens()
@@ -256,10 +265,20 @@ func _screen_mode_option(screen: String, setting: Dictionary) -> OptionButton:
 				_show_display()))
 	return opt
 
+# Remet le défilement une fois le contenu mis en page (sa hauteur n'est connue
+# qu'après quelques frames) ; masqué entre-temps pour ne pas voir le saut.
+func _restore_scroll(scroll: ScrollContainer, value: int) -> void:
+	scroll.modulate.a = 0.0
+	for i in 3:
+		await get_tree().process_frame
+		if not is_instance_valid(scroll):
+			return
+		scroll.scroll_vertical = value
+	scroll.modulate.a = 1.0
+
 func _add_layout_editor(box: VBoxContainer, screen: String, setting: Dictionary, screen_size: Vector2) -> void:
 	box.add_child(_hint("Drag a box to move it, one of its corners to resize it, right-click to remove it.\n" +
-		"Overlapping boxes: click again without dragging to select the one below,\n" +
-		"then bring it forward or send it backward (the last box is on top)."))
+		"A clicked box comes to the front; click again without dragging to bring the one below."))
 	var labels := []
 	for w in setting["windows"]:
 		var t := ""
@@ -271,14 +290,16 @@ func _add_layout_editor(box: VBoxContainer, screen: String, setting: Dictionary,
 	var editor := LayoutEditor.new()
 	# La page est reconstruite à chaque changement : la sélection est rendue à l'éditeur neuf.
 	editor.setup(setting["rects"], labels, screen_size, 560.0, int(_editor_selection.get(screen, -1)))
-	editor.rects_changed.connect(func(rects: Array, removed: int):
-		if removed >= 0 and removed < setting["windows"].size():
-			setting["windows"].remove_at(removed)
+	editor.selection_changed.connect(func(i: int): _editor_selection[screen] = i)
+	editor.layout_changed.connect(func(rects: Array, order: Array):
+		# Les fenêtres suivent leur case (réordonnée ou retirée).
+		var wins := []
+		for o in order:
+			wins.append(setting["windows"][o] if o < setting["windows"].size() else {})
+		setting["windows"] = wins
 		setting["rects"] = rects
 		_store_screen(screen, setting))
 	box.add_child(editor)
-	if setting["rects"].size() > 1:
-		box.add_child(_stack_row(editor, screen, setting))
 	if setting["rects"].size() < ScreenConfig.MAX_CUSTOM_WINDOWS:
 		var add := menu._make_btn("Add a window")
 		add.custom_minimum_size = Vector2(200, 36)
@@ -294,38 +315,6 @@ func _add_layout_editor(box: VBoxContainer, screen: String, setting: Dictionary,
 			setting["windows"] = setting["windows"] + [{}]
 			_store_screen(screen, setting))
 		box.add_child(add)
-
-# Ordre d'empilement de la case sélectionnée : un cran devant / derrière (sa
-# fenêtre la suit). Boutons grisés sans sélection ou déjà au bout de la pile.
-func _stack_row(editor: Control, screen: String, setting: Dictionary) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var back := menu._make_btn("Send backward")
-	var front := menu._make_btn("Bring forward")
-	for b: Button in [back, front]:
-		b.custom_minimum_size = Vector2(180, 36)
-		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		row.add_child(b)
-	var n: int = setting["rects"].size()
-	var update := func(i: int) -> void:
-		_editor_selection[screen] = i
-		back.disabled = i <= 0
-		front.disabled = i < 0 or i >= n - 1
-	update.call(int(editor.selected))
-	editor.selection_changed.connect(update)
-	var move := func(delta: int) -> void:
-		var i: int = editor.selected
-		if i < 0:
-			return
-		var moved := ScreenConfig.restack(setting, i, i + delta)
-		setting["rects"] = moved["rects"]
-		setting["windows"] = moved["windows"]
-		_editor_selection[screen] = clampi(i + delta, 0, n - 1)
-		_store_screen(screen, setting)
-	back.pressed.connect(move.bind(-1))
-	front.pressed.connect(move.bind(1))
-	return row
 
 func _window_slot_option(screen: String, setting: Dictionary, slot: int, open: Array) -> OptionButton:
 	var opt := _option()

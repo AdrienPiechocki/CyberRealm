@@ -125,8 +125,8 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   place it had on another screen; a screen showing only the wallpaper gets one
   full-screen box. In Display, each secondary screen's layout is drawn freely:
   drag a box to move it, any of its 4 corners to resize it, right-click to
-  remove it; on overlapping boxes, clicking again without dragging selects the
-  one below, and *Bring forward* / *Send backward* change which one is on top.
+  remove it; a clicked box comes to the front, and clicking again without
+  dragging brings the one below it (repeated clicks rotate overlapping boxes).
 - **Session restore** — the apps still open when you quit the game come back
   by themselves at the next launch, each window at its place (position,
   orientation, the size you gave it, hidden / pinned / `force_game` state).
@@ -201,9 +201,16 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   gravity; `W`/`A`/`S`/`D` (or the left stick) move toward wherever you are
   looking, `Space` (gamepad A) held climbs, `Shift+Space` (gamepad LT) held
   descends (`fly_down`), and you hover when nothing is pressed. Windows
-  stay usable. Press the key again to land (gravity is back).
+  stay usable. Press the key again to land (gravity is back). The host decides
+  whether fly mode is allowed in its sessions (Multiplayer > *Allow fly mode
+  when hosting*; dedicated server: `--no-fly`).
 - **HUD hide** (`SUPER+SHIFT+H`) — toggle the crosshair and FPS counter on and
   off for clean captures.
+- **Action messages** — toggling something with a bind (fly mode, free camera,
+  third-person view, HUD, pin, hide, share, private, orbit, `force_game`,
+  secondary screen) confirms it with a short line in the chat (« Fly mode on »,
+  « Window pinned »…). Turn them off in General > Behaviour > *Action messages
+  in chat*; refusals and errors are always shown.
 - **Effects** — X-RAY finder highlights any window's quad; a window activated
   from a taskbar flashes so you can find it.
 - **Navigation menu** (`SUPER+SHIFT+B`) — a window switcher with live previews (grab, focus,

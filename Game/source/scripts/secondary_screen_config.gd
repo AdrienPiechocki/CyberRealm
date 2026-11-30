@@ -199,21 +199,6 @@ static func as_custom(setting: Dictionary) -> Dictionary:
 		out["layout"] = "custom"
 	return out
 
-## Réglage libre dont la case `from` passe à la place `to` de l'ordre d'empilement
-## (la dernière dessus), avec sa fenêtre ; `to` est borné.
-static func restack(setting: Dictionary, from: int, to: int) -> Dictionary:
-	var out := setting.duplicate(true)
-	var rects: Array = out["rects"]
-	if from < 0 or from >= rects.size():
-		return out
-	to = clampi(to, 0, rects.size() - 1)
-	var wins: Array = out["windows"]
-	while wins.size() < rects.size():
-		wins.append({})
-	rects.insert(to, rects.pop_at(from))
-	wins.insert(to, wins.pop_at(from))
-	return out
-
 ## Coins d'un rectangle, pour resize_corner : haut-gauche, haut-droit, bas-droit, bas-gauche.
 enum Corner { TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT }
 

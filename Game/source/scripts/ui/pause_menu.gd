@@ -25,6 +25,7 @@ signal color_scheme_changed(scheme: String)
 signal lan_avatar_changed(path: String)
 signal level_change_requested(path: String)
 signal lan_name_changed(name: String)
+signal lan_allow_fly_changed(allowed: bool)
 
 signal graphics_settings_changed(aa_mode: String, fps_limit: int)
 signal snapping_disabled_changed(disabled: bool)
@@ -661,6 +662,14 @@ func is_osk_hidden_from_capture() -> bool:
 	return bool(_settings.get("hide_osk_from_capture", false))
 
 # Bulles de chat au-dessus des avatars (MULTIPLAYER). Défaut : oui.
+## Règle imposée quand on héberge : mode vol autorisé pour les joueurs (Multiplayer).
+func is_lan_fly_allowed() -> bool:
+	return bool(_settings.get("lan_allow_fly", true))
+
+## Confirmations des actions dans le chat (« Fly mode on »…) ; défaut : oui.
+func are_action_messages_enabled() -> bool:
+	return bool(_settings.get("action_messages", true))
+
 func is_chat_bubbles_enabled() -> bool:
 	return bool(_settings.get("chat_bubbles", true))
 

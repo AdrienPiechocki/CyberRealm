@@ -149,6 +149,19 @@ func _show_lan() -> void:
 		menu._save_settings()
 	)
 
+	# Règle de session quand on héberge (sans effet en tant que client : l'hôte décide).
+	var fly_check := CheckButton.new()
+	fly_check.text = "Allow fly mode when hosting"
+	fly_check.tooltip_text = "Players of the sessions you host can (or not) use fly mode — you included"
+	fly_check.button_pressed = menu.is_lan_fly_allowed()
+	fly_check.add_theme_font_size_override("font_size", 14)
+	menu.container.add_child(fly_check)
+	fly_check.toggled.connect(func(on: bool):
+		menu._settings["lan_allow_fly"] = on
+		menu._save_settings()
+		menu.lan_allow_fly_changed.emit(on)
+	)
+
 	_add_voice_settings()
 	_add_server_admin()
 	
