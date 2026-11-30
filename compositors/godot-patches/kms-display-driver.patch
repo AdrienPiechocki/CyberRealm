@@ -1877,10 +1877,10 @@ index 0000000..577201a
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/kms_input.cpp b/platform/linuxbsd/kms/kms_input.cpp
 new file mode 100644
-index 0000000..5508180
+index 0000000..4176b9e
 --- /dev/null
 +++ b/platform/linuxbsd/kms/kms_input.cpp
-@@ -0,0 +1,518 @@
+@@ -0,0 +1,532 @@
 +#ifdef KMS_ENABLED
 +
 +#include "kms_input.h"
@@ -2296,6 +2296,20 @@ index 0000000..5508180
 +	mb->set_button_index(b);
 +	mb->set_button_mask(button_mask);
 +	mb->set_pressed(p_pressed);
++	if (p_pressed) {
++		const uint64_t now = OS::get_singleton()->get_ticks_msec();
++		if (b == last_click_button && now - last_click_ms < DOUBLE_CLICK_MS &&
++				pointer_pos.distance_to(last_click_pos) < DOUBLE_CLICK_PX) {
++			mb->set_double_click(true);
++			// Repart de zéro : un 3e clic rapide ouvre une nouvelle paire au
++			// lieu de compter comme un second double-clic.
++			last_click_button = MouseButton::NONE;
++		} else {
++			last_click_button = b;
++			last_click_ms = now;
++			last_click_pos = pointer_pos;
++		}
++	}
 +	Input::get_singleton()->parse_input_event(mb);
 +}
 +
@@ -2401,10 +2415,10 @@ index 0000000..5508180
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/kms_input.h b/platform/linuxbsd/kms/kms_input.h
 new file mode 100644
-index 0000000..9c94a05
+index 0000000..eecb432
 --- /dev/null
 +++ b/platform/linuxbsd/kms/kms_input.h
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,116 @@
 +#pragma once
 +
 +#ifdef KMS_ENABLED
@@ -2451,6 +2465,15 @@ index 0000000..9c94a05
 +	Vector2 pointer_pos;
 +	PointerMode pointer_mode = POINTER_VISIBLE;
 +	BitField<MouseButtonMask> button_mask;
++	// Détection du double-clic (comme le DisplayServer X11 : même bouton,
++	// < DOUBLE_CLICK_MS, < DOUBLE_CLICK_PX du clic précédent). Sans elle,
++	// InputEventMouseButton::is_double_click() est toujours faux sous kms
++	// (FileDialog, Tree, ItemList, LineEdit…).
++	static constexpr uint64_t DOUBLE_CLICK_MS = 400;
++	static constexpr float DOUBLE_CLICK_PX = 5.0f;
++	uint64_t last_click_ms = 0;
++	MouseButton last_click_button = MouseButton::NONE;
++	Vector2 last_click_pos;
 +	bool vt_switch_enabled = false;
 +	// Claviers connus (pour les LED Verr. Maj / Verr. Num) ; références libinput.
 +	Vector<libinput_device *> keyboards;
