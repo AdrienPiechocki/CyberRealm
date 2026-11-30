@@ -100,16 +100,17 @@ func _show_general() -> void:
 		menu.snapping_disabled_changed.emit(on)
 	)
 
-	# Confirmations des actions dans le chat (« Fly mode on », « Window pinned »…).
+	# Confirmations des actions dans le chat (« Fly mode on », « Window pinned »…) :
+	# affichées par défaut, la case les coupe.
 	var msg_check := CheckButton.new()
-	msg_check.text = "Action messages in chat (fly mode on/off, window pinned…)"
-	msg_check.button_pressed = menu.are_action_messages_enabled()
+	msg_check.text = "Disable action messages in chat (fly mode on/off, window pinned…)"
+	msg_check.button_pressed = not menu.are_action_messages_enabled()
 	msg_check.custom_minimum_size = Vector2(0, 36)
 	msg_check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	msg_check.add_theme_font_size_override("font_size", 14)
 	menu.container.add_child(msg_check)
 	msg_check.toggled.connect(func(on: bool):
-		menu._settings["action_messages"] = on
+		menu._settings["action_messages"] = not on
 		menu._save_settings()
 	)
 

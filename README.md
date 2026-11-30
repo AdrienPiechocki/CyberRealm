@@ -210,11 +210,13 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   when hosting*; dedicated server: `--no-fly`).
 - **HUD hide** (`SUPER+SHIFT+H`) — toggle the crosshair and FPS counter on and
   off for clean captures.
-- **Action messages** — toggling something with a bind (fly mode, free camera,
-  third-person view, HUD, pin, hide, share, private, orbit, `force_game`,
-  secondary screen) confirms it with a short line in the chat (« Fly mode on »,
-  « Window pinned »…). Turn them off in General > Behaviour > *Action messages
-  in chat*; refusals and errors are always shown.
+- **Action messages** — what you do with a bind or the window menu is confirmed
+  by a short line in the chat: fly mode, free camera, third-person view, HUD,
+  interaction mode, pointer on the overlays, pin / picture-in-picture zoom,
+  hide, share, private, orbit, grab (window menu), close, `force_game`,
+  screenshots (file name, or « copied to the clipboard »), secondary screen.
+  Turn them off with General > Behaviour > *Disable action messages in chat*;
+  refusals and errors are always shown.
 - **Effects** — X-RAY finder highlights any window's quad; a window activated
   from a taskbar flashes so you can find it.
 - **Navigation menu** (`SUPER+SHIFT+B`) — a window switcher with live previews (grab, focus,

@@ -1355,6 +1355,7 @@ func _process(delta: float) -> void:
 	# libre (la souris reste capturée pour le regard de la caméra).
 	if Input.is_action_just_pressed("layer_interact", true) and not interact_mode_active and not focus.is_active() and not layers.keyboard_busy() and not player.freecam_active:
 		layers.toggle_layer_interact()
+		_action_message("Pointer on the desktop overlays" if layers.layer_interact_active else "Pointer back to the game")
 
 	if window_menu.visible or capture_selector.visible:
 		return
@@ -1417,6 +1418,7 @@ func _process(delta: float) -> void:
 		# fenêtre distante est vue seule : pas de fermeture possible.
 		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("kill_window", true):
 			compositor.close_window(focus.get_focus_window_id())
+			_action_message("Closing the window")
 			return
 		# Partage de la fenêtre focalisée (locale seulement : une fenêtre distante n'est pas la nôtre).
 		if not inhibited and not focus.is_remote() and lan.is_session_active() \
@@ -1448,7 +1450,7 @@ func _process(delta: float) -> void:
 				_open_screen_picker(sid)
 			return
 		if not inhibited and Input.is_action_just_pressed("pin_zoom", true) and not interact_mode_active:
-			pins.toggle_zoom()
+			_toggle_pin_zoom()
 			return
 		# Loupe : plus aucun input monde, la molette et le mouvement souris
 		# appartiennent au recadrage du PiP (pinned_windows._input). Sans ce
@@ -1527,7 +1529,7 @@ func _process(delta: float) -> void:
 			return
 
 	if Input.is_action_just_pressed("pin_zoom", true) and not interact_mode_active:
-		pins.toggle_zoom()
+		_toggle_pin_zoom()
 	# Loupe : le monde est gelé. Ce retour coupe tout ce qui suit — notamment
 	# win3d.process_raycast, dont le scroll de grab ferait changer la
 	# profondeur de la fenêtre en même temps que le zoom du PiP.
@@ -1547,6 +1549,7 @@ func _process(delta: float) -> void:
 		var target := _raycast_window_target(_aim_pos())
 		if target.has("local"):
 			compositor.close_window(target["local"])
+			_action_message("Closing the window")
 			return
 
 	# H en visant une fenêtre LOCALE → masquer/afficher (HIDE/SHOW)
@@ -1608,6 +1611,7 @@ func _process(delta: float) -> void:
 			compositor.release_all_keys()
 		interact_mode_active = new_interact
 		player.interact_mode_active = new_interact
+		_action_message("Interaction mode on" if new_interact else "Interaction mode off")
 
 	var mouse_pos := _aim_pos()
 	var aim: Array = player.aim_ray(mouse_pos)
@@ -1810,6 +1814,7 @@ func _on_window_menu_grab(wid: int) -> void:
 	# distance de spawn (elle peut être loin ou hors de vue) ; grab OFF →
 	# relâcher la prise, le menu reste ouvert.
 	win3d.toggle_grab_window(wid, true)
+	_action_message("Window grabbed" if win3d.get_grabbed_window_id() == wid else "Window released")
 	window_menu.hide_menu()
 
 func _on_window_menu_focus(wid: int) -> void:
@@ -1818,6 +1823,8 @@ func _on_window_menu_focus(wid: int) -> void:
 
 func _on_window_menu_toggle_hide(wid: int) -> void:
 	win3d.toggle_hide(wid)
+	if win3d.quads.has(wid):
+		_action_message("Window shown" if win3d.quads[wid].visible else "Window hidden")
 	window_menu.hide_menu()
 
 func _on_window_menu_find(wid: int) -> void:
@@ -1833,7 +1840,9 @@ func _on_window_menu_share(wid: int) -> void:
 	# chez les autres joueurs — aucune interaction distante possible. Seulement en session.
 	if not lan.is_session_active():
 		return
-	win3d.set_window_shared(wid, not win3d.is_window_shared(wid))
+	var shared: bool = not win3d.is_window_shared(wid)
+	win3d.set_window_shared(wid, shared)
+	_action_message("Window shared" if shared else "Window no longer shared")
 	window_menu.hide_menu()
 
 func _on_window_menu_screenshot(wid: int) -> void:
@@ -2001,11 +2010,13 @@ func _save_screenshot_img(img: Image, prefix: String) -> void:
 	if folder.is_empty():
 		if copied:
 			_flash_screenshot()
+			_action_message("Screenshot copied to the clipboard")
 		return
 	var err := DirAccess.make_dir_recursive_absolute(folder)
 	if err != OK and not DirAccess.dir_exists_absolute(folder):
 		if copied:
 			_flash_screenshot()
+			_action_message("Screenshot copied to the clipboard")
 		return
 	var t := Time.get_datetime_dict_from_system()
 	var path := "%s/%s-%04d%02d%02d-%02d%02d%02d.png" % [
@@ -2013,12 +2024,15 @@ func _save_screenshot_img(img: Image, prefix: String) -> void:
 		t.get("year", 0), t.get("month", 0), t.get("day", 0),
 		t.get("hour", 0), t.get("minute", 0), t.get("second", 0),
 	]
-	if img.save_png(path) != OK and not copied:
+	var saved := img.save_png(path) == OK
+	if not saved and not copied:
 		return
 	_flash_screenshot()
+	_action_message("Screenshot saved: %s" % path.get_file() if saved else "Screenshot copied to the clipboard")
 
 func _on_window_menu_quit(wid: int) -> void:
 	compositor.close_window(wid)
+	_action_message("Closing the window")
 
 func _on_window_menu_closed() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -2310,7 +2324,7 @@ func _cleanup_stale_user_files() -> void:
 			dir.remove(f)
 
 ## Confirmation d'une action (bind) dans le chat : « Fly mode on », « Window pinned »…
-## Désactivable (General > Behaviour > Action messages in chat). Les refus et
+## Désactivable (General > Behaviour > Disable action messages in chat). Les refus et
 ## erreurs passent toujours par chat_box.add_system.
 func _action_message(text: String) -> void:
 	if pause_menu.are_action_messages_enabled():
@@ -2321,6 +2335,13 @@ func _enforce_fly_rule() -> void:
 	if player.fly_active and lan != null and not lan.fly_allowed():
 		player.set_fly_active(false)
 		chat_box.add_system("Fly mode is not allowed on this server")
+
+# Loupe sur le PiP (pin_zoom) : rien sans fenêtre épinglée.
+func _toggle_pin_zoom() -> void:
+	var was: bool = pins.zooming
+	pins.toggle_zoom()
+	if pins.zooming != was:
+		_action_message("Picture-in-picture zoom on" if pins.zooming else "Picture-in-picture zoom off")
 
 func _toggle_orbit(id: int) -> void:
 	var on: bool = win3d.toggle_orbit(id)
