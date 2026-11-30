@@ -21,6 +21,10 @@ PATHS=(
     platform/linuxbsd/SCsub
     platform/linuxbsd/os_linuxbsd.cpp
     drivers/vulkan
+    servers/rendering/rendering_device.h
+    servers/rendering/rendering_device.cpp
+    servers/rendering/rendering_context_driver.h
+    servers/rendering/rendering_context_driver.cpp
 )
 
 [[ -d "$TREE/.git" || -f "$TREE/.git" ]] || { echo "make-patch: $TREE n'est pas un arbre git Godot." >&2; exit 1; }

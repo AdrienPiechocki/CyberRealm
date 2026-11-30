@@ -59,6 +59,9 @@ var _open: Dictionary = {}
 var _window_shader: Shader
 var _refresh_queued := false
 var _capture_started := false
+# Outputs de capture par nom d'écran : gardés quand un écran change de rôle
+# (écran du jeu <-> secondaire), repris s'il redevient secondaire.
+var _capture_outputs: Dictionary = {}
 var _screens_env := "" # CYBERREALM_KMS_SCREENS + _OFF au dernier passage
 const SCREEN_POLL_S := 1.0
 
@@ -127,6 +130,12 @@ func _sync_screens() -> void:
 	_screens_env = env
 	var names := screen_names()
 	var off := disconnected_names()
+	# Changement d'écran du jeu : la fenêtre secondaire garde son index mais s'affiche
+	# maintenant sur l'ancien écran du jeu, sous un autre nom.
+	for scr in _screens:
+		var idx: int = scr["index"]
+		if idx < names.size() and names[idx] != scr["name"]:
+			_rename_screen(scr, names[idx])
 	var known := {}
 	for scr in _screens:
 		known[scr["name"]] = scr
@@ -146,6 +155,16 @@ func _sync_screens() -> void:
 	if added and compositor and compositor.has_method("set_background_layer_capture"):
 		compositor.set_background_layer_capture(true)
 	_queue_refresh()
+
+func _rename_screen(scr: Dictionary, screen_name: String) -> void:
+	print("secondary_screens: l'écran %d passe de %s à %s" % [scr["index"], scr["name"], screen_name])
+	scr["name"] = screen_name
+	var w: Window = scr["window"]
+	w.title = "CyberRealm %s" % screen_name
+	scr["setting"] = {} # réglages de cet écran-là, repris par _refresh
+	scr["ids"] = []
+	if _capture_started:
+		_add_capture_output(scr)
 
 # Écran débranché : son contenu n'est plus rendu ni capturé (le driver ne
 # présente plus rien) ; rebranché : la fenêtre reprend, à la taille du nouvel écran.
@@ -168,8 +187,11 @@ func start_capture_outputs() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS # la capture continue menu pause ouvert
 
 func _add_capture_output(scr: Dictionary) -> void:
-	var size := _logical_size(scr)
-	scr["output"] = compositor.add_screen_output(scr["name"], size.x, size.y)
+	var screen_name: String = scr["name"]
+	if not _capture_outputs.has(screen_name):
+		var size := _logical_size(scr)
+		_capture_outputs[screen_name] = compositor.add_screen_output(screen_name, size.x, size.y)
+	scr["output"] = _capture_outputs[screen_name]
 
 ## Cibles du sélecteur de capture : [{label, choice}].
 func get_capture_targets() -> Array:

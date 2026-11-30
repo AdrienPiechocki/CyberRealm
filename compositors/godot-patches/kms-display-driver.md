@@ -51,6 +51,19 @@ Changement d'écran : seulement au démarrage (`CYBERREALM_KMS_OUTPUT`). Le chan
   partagé avec le DisplayServer) et libère le VkDisplayKHR importé.
 L'écran affiché est publié dans `CYBERREALM_KMS_CURRENT_OUTPUT` pour le jeu.
 
+Changement d'écran principal à chaud, 2e approche (2026-11-30, testée OK sur matériel : eDP-1 <-> DP-1) :
+aucune swapchain n'est créée ni détruite. Si le jeu change `CYBERREALM_KMS_OUTPUT` (menu Display) vers un
+écran secondaire branché du même GPU, `_switch_main_screen` échange la fenêtre principale et la fenêtre
+secondaire de cet écran (créée parquée s'il n'en a pas) : `RenderingDevice::screen_swap` (swapchains) et
+`RenderingContextDriver::window_swap_surfaces` (surfaces) — deux ajouts au moteur, dans le patch. Puis :
+acquisition bloquante pour la fenêtre principale / non bloquante pour l'autre, écrans 0 et k échangés
+(la fenêtre secondaire garde l'index k, qui désigne l'ancien écran du jeu), `CYBERREALM_KMS_MODE` réécrit
+au mode déjà affiché (pas de modeset), pointeur recentré, rect_changed pour toutes les fenêtres. Côté jeu,
+secondary_screens.gd renomme la fenêtre secondaire (réglages et output de capture de l'autre écran ;
+outputs de capture gardés par nom). Autre GPU ou écran débranché : prochain démarrage, comme avant.
+Hypothèse derrière cet essai : les échecs de la 1re tentative venaient de la destruction de swapchain
+(et peut-être du « ping-pong » SURFACE_LOST corrigé ensuite), absentes ici.
+
 Retour au greeter plasmalogin : le kwin_wayland du greeter (kwin 6.8.3) peut segfaulter au démarrage si la
 souris bouge (InputRedirection::syncTabletWithMouse) — bug KDE, pas du driver. Le wrapper attend
 `CYBERREALM_KMS_LOGOUT_DELAY` secondes (3 par défaut) avant `loginctl terminate-session`.

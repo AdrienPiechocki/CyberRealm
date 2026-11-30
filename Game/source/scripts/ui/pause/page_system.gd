@@ -50,7 +50,7 @@ func _show_display() -> void:
 		var sz := DisplayServer.screen_get_size()
 		menu.container.add_child(_hint("Current: %s %dx%d @ %s Hz" % [_current_output_name(), sz.x, sz.y,
 			_hz_text(DisplayServer.screen_get_refresh_rate())], Color(0.85, 0.87, 0.9)))
-		menu.container.add_child(_hint("Resolution and refresh rate apply right away;\na different screen applies at the next start of the session."))
+		menu.container.add_child(_hint("Screen, resolution and refresh rate apply right away\n(a screen on another graphics card: at the next start of the session)."))
 	else:
 		menu.container.add_child(_hint("Screen and mode of the CyberRealm (KMS) session, applied at its next start.\nOther sessions follow the host desktop settings."))
 
@@ -74,7 +74,7 @@ func _show_display() -> void:
 	var cur_out := _current_output_name()
 	for o in _outputs:
 		var note := "  (built-in)" if o["internal"] else ""
-		if in_kms and o["name"] != cur_out:
+		if in_kms and o["name"] != cur_out and not _live_switchable(o["name"]):
 			note += "  (next start)"
 		out_opt.add_item("%s%s" % [o["name"], note])
 		out_opt.set_item_metadata(out_opt.item_count - 1, String(o["name"]))
@@ -377,7 +377,15 @@ func _apply_live(output: String, size: Vector2i, refresh: float) -> void:
 		return
 	var current := _auto_output(_current_output_name())
 	var target := _auto_output(output)
-	if current.is_empty() or target.get("name", "") != current.get("name", ""):
+	if current.is_empty() or target.is_empty():
+		return
+	if target["name"] != current["name"]:
+		# Autre écran du même GPU : le driver échange l'écran du jeu et cet écran
+		# secondaire (CYBERREALM_KMS_OUTPUT, la variable du démarrage) ; il garde le
+		# mode que l'écran affiche déjà.
+		if _live_switchable(target["name"]):
+			OS.set_environment(SystemConfig.KMS_OUTPUT_KEY, String(target["name"]))
+			_refresh_display_later()
 		return
 	var groups := SystemConfig.group_modes(target.get("modes", []))
 	if groups.is_empty():
@@ -392,10 +400,17 @@ func _apply_live(output: String, size: Vector2i, refresh: float) -> void:
 			return
 	var hz := refresh if refresh > 0.0 else float(g["rates"][0])
 	OS.set_environment(SystemConfig.KMS_MODE_KEY, SystemConfig.format_mode(g["width"], g["height"], hz))
-	# Le driver applique au prochain tour d'événements : « Current » à jour ensuite.
+	_refresh_display_later()
+
+# Le driver applique au prochain tour d'événements : « Current » à jour ensuite.
+func _refresh_display_later() -> void:
 	get_tree().create_timer(0.5).timeout.connect(func():
 		if menu.visible and menu._current_view == "display":
 			_show_display())
+
+# Écran que le driver peut prendre à chaud : un écran secondaire branché (même GPU).
+func _live_switchable(screen_name: String) -> bool:
+	return SecondaryScreens.secondary_names().has(screen_name)
 
 # ── Environment variables ────────────────────────────────────────────
 
