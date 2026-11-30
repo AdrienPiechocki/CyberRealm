@@ -44,6 +44,12 @@ var focus_mode_active := false
 # l'entrée jeu est routée vers le nœud FreeCam (scripts/player/free_cam.gd)
 # via le retour anticipé de _input.
 var freecam_active := false
+## Mode vol (Super+Ctrl+F, basculé par wayland_room.gd) : inspiré de la caméra libre,
+## mais c'est le corps qui vole — la vue reste celle de l'avatar et les collisions
+## s'appliquent. Pas de gravité ; on avance vers la direction visée (regarder en
+## haut + avancer = monter), le saut tenu fait monter. Sans entrée, sur place.
+var fly_active := false
+const FLY_SPEED := 8.0
 var _menu_just_closed := false
 # Positionné par wayland_room.gd : vrai quand la souris survole une layer
 # surface (waybar/rofi) en mode visible. Empêche le click de recapturer la
@@ -110,6 +116,7 @@ func _ready():
 				dev, Input.get_joy_guid(dev), Input.has_joy_motion_sensors(dev)])
 
 func respawn() -> void:
+	set_fly_active(false)
 	position = spawn_pos
 	rotation = spawn_rotation
 	tps_orbit_yaw = 0.0
@@ -139,9 +146,12 @@ func _physics_process(delta):
 		return
 	if position.y <= -MaxDepth:
 		position = spawn_pos
-	if velocity.y > jump_speed:
-		velocity.y = jump_speed
-	velocity.y += -gravity * delta
+	if fly_active:
+		velocity.y = 0.0
+	else:
+		if velocity.y > jump_speed:
+			velocity.y = jump_speed
+		velocity.y += -gravity * delta
 	if $WindowMenuLayer/WindowMenu.visible or $PauseMenuLayer/PauseMenu.visible or focus_mode_active or _keyboard_busy() or input_locked or chat_typing or session_locked or pin_zoom_active or $RadialMenuLayer/RadialMenu.visible or $TutorialLayer/Tutorial.visible:
 		velocity.x = 0
 		velocity.z = 0
@@ -151,7 +161,15 @@ func _physics_process(delta):
 	if input != Vector2.ZERO:
 		input = input.normalized() * stick_speed_factor(input.length(), WALK_SPEED / float(speed))
 	var movement_dir: Vector3
-	if tps_active:
+	if fly_active:
+		movement_dir = fly_direction(get_view_yaw(), ($Camera3D as Camera3D).rotation.x, input,
+			Input.is_action_pressed("jump", true) and not _menu_just_closed)
+		if tps_active:
+			if tps_face_view:
+				_tps_turn_body_to(rotation.y + tps_orbit_yaw, delta)
+			elif Vector2(movement_dir.x, movement_dir.z).length() > 0.01:
+				_tps_turn_body_to(atan2(-movement_dir.x, -movement_dir.z), delta)
+	elif tps_active:
 		# TPS, déplacement directionnel : l'entrée est lue dans le repère de la caméra (lacet du corps + orbite),
 		# et le personnage pivote en douceur vers sa direction de marche, sans entraîner la caméra.
 		movement_dir = Basis(Vector3.UP, rotation.y + tps_orbit_yaw) * Vector3(input.x, 0, input.y)
@@ -162,7 +180,9 @@ func _physics_process(delta):
 	else:
 		movement_dir = transform.basis * Vector3(input.x, 0, input.y)
 	var pad_cursor_active := Input.is_action_pressed("layer_interact", true) or layer_pointer_active
-	if not pad_cursor_active:
+	if fly_active:
+		velocity = movement_dir * FLY_SPEED if not pad_cursor_active else Vector3.ZERO
+	elif not pad_cursor_active:
 		velocity.x = movement_dir.x * speed
 		velocity.z = movement_dir.z * speed
 	else:
@@ -197,15 +217,29 @@ func _physics_process(delta):
 				_apply_gyro_aim(raw_gyro, gyro_speed, delta)
 
 	if not interact_mode_active:
-		_step_up(delta)
+		if not fly_active:
+			_step_up(delta)
 		move_and_slide()
 		_push_rigid_bodies()
-		if is_on_floor() and Input.is_action_just_pressed("jump", true) and not _menu_just_closed:
+		if not fly_active and is_on_floor() and Input.is_action_just_pressed("jump", true) and not _menu_just_closed:
 			velocity.y = jump_speed
 		$UI/Cursor.label_settings.font_color = UITheme.get_color("hud", "cursor-color", Color(1, 1, 1))
 	else:
 		$UI/Cursor.label_settings.font_color = UITheme.get_color("hud", "cursor-active-color", Color(0, 0, 0))
 	_menu_just_closed = false
+
+## Mode vol : direction de déplacement (longueur 0..1) pour l'entrée `input` (stick /
+## ZQSD), dans la vue de lacet `yaw` et de tangage `pitch` — avancer suit le regard,
+## montée comprise ; `up` (saut tenu) ajoute une montée verticale.
+static func fly_direction(yaw: float, pitch: float, input: Vector2, up: bool) -> Vector3:
+	var dir := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Vector3(input.x, 0, input.y)
+	if up:
+		dir += Vector3.UP
+	return dir.limit_length(1.0)
+
+func set_fly_active(on: bool) -> void:
+	fly_active = on
+	velocity = Vector3.ZERO
 
 func set_gyro_aim_enabled(enabled: bool) -> void:
 	gyro_aim_enabled = enabled

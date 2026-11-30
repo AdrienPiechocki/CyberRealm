@@ -1359,6 +1359,14 @@ func _process(delta: float) -> void:
 		_toggle_freecam()
 		return
 
+	# Mode vol (Super+Ctrl+F) : comme la vue libre, mais le corps vole avec la
+	# vue de l'avatar (collisions comprises). Pas pendant la vue libre.
+	if Input.is_action_just_pressed("fly", true) and not focus.is_active() and not interact_mode_active \
+			and not layers.keyboard_busy() and not player.freecam_active:
+		player.set_fly_active(not player.fly_active)
+		chat_box.add_system("Fly mode on" if player.fly_active else "Fly mode off")
+		return
+
 	# Vue 3e personne (F5) : caméra reculée derrière le joueur, qui devient visible (avatar personnel).
 	if Input.is_action_just_pressed("toggle_tps", true) \
 			and not focus.is_active() and not layers.keyboard_busy() and not player.freecam_active:

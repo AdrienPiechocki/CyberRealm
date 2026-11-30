@@ -196,6 +196,11 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   Your own avatar stands at the player's body (last position and rotation), so
   you can frame yourself even in solo; window interaction is disabled while the
   camera is detached, and the key returns you to your body.
+- **Fly mode** (`SUPER+CTRL+F`) — like the free camera, but you stay in your
+  avatar: your body flies with the view, walls and floors still block it. No
+  gravity; `W`/`A`/`S`/`D` (or the left stick) move toward wherever you are
+  looking, `Space` held climbs, and you hover when nothing is pressed. Windows
+  stay usable. Press the key again to land (gravity is back).
 - **HUD hide** (`SUPER+SHIFT+H`) — toggle the crosshair and FPS counter on and
   off for clean captures.
 - **Effects** — X-RAY finder highlights any window's quad; a window activated
@@ -596,6 +601,7 @@ networks. Full details: `Game/source/user/README.md`.
 | `SUPER+SHIFT+B`      | Window navigation menu                            |
 | `SUPER+TAB`          | Hand the pointer to a layer overlay (waybar/rofi) |
 | `SUPER+SHIFT+F`      | Free camera mode (detach the view)                |
+| `SUPER+CTRL+F`       | Fly mode (no gravity, stay in your avatar)        |
 | `SUPER+SHIFT+H`      | Hide / show the HUD (crosshair, FPS counter)      |
 | `SUPER+SHIFT+Esc`    | Take back the shortcuts captured by a VM / remote desktop in focus mode |
 | `Print Screen`       | Take a full-screen screenshot                     |
