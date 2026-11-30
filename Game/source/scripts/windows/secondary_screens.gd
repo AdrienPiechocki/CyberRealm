@@ -99,6 +99,8 @@ func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dicti
 	_window_shader.code = WINDOW_SHADER_CODE
 	if DisplayServer.get_name() != "kms":
 		return
+	# Avant la création des fenêtres : le driver lit le mode à la création de la surface.
+	_publish_modes()
 	_sync_screens()
 	# Écran branché ou débranché en cours de partie.
 	var timer := Timer.new()
@@ -181,7 +183,14 @@ func get_capture_targets() -> Array:
 ## Nouveaux réglages (clé secondary_screens de settings.json).
 func apply(settings: Dictionary) -> void:
 	_settings = settings
+	if DisplayServer.get_name() == "kms":
+		_publish_modes()
 	_queue_refresh()
+
+# Résolution des écrans secondaires : le driver applique à chaud tout changement
+# de CYBERREALM_KMS_SCREEN_MODES (taille de la fenêtre mise à jour par rect_changed).
+func _publish_modes() -> void:
+	OS.set_environment("CYBERREALM_KMS_SCREEN_MODES", Config.modes_env(_settings))
 
 func _create_screen(index: int, screen_name: String) -> Dictionary:
 	var w := Window.new()

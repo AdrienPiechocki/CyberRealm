@@ -7,6 +7,8 @@ extends RefCounted
 ## Réglage (settings.json, clé "secondary_screens"), par nom d'écran DRM :
 ##   {"DP-1": {"layout": "columns_2", "windows": [{"app_id": "mpv", "title": "…"}, …]}}
 ## Disposition libre ("custom") : en plus "rects": [[x, y, w, h], …], fractions de l'écran.
+## Résolution : "mode": "1920x1080@60.00" (ou "1920x1080" ; absent = la plus grande),
+## transmise au driver par CYBERREALM_KMS_SCREEN_MODES (modes_env).
 ## Une fenêtre est retrouvée par son app_id (et son titre s'il correspond
 ## encore) : elle revient d'elle-même quand l'app est relancée.
 
@@ -117,7 +119,32 @@ static func screen_setting(all: Dictionary, screen: String) -> Dictionary:
 	var orientation := int(raw.get("orientation", 0))
 	if not is_orientation(orientation):
 		orientation = 0
-	return {"layout": layout, "windows": wins, "rects": rects, "orientation": orientation}
+	var mode := String(raw.get("mode", "")).strip_edges()
+	if not is_mode(mode):
+		mode = ""
+	return {"layout": layout, "windows": wins, "rects": rects, "orientation": orientation, "mode": mode}
+
+## Vrai pour "WxH" ou "WxH@Hz" (mode d'écran).
+static func is_mode(mode: String) -> bool:
+	var parts := mode.split("@")
+	var wh := parts[0].split("x")
+	if parts.size() > 2 or wh.size() != 2 or not wh[0].is_valid_int() or not wh[1].is_valid_int():
+		return false
+	if int(wh[0]) <= 0 or int(wh[1]) <= 0:
+		return false
+	return parts.size() == 1 or (parts[1].is_valid_float() and float(parts[1]) > 0.0)
+
+## Valeur de CYBERREALM_KMS_SCREEN_MODES : « DP-1=1920x1080@60.00,HDMI-A-1=2560x1440 »,
+## écrans à résolution choisie seulement, triés par nom.
+static func modes_env(all: Dictionary) -> String:
+	var names: Array = all.keys()
+	names.sort()
+	var out := PackedStringArray()
+	for screen in names:
+		var mode: String = screen_setting(all, screen)["mode"]
+		if mode != "":
+			out.append("%s=%s" % [screen, mode])
+	return ",".join(out)
 
 ## Rectangles normalisés (0..1) pour settings.json : [[x, y, w, h], …].
 static func rects_to_json(rects: Array) -> Array:

@@ -174,10 +174,10 @@ index 0000000..1a056f2
 +Return("source_files")
 diff --git a/platform/linuxbsd/kms/display_server_kms.cpp b/platform/linuxbsd/kms/display_server_kms.cpp
 new file mode 100644
-index 0000000..5d6e94c
+index 0000000..44fb2d2
 --- /dev/null
 +++ b/platform/linuxbsd/kms/display_server_kms.cpp
-@@ -0,0 +1,1082 @@
+@@ -0,0 +1,1227 @@
 +#ifdef KMS_ENABLED
 +
 +#include "display_server_kms.h"
@@ -422,14 +422,8 @@ index 0000000..5d6e94c
 +		return;
 +	}
 +	// Autre moniteur possible : nouveau mode, donc nouvelle surface.
-+	if (ctx->refresh_mode(id)) {
-+		retired_surface_free_usec = p_now + 2000000;
-+	}
-+	Size2i size = ctx->get_display_size(id);
-+	screens.write[p_screen].size = size;
-+	if (ctx->get_display_refresh_mhz(id) > 0) {
-+		screens.write[p_screen].refresh_rate = ctx->get_display_refresh_mhz(id) / 1000.0f;
-+	}
++	_apply_screen_mode(p_screen, id, p_now);
++	Size2i size = screens[p_screen].size;
 +	// Swapchain recréée au prochain present (le premier fait le modeset), puis une
 +	// 2e fois un peu plus tard, comme au retour de VT.
 +	rendering_context->window_set_size(id, size.x, size.y);
@@ -525,15 +519,160 @@ index 0000000..5d6e94c
 +		}
 +		drmModeFreeConnector(c);
 +	}
-+	if (!changed) {
-+		return;
++	if (changed) {
++		_screens_moved();
 +	}
++#endif
++}
++
++void DisplayServerKMS::_screens_moved() {
 +	_layout_screens();
 +	_publish_screens();
 +	for (const KeyValue<DisplayServerEnums::WindowID, WindowData> &E : windows) {
 +		if (E.key != DisplayServerEnums::MAIN_WINDOW_ID && E.value.in_use && E.value.rect_changed_callback.is_valid() && screens[E.value.screen].connected) {
 +			E.value.rect_changed_callback.call(Rect2i(screen_get_position(E.value.screen), screen_get_size(E.value.screen)));
 +		}
++	}
++}
++
++// --- Mode des écrans secondaires ------------------------------------------------
++
++bool DisplayServerKMS::_requested_screen_mode(const String &p_name, uint32_t &r_width, uint32_t &r_height, uint32_t &r_refresh_mhz) const {
++	r_width = r_height = r_refresh_mhz = 0;
++	const char *env = getenv("CYBERREALM_KMS_SCREEN_MODES");
++	if (!env || !*env) {
++		return false;
++	}
++	for (const String &entry : String::utf8(env).split(",", false)) {
++		int eq = entry.find("=");
++		if (eq <= 0 || entry.substr(0, eq).strip_edges() != p_name) {
++			continue;
++		}
++		Vector<String> hz_split = entry.substr(eq + 1).strip_edges().split("@");
++		Vector<String> wh = hz_split[0].split("x");
++		if (wh.size() != 2 || !wh[0].is_valid_int() || !wh[1].is_valid_int()) {
++			WARN_PRINT(vformat("KMS: CYBERREALM_KMS_SCREEN_MODES : '%s' invalide (attendu ECRAN=WxH ou ECRAN=WxH@Hz).", entry));
++			return false;
++		}
++		r_width = wh[0].to_int();
++		r_height = wh[1].to_int();
++		if (hz_split.size() > 1 && hz_split[1].is_valid_float()) {
++			r_refresh_mhz = uint32_t(hz_split[1].to_float() * 1000.0);
++		}
++		return true;
++	}
++	return false;
++}
++
++bool DisplayServerKMS::_apply_screen_mode(int p_screen, DisplayServerEnums::WindowID p_window, uint64_t p_now) {
++#if defined(VULKAN_ENABLED) && defined(RD_ENABLED)
++	RenderingContextDriverVulkanKMS *ctx = static_cast<RenderingContextDriverVulkanKMS *>(rendering_context);
++	uint32_t w, h, mhz;
++	_requested_screen_mode(screens[p_screen].name, w, h, mhz);
++	bool changed = ctx->set_mode(p_window, w, h, mhz);
++	if (changed) {
++		retired_surface_free_usec = p_now + 2000000;
++	}
++	screens.write[p_screen].size = ctx->get_display_size(p_window);
++	if (ctx->get_display_refresh_mhz(p_window) > 0) {
++		screens.write[p_screen].refresh_rate = ctx->get_display_refresh_mhz(p_window) / 1000.0f;
++	}
++	return changed;
++#else
++	return false;
++#endif
++}
++
++void DisplayServerKMS::_check_screen_modes(uint64_t p_now) {
++#if defined(VULKAN_ENABLED) && defined(RD_ENABLED)
++	if (!rendering_context || screens.size() < 2) {
++		return;
++	}
++	RenderingContextDriverVulkanKMS *ctx = static_cast<RenderingContextDriverVulkanKMS *>(rendering_context);
++	_watch_screen_modes(p_now);
++	const char *env = getenv("CYBERREALM_KMS_SCREEN_MODES");
++	String cur = String::utf8(env ? env : "");
++	if (cur == applied_screen_modes_env) {
++		return;
++	}
++	// Hors session, écran pas encore repris ou changement de mode en cours : plus tard.
++	if (!seat.is_active() || display_pending || ctx->has_retired_surface()) {
++		return;
++	}
++	applied_screen_modes_env = cur;
++	bool moved = false;
++	for (int i = 1; i < screens.size(); i++) {
++		DisplayServerEnums::WindowID id = _window_on_screen(i);
++		if (!screens[i].connected || id == DisplayServerEnums::INVALID_WINDOW_ID) {
++			continue; // appliqué à la création de la fenêtre ou au rebranchement
++		}
++		if (!_apply_screen_mode(i, id, p_now)) {
++			continue;
++		}
++		Size2i size = screens[i].size;
++		print_line(vformat("KMS: écran %s : mode -> %dx%d@%.2f Hz", screens[i].name, size.x, size.y, screens[i].refresh_rate));
++		// Swapchain recréée sur la nouvelle surface, puis une 2e fois (comme l'écran du jeu).
++		rendering_context->window_set_size(id, size.x, size.y);
++		window_kicks[id] = p_now + 700000;
++		ScreenModeWatch watch;
++		watch.start_usec = p_now + 1000000;
++		watch.end_usec = p_now + 2500000;
++		screen_mode_watches[id] = watch;
++		moved = true;
++	}
++	if (moved) {
++		_screens_moved();
++	}
++#endif
++}
++
++void DisplayServerKMS::_watch_screen_modes(uint64_t p_now) {
++#if defined(VULKAN_ENABLED) && defined(RD_ENABLED)
++	if (screen_mode_watches.is_empty()) {
++		return;
++	}
++	RenderingContextDriverVulkanKMS *ctx = static_cast<RenderingContextDriverVulkanKMS *>(rendering_context);
++	if (!seat.is_active()) {
++		screen_mode_watches.clear(); // changement de VT : la mesure ne vaut plus rien
++		return;
++	}
++	Vector<DisplayServerEnums::WindowID> done;
++	bool moved = false;
++	for (KeyValue<DisplayServerEnums::WindowID, ScreenModeWatch> &E : screen_mode_watches) {
++		ScreenModeWatch &w = E.value;
++		if (!w.started) {
++			if (p_now >= w.start_usec) {
++				ctx->take_present_failures(E.key); // après la 2e recréation : on part de zéro
++				w.started = true;
++			}
++			continue;
++		}
++		if (p_now < w.end_usec || ctx->has_retired_surface()) {
++			continue;
++		}
++		done.push_back(E.key);
++		uint32_t failures = ctx->take_present_failures(E.key);
++		const WindowData *wd = windows.getptr(E.key);
++		if (!wd || failures < MODE_WATCH_MAX_FAILURES || !ctx->revert_mode(E.key)) {
++			continue;
++		}
++		int screen = wd->screen;
++		retired_surface_free_usec = p_now + 2000000;
++		screens.write[screen].size = ctx->get_display_size(E.key);
++		if (ctx->get_display_refresh_mhz(E.key) > 0) {
++			screens.write[screen].refresh_rate = ctx->get_display_refresh_mhz(E.key) / 1000.0f;
++		}
++		Size2i size = screens[screen].size;
++		WARN_PRINT(vformat("KMS: écran %s : %d presents en échec après le changement de mode, retour à %dx%d@%.2f Hz.", screens[screen].name, (int)failures, size.x, size.y, screens[screen].refresh_rate));
++		rendering_context->window_set_size(E.key, size.x, size.y);
++		window_kicks[E.key] = p_now + 700000;
++		moved = true;
++	}
++	for (DisplayServerEnums::WindowID id : done) {
++		screen_mode_watches.erase(id);
++	}
++	if (moved) {
++		_screens_moved();
 +	}
 +#endif
 +}
@@ -572,14 +711,18 @@ index 0000000..5d6e94c
 +	wpd.drm_fd = drm_fd;
 +	wpd.connector_id = screens[screen].connector_id;
 +	wpd.acquire_nonblocking = true;
++	_requested_screen_mode(screens[screen].name, wpd.width, wpd.height, wpd.refresh_mhz);
 +	DisplayServerEnums::WindowID id = window_id_counter++;
 +	ERR_FAIL_COND_V_MSG(rendering_context->window_create(id, &wpd) != OK, DisplayServerEnums::INVALID_WINDOW_ID, vformat("KMS: surface impossible sur l'écran %s.", screens[screen].name));
 +	RenderingContextDriverVulkanKMS *ctx = static_cast<RenderingContextDriverVulkanKMS *>(rendering_context);
 +	Size2i size = ctx->get_display_size(id);
++	if (ctx->get_display_refresh_mhz(id) > 0) {
++		screens.write[screen].refresh_rate = ctx->get_display_refresh_mhz(id) / 1000.0f;
++	}
 +	if (size != screens[screen].size) {
-+		WARN_PRINT(vformat("KMS: écran %s en %dx%d au lieu de %dx%d.", screens[screen].name, size.x, size.y, screens[screen].size.x, screens[screen].size.y));
++		// Mode demandé par CYBERREALM_KMS_SCREEN_MODES.
 +		screens.write[screen].size = size;
-+		_layout_screens();
++		_screens_moved();
 +	}
 +	rendering_context->window_set_size(id, size.x, size.y);
 +	rendering_context->window_set_vsync_mode(id, p_vsync_mode);
@@ -740,6 +883,7 @@ index 0000000..5d6e94c
 +	_try_reacquire_display();
 +	_check_mode_request();
 +	_check_hotplug(OS::get_singleton()->get_ticks_usec());
++	_check_screen_modes(OS::get_singleton()->get_ticks_usec());
 +	if (seat.is_active()) {
 +		input.process();
 +	}
@@ -1204,6 +1348,7 @@ index 0000000..5d6e94c
 +	if (secondary_screens_enabled) {
 +		_init_hotplug();
 +	}
++	applied_screen_modes_env = OS::get_singleton()->get_environment("CYBERREALM_KMS_SCREEN_MODES");
 +
 +	if (input.initialize(&seat, display_size) != OK) {
 +		WARN_PRINT("KMS: entrées indisponibles (libinput/xkbcommon) — le jeu ne recevra ni clavier ni souris.");
@@ -1262,10 +1407,10 @@ index 0000000..5d6e94c
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/display_server_kms.h b/platform/linuxbsd/kms/display_server_kms.h
 new file mode 100644
-index 0000000..c26b775
+index 0000000..fdce581
 --- /dev/null
 +++ b/platform/linuxbsd/kms/display_server_kms.h
-@@ -0,0 +1,319 @@
+@@ -0,0 +1,337 @@
 +/**************************************************************************/
 +/*  display_server_kms.h                                             */
 +/**************************************************************************/
@@ -1430,6 +1575,24 @@ index 0000000..c26b775
 +	void _set_screen_connected(int p_screen, bool p_connected, uint64_t p_now);
 +	// 2e recréation de swapchain d'une fenêtre secondaire reprise (comme display_kick).
 +	HashMap<DisplayServerEnums::WindowID, uint64_t> window_kicks;
++	// Mode des écrans secondaires : CYBERREALM_KMS_SCREEN_MODES
++	// (« DP-1=1920x1080@60.00,HDMI-A-1=2560x1440 » ; écran absent = le plus grand
++	// mode), lu à la création de la fenêtre et appliqué à chaud quand il change.
++	String applied_screen_modes_env;
++	bool _requested_screen_mode(const String &p_name, uint32_t &r_width, uint32_t &r_height, uint32_t &r_refresh_mhz) const;
++	// Met la surface de la fenêtre au mode demandé ; vrai si elle a changé.
++	bool _apply_screen_mode(int p_screen, DisplayServerEnums::WindowID p_window, uint64_t p_now);
++	void _check_screen_modes(uint64_t p_now);
++	// Même garde-fou que l'écran du jeu : trop de presents en échec -> mode précédent.
++	struct ScreenModeWatch {
++		uint64_t start_usec = 0;
++		uint64_t end_usec = 0;
++		bool started = false;
++	};
++	HashMap<DisplayServerEnums::WindowID, ScreenModeWatch> screen_mode_watches;
++	void _watch_screen_modes(uint64_t p_now);
++	// Taille d'un écran changée : disposition, liste publiée, fenêtres prévenues.
++	void _screens_moved();
 +
 +#if defined(RD_ENABLED)
 +	RenderingContextDriver *rendering_context = nullptr;
@@ -2603,10 +2766,10 @@ index 0000000..845ca10
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.cpp b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.cpp
 new file mode 100644
-index 0000000..1c09f51
+index 0000000..8a32e13
 --- /dev/null
 +++ b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.cpp
-@@ -0,0 +1,377 @@
+@@ -0,0 +1,384 @@
 +#ifdef VULKAN_ENABLED
 +#ifdef KMS_ENABLED
 +
@@ -2843,19 +3006,26 @@ index 0000000..1c09f51
 +	return true;
 +}
 +
-+bool RenderingContextDriverVulkanKMS::refresh_mode(DisplayServerEnums::WindowID p_window) {
++bool RenderingContextDriverVulkanKMS::set_mode(DisplayServerEnums::WindowID p_window, uint32_t p_width, uint32_t p_height, uint32_t p_refresh_mhz) {
 +	SurfaceID surface_id = surface_get_from_window(p_window);
 +	Output *o = surface_id ? outputs.getptr(surface_id) : nullptr;
 +	ERR_FAIL_NULL_V(o, false);
 +	ERR_FAIL_COND_V(o->retired_surface != VK_NULL_HANDLE, false);
-+	int best = _pick_mode(o->display, 0, 0, 0, true);
++	int best = _pick_mode(o->display, p_width, p_height, p_refresh_mhz, true);
 +	ERR_FAIL_COND_V(best < 0, false);
 +	const VkDisplayModePropertiesKHR m = modes_cache[best];
 +	if (m.displayMode == o->current_mode) {
-+		return false; // même moniteur (Mesa garde le handle d'un mode retrouvé)
++		return false; // déjà dans ce mode (Mesa garde le handle d'un mode retrouvé)
 +	}
-+	o->previous_mode = {};
-+	return _switch_mode(surface_id, m);
++	VkDisplayModePropertiesKHR prev = {};
++	prev.displayMode = o->current_mode;
++	prev.parameters.visibleRegion = { (uint32_t)o->size.x, (uint32_t)o->size.y };
++	prev.parameters.refreshRate = o->refresh_mhz;
++	if (!_switch_mode(surface_id, m)) {
++		return false;
++	}
++	o->previous_mode = prev;
++	return true;
 +}
 +
 +void RenderingContextDriverVulkanKMS::set_window_paused(DisplayServerEnums::WindowID p_window, bool p_paused) {
@@ -2986,10 +3156,10 @@ index 0000000..1c09f51
 +#endif // VULKAN_ENABLED
 diff --git a/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.h b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.h
 new file mode 100644
-index 0000000..8850180
+index 0000000..3da1aee
 --- /dev/null
 +++ b/platform/linuxbsd/kms/rendering_context_driver_vulkan_kms.h
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,129 @@
 +#pragma once
 +
 +#ifdef VULKAN_ENABLED
@@ -3097,11 +3267,12 @@ index 0000000..8850180
 +	// Écran débranché / rebranché : la surface de cette fenêtre ne présente plus rien
 +	// tant qu'elle est en pause.
 +	void set_window_paused(DisplayServerEnums::WindowID p_window, bool p_paused);
-+	// Écran rebranché (peut-être un autre moniteur) : si son meilleur mode n'est plus
-+	// celui de la surface, nouvelle surface pour ce mode (comme change_mode ; la
-+	// swapchain doit ensuite être recréée). Appeler probe_connector avant (relit les
-+	// modes). Vrai si la surface a changé.
-+	bool refresh_mode(DisplayServerEnums::WindowID p_window);
++	// Mode WxH@refresh (0 = le plus grand / la plus haute fréquence), sinon repli sur
++	// le meilleur mode : si ce n'est pas celui de la surface, nouvelle surface (comme
++	// change_mode, revert_mode possible ; la swapchain doit ensuite être recréée).
++	// Écran rebranché : appeler probe_connector avant (relit les modes). Vrai si la
++	// surface a changé.
++	bool set_mode(DisplayServerEnums::WindowID p_window, uint32_t p_width, uint32_t p_height, uint32_t p_refresh_mhz);
 +	// Libère les surfaces des anciens modes (après recréation des swapchains).
 +	void destroy_retired_surface();
 +	bool has_retired_surface() const;

@@ -171,6 +171,10 @@ func _add_secondary_screens() -> void:
 			_store_screen(screen, setting))
 		box.add_child(orient_opt)
 
+		var mode_opt := _screen_mode_option(screen, setting)
+		if mode_opt:
+			box.add_child(mode_opt)
+
 		var layout_opt := _option()
 		for l in ScreenConfig.LAYOUTS:
 			layout_opt.add_item(l["label"])
@@ -190,6 +194,37 @@ func _add_secondary_screens() -> void:
 
 		for slot in setting["windows"].size():
 			box.add_child(_window_slot_option(screen, setting, slot, open))
+
+# Résolution d'un écran secondaire : appliquée à chaud par le driver
+# (CYBERREALM_KMS_SCREEN_MODES, publiée par secondary_screens.gd). null si les
+# modes de l'écran sont inconnus.
+func _screen_mode_option(screen: String, setting: Dictionary) -> OptionButton:
+	var modes: Array = []
+	for o in _outputs:
+		if o["name"] == screen:
+			modes = o.get("modes", [])
+	var groups := SystemConfig.group_modes(modes)
+	if groups.is_empty():
+		return null
+	var wanted := SystemConfig.parse_mode(String(setting.get("mode", "")))
+	var opt := _option()
+	opt.add_item("Resolution: automatic (largest)")
+	opt.set_item_metadata(0, "")
+	for g in groups:
+		for hz in g["rates"]:
+			opt.add_item("Resolution: %dx%d @ %s Hz" % [g["width"], g["height"], _hz_text(hz)])
+			opt.set_item_metadata(opt.item_count - 1, SystemConfig.format_mode(g["width"], g["height"], hz))
+			if not wanted.is_empty() and g["width"] == wanted["width"] and g["height"] == wanted["height"] \
+					and (wanted["refresh"] <= 0.0 or absf(float(hz) - wanted["refresh"]) < 0.01) and opt.selected == 0:
+				opt.selected = opt.item_count - 1
+	opt.item_selected.connect(func(idx: int):
+		setting["mode"] = String(opt.get_item_metadata(idx))
+		_store_screen(screen, setting)
+		# Le driver applique au prochain tour d'événements : taille affichée à jour ensuite.
+		get_tree().create_timer(0.5).timeout.connect(func():
+			if menu.visible and menu._current_view == "display":
+				_show_display()))
+	return opt
 
 # Disposition libre : les rectangles déjà réglés pour cet écran, sinon ceux de
 # la disposition prédéfinie qu'on quitte (pour l'ajuster), sinon plein écran.
@@ -278,6 +313,8 @@ func _store_screen(screen: String, setting: Dictionary) -> void:
 		for i in range(wins.size(), old.size()):
 			wins.append(old[i])
 	var entry := {"layout": setting["layout"], "windows": wins, "orientation": int(setting.get("orientation", 0))}
+	if String(setting.get("mode", "")) != "":
+		entry["mode"] = String(setting["mode"])
 	# La disposition libre est gardée même sous une disposition prédéfinie :
 	# y revenir la retrouve.
 	if setting["layout"] == "custom" and not setting.get("rects", []).is_empty():

@@ -6,7 +6,7 @@ const Config := preload("res://scripts/secondary_screen_config.gd")
 
 func test_screen_setting_normalise() -> Variant:
 	var s := Config.screen_setting({}, "DP-1")
-	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": [], "rects": [], "orientation": 0}, "défaut : fond d'écran seul")
+	var r = Runner.assert_eq(s, {"layout": "wallpaper", "windows": [], "rects": [], "orientation": 0, "mode": ""}, "défaut : fond d'écran seul")
 	if r is String: return r
 	s = Config.screen_setting({"DP-1": {"layout": "columns_2", "windows": [{"app_id": "mpv", "title": "a"}]}}, "DP-1")
 	r = Runner.assert_eq(s["windows"], [{"app_id": "mpv", "title": "a"}, {}], "case manquante complétée")
@@ -83,6 +83,16 @@ func test_presets_et_libre() -> Variant:
 	if r is String: return r
 	var json := Config.rects_to_json([Rect2(0.1, 0.2, 0.3, 0.4)])
 	return Runner.assert_eq(Config.screen_setting({"s": {"layout": "custom", "rects": json}}, "s")["rects"], [Rect2(0.1, 0.2, 0.3, 0.4)], "aller-retour JSON")
+
+func test_screen_modes() -> Variant:
+	var r = Runner.assert_eq(Config.screen_setting({"s": {"mode": "1280x720@59.94"}}, "s")["mode"], "1280x720@59.94", "mode gardé")
+	if r is String: return r
+	r = Runner.assert_eq(Config.screen_setting({"s": {"mode": "grand"}}, "s")["mode"], "", "mode invalide -> automatique")
+	if r is String: return r
+	r = Runner.assert_true(Config.is_mode("1920x1080") and not Config.is_mode("0x1080") and not Config.is_mode("1920x1080@"), "is_mode")
+	if r is String: return r
+	var all := {"HDMI-A-1": {"mode": "2560x1440"}, "DP-1": {"mode": "1920x1080@60.00"}, "DP-2": {"layout": "single"}}
+	return Runner.assert_eq(Config.modes_env(all), "DP-1=1920x1080@60.00,HDMI-A-1=2560x1440", "variable des modes")
 
 func test_orientation() -> Variant:
 	var r = Runner.assert_eq(Config.oriented_size(Vector2i(1920, 1080), 90), Vector2i(1080, 1920), "portrait : taille inversée")

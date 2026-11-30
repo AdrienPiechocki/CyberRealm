@@ -122,6 +122,15 @@ is unavailable », erreur fatale pour tous les clients : DMS, Firefox, Xwayland�
   propre a échoué sont recréées ; « toutes » ne reste que si aucun écran n'a signalé d'échec. Écartés en
   chemin : pause des autres écrans, extinction du CRTC avant le changement, PSR, capture d'écran.
 
+Résolution des écrans secondaires (2026-11-30) : `CYBERREALM_KMS_SCREEN_MODES`
+(« DP-1=1920x1080@60.00,HDMI-A-1=2560x1440 » ; écran absent = plus grand mode), posée par le jeu
+(secondary_screens.gd, réglage "mode" par écran, menu pause > Display) avant la création des fenêtres. Lue à
+la création de la surface et au rebranchement (`set_mode`, repli sur le meilleur mode si absent), appliquée
+à chaud quand elle change (`_check_screen_modes`) : nouvelle surface comme pour l'écran du jeu, swapchain
+recréée 2 fois, rect_changed pour toutes les fenêtres secondaires (positions décalées). Même garde-fou que
+l'écran du jeu (`_watch_screen_modes` : >= 30 presents en échec en 1,5 s -> `revert_mode`, la variable
+n'est pas réécrite).
+
 Côté jeu : `Game/source/scripts/windows/secondary_screens.gd` (fond d'écran = layer wlr background du
 compositeur, + 1 à 4 fenêtres en miroir), réglé dans menu pause > Graphics > Display.
 Orientation (paysage, portrait tourné à droite/gauche, retourné) : gérée côté jeu, wsi_display n'offrant que
