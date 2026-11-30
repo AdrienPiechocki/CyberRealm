@@ -2427,8 +2427,8 @@ func _on_capture_selector_cancelled() -> void:
 	capture_selector.close_selector()
 
 # Écrit le choix du joueur pour xdg-desktop-portal-wlr : "screen", un app_id
-# ou un titre de fenêtre, ou "cancel" pour annuler (portal-wlr retombe alors
-# sur la première fenêtre, sinon l'écran).
+# ou un titre de fenêtre, ou "cancel" pour annuler (portal-wlr répond alors
+# CANCELLED à l'application : aucune source n'est partagée).
 func _write_capture_choice(choice: String) -> void:
 	var rt := OS.get_environment("XDG_RUNTIME_DIR")
 	if rt.is_empty():

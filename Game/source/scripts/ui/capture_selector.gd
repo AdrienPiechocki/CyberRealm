@@ -121,6 +121,9 @@ func _refresh_options() -> void:
 	if not compositor:
 		return
 
+	# Trait entre les écrans et les fenêtres.
+	_options_container.add_child(HSeparator.new())
+
 	var window_list: Array = compositor.get_window_list()
 	if window_list.is_empty():
 		var empty_label := Label.new()

@@ -435,11 +435,12 @@ bool xdpw_wlr_target_chooser(struct xdpw_screencast_context *ctx, struct xdpw_se
 					logprint(INFO, "wlroots: chosen capture target not found: %s", choice);
 					free(choice);
 				}
-			} else {
-				if (choice) {
-					logprint(INFO, "wlroots: capture cancelled by player, falling back");
-				}
+			} else if (choice) {
+				// Annulation par le joueur : aucune source, le portail répond
+				// CANCELLED à l'application (pas de repli sur une fenêtre).
+				logprint(INFO, "wlroots: capture cancelled by player");
 				free(choice);
+				return false;
 			}
 			logprint(INFO, "wlroots: no designated target available, falling back to first window");
 			struct xdpw_toplevel *first = NULL;
