@@ -151,6 +151,9 @@ func _add_secondary_screens() -> void:
 	var names := SecondaryScreens.secondary_names()
 	if names.is_empty():
 		return
+	var all := get_secondary_screens()
+	# Disposition des écrans : fixe, au-dessus de la zone qui défile (réglages de chaque écran).
+	_add_arrangement(menu.container, names, all)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -164,8 +167,6 @@ func _add_secondary_screens() -> void:
 		_restore_scroll(scroll, _keep_scroll)
 
 	var open: Array = open_windows.call() if open_windows.is_valid() else []
-	var all := get_secondary_screens()
-	_add_arrangement(box, names, all)
 	for i in names.size():
 		var screen: String = names[i]
 		# Disposition libre seulement : un réglage prédéfini y est converti.
