@@ -32,6 +32,8 @@ extends Node
 ## Créé et configuré par wayland_room.gd (setup), réglages via apply().
 
 const Config := preload("res://scripts/secondary_screen_config.gd")
+const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
+const KmsCursor := preload("res://scripts/kms_cursor.gd")
 const LAYER_BACKGROUND := 0
 
 # Contenu des fenêtres : recadré sur la géométrie du client par l'AtlasTexture.
@@ -806,7 +808,8 @@ func hide_pointer() -> void:
 		(scr["cursor"] as CursorView).visible = false
 
 ## Curseur dessiné sur un écran secondaire : l'image de l'app (point chaud compris),
-## sinon une flèche ; la position du nœud est le point visé.
+## sinon (fond d'écran, app sans curseur) la flèche du thème Xcursor, comme sur
+## l'écran du jeu (kms_cursor.gd) ; la position du nœud est le point visé.
 class CursorView extends Control:
 	var _tex: Texture2D = null
 	var _hotspot := Vector2.ZERO
@@ -827,6 +830,11 @@ class CursorView extends Control:
 			_tex = null
 			_serial = -1
 		_hotspot = Vector2(float(info.get("hotspot_x", 0)), float(info.get("hotspot_y", 0)))
+		if _tex == null:
+			var themed := XcursorTheme.arrow() # en cache ; suit le réglage du menu pause
+			if not themed.is_empty():
+				_tex = themed["texture"]
+				_hotspot = themed["hotspot"]
 		queue_redraw()
 
 	func _draw() -> void:
@@ -835,10 +843,10 @@ class CursorView extends Control:
 		if _tex != null:
 			draw_texture(_tex, -_hotspot)
 			return
-		var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 20), Vector2(5, 15), Vector2(9, 23),
-			Vector2(12, 22), Vector2(8, 14), Vector2(14, 14)])
-		draw_colored_polygon(pts, Color.WHITE)
-		draw_polyline(pts + PackedVector2Array([pts[0]]), Color.BLACK, 1.5)
+		# Thème introuvable : la flèche de secours de l'écran du jeu.
+		var pts := PackedVector2Array(KmsCursor.ARROW_POINTS)
+		draw_colored_polygon(pts, KmsCursor.ARROW_FILL)
+		draw_polyline(pts + PackedVector2Array([pts[0]]), KmsCursor.ARROW_EDGE, KmsCursor.ARROW_OUTLINE, true)
 
 # ── Fond d'écran ─────────────────────────────────────────────────────
 
