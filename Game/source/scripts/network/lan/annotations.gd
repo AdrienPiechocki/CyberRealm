@@ -2,7 +2,7 @@ extends Node
 ## Annotations sur une fenêtre partagée (lot K).
 ##
 ## Module de LanManager (nœud enfant « Annotations »). Tout joueur qui voit une fenêtre PARTAGÉE (propriétaire
-## compris) peut y dessiner. Un trait = {author, color, width, points: [(u, v)…], ended, ended_at} en
+## compris) peut y dessiner ; chacun dessine aussi sur ses propres fenêtres non partagées, sans réseau. Un trait = {author, color, width, points: [(u, v)…], ended, ended_at} en
 ## coordonnées normalisées de la fenêtre : un redimensionnement garde l'alignement approximatif ; un défilement du
 ## contenu ne déplace pas les traits (limite connue).
 ##
@@ -46,13 +46,27 @@ func _net_ok() -> bool:
 	return is_inside_tree() and multiplayer.has_multiplayer_peer() and lan != null and lan.is_session_active() \
 		and not lan.window_share_restricted()
 
-## La fenêtre est-elle partagée (donc annotable) ? Locale : partage actif ; distante : contenu partagé.
+## La fenêtre est-elle annotable ? Ses propres fenêtres : toujours, en solo comme en session, partagées ou
+## non. Celle d'un autre joueur : seulement si elle est partagée.
 func is_annotatable(owner: int, wid: int) -> bool:
+	if lan == null:
+		return false
+	if owner == my_id():
+		return win3d != null and "quads" in win3d and win3d.quads.has(wid)
+	return is_shared_on_net(owner, wid)
+
+## Les traits de cette fenêtre circulent-ils sur le réseau ? Seulement pour une fenêtre PARTAGÉE (locale : partage
+## actif ; distante : contenu partagé) : les traits sur une fenêtre locale non partagée restent chez soi, et ceux
+## qu'un pair enverrait dessus sont refusés.
+func is_shared_on_net(owner: int, wid: int) -> bool:
 	if lan == null or not lan.is_session_active() or lan.window_share_restricted():
 		return false
 	if owner == my_id():
 		return win3d != null and win3d.has_method("is_window_shared") and win3d.is_window_shared(wid)
 	return lan.has_method("is_remote_window_shared") and lan.is_remote_window_shared(owner, wid)
+
+func _send(owner: int, wid: int) -> bool:
+	return _net_ok() and is_shared_on_net(owner, wid)
 
 # ── Dessin local ────────────────────────────────────────────────────────
 
@@ -68,7 +82,7 @@ func begin_stroke(owner: int, wid: int, color: Color, width: float, uv: Vector2)
 	if not _store(owner, wid, "%d:%d" % [me, sid], s):
 		return
 	_drawing = {"owner": owner, "wid": wid, "sid": sid, "sent": 1}
-	if _net_ok():
+	if _send(owner, wid):
 		_stroke_begin.rpc(owner, wid, sid, color, s["width"], uv)
 	strokes_changed.emit(owner, wid)
 
@@ -95,7 +109,7 @@ func end_stroke() -> void:
 	if not s.is_empty():
 		s["ended"] = true
 		s["ended_at"] = _now()
-	if _net_ok():
+	if _send(d["owner"], d["wid"]):
 		_stroke_end.rpc(d["owner"], d["wid"], d["sid"])
 
 func is_drawing() -> bool:
@@ -115,7 +129,7 @@ func erase_near(owner: int, wid: int, uv: Vector2, radius := 0.02) -> void:
 				break
 	for sid in hit:
 		_remove(owner, wid, "%d:%d" % [me, sid])
-		if _net_ok():
+		if _send(owner, wid):
 			_stroke_erase.rpc(owner, wid, sid)
 	if not hit.is_empty():
 		strokes_changed.emit(owner, wid)
@@ -125,7 +139,7 @@ func clear(owner: int, wid: int) -> void:
 	if owner != my_id():
 		return
 	_windows.erase(wkey(owner, wid))
-	if _net_ok():
+	if _send(owner, wid):
 		_annot_clear.rpc(owner, wid)
 	strokes_changed.emit(owner, wid)
 
@@ -139,7 +153,7 @@ func _flush() -> void:
 	var sent: int = _drawing["sent"]
 	while sent < pts.size():
 		var chunk := pts.slice(sent, mini(sent + MAX_POINTS_PER_MSG, pts.size()))
-		if _net_ok():
+		if _send(_drawing["owner"], _drawing["wid"]):
 			_stroke_points.rpc(_drawing["owner"], _drawing["wid"], _drawing["sid"], chunk)
 		sent += chunk.size()
 	_drawing["sent"] = sent
@@ -187,7 +201,7 @@ func _on_begin(from: int, owner: Variant, wid: Variant, sid: Variant, color: Var
 	if not _accept(from, owner, wid) or not (sid is int) or not (color is Color) or not (width is float) \
 			or not (uv is Vector2):
 		return
-	if not is_annotatable(owner, wid):
+	if not is_shared_on_net(owner, wid):
 		return
 	var c: Color = color
 	c.a = 1.0

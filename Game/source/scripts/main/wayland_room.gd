@@ -1302,8 +1302,8 @@ func _process(delta: float) -> void:
 			and not (focus.is_active() and not focus.is_remote()) \
 			and Input.is_action_just_pressed("request_control", true):
 		_toggle_control()
-	# Mode annotation (lot K) : aussi en mode focus (y compris vue seule).
-	if lan.is_session_active() and not layers.keyboard_busy() and not window_menu.visible \
+	# Mode annotation (lot K) : aussi en mode focus (y compris vue seule), et en solo sur ses fenêtres.
+	if lan != null and not layers.keyboard_busy() and not window_menu.visible \
 			and Input.is_action_just_pressed("annotate", true):
 		_toggle_annotate()
 	if lan.is_session_active() and not focus.is_active() and not interact_mode_active \
@@ -2171,6 +2171,8 @@ func _toggle_control() -> void:
 
 ## Fenêtre partagée concernée : [owner, wid] (vue focus, sinon fenêtre visée), [] si non annotable.
 func _annotation_target() -> Array:
+	if lan == null:
+		return []
 	var me: int = lan.annotations.my_id()
 	var t: Array = []
 	if focus.is_active():
@@ -2188,7 +2190,8 @@ func _annotation_target() -> Array:
 
 func _toggle_annotate() -> void:
 	if not annotations_view.active and _annotation_target().is_empty():
-		chat_box.add_system("Annotations: aim at a shared window")
+		chat_box.add_system("Annotations: aim at one of your windows or a shared window" if lan.is_session_active()
+			else "Annotations: aim at a window")
 		return
 	annotations_view.toggle()
 	chat_box.add_system("Annotation mode: left click draws, right click erases your strokes" if annotations_view.active

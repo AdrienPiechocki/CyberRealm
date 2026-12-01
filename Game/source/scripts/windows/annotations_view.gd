@@ -238,8 +238,8 @@ func _drop_view(key: String) -> void:
 
 ## Suivi des vues : quad recréé (fenêtre distante re-synchronisée), entrée / sortie du mode focus.
 func _process(_delta: float) -> void:
-	if active and (lan == null or not lan.is_session_active() or lan.window_share_restricted()):
-		toggle()                  # plus de session : fin du mode
+	if active and lan == null:
+		toggle()
 	for key in _views.keys():
 		var v: Dictionary = _views[key]
 		_attach(v, _quad_of(int(v["owner"]), int(v["wid"])))

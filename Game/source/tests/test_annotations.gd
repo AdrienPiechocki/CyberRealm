@@ -6,7 +6,8 @@ const Ann = preload("res://scripts/network/lan/annotations.gd")
 
 class FakeLan extends Node:
 	var shared := {}               # "owner:wid" -> true (fenêtres distantes partagées)
-	func is_session_active() -> bool: return true
+	var session := true
+	func is_session_active() -> bool: return session
 	func online_restricted() -> bool: return false
 	func window_share_restricted() -> bool: return false
 	func is_remote_window_shared(o: int, w: int) -> bool: return shared.has("%d:%d" % [o, w])
@@ -31,9 +32,9 @@ func test_local_stroke_and_eraser():
 	var x := _make()
 	var a: Node = x[0]
 	a.begin_stroke(1, 5, Color.RED, 4.0, Vector2(0.1, 0.1))
-	var r: Variant = Runner.assert_true(a.strokes(1, 5).is_empty(), "fenêtre non partagée : pas d'annotation")
+	var r: Variant = Runner.assert_true(a.strokes(1, 5).is_empty(), "fenêtre absente : pas d'annotation")
 	if r is String: _free(x); return r
-	x[2].shared[5] = true
+	x[2].quads[5] = true
 	a.begin_stroke(1, 5, Color.RED, 4.0, Vector2(0.1, 0.1))
 	a.add_point(Vector2(0.2, 0.2))
 	a.end_stroke()
@@ -70,6 +71,7 @@ func test_remote_rules():
 func test_ephemeral_and_unshare():
 	var x := _make()
 	var a: Node = x[0]
+	x[2].quads[5] = true
 	x[2].shared[5] = true
 	a.begin_stroke(1, 5, Color.RED, 4.0, Vector2(0.1, 0.1))
 	a.end_stroke()
@@ -82,6 +84,45 @@ func test_ephemeral_and_unshare():
 	a.end_stroke()
 	x[2].shared.clear()
 	a._process(0.0)
-	r = Runner.assert_true(a.strokes(1, 5).is_empty(), "partage arrêté : annotations effacées")
+	r = Runner.assert_eq(a.strokes(1, 5).size(), 1, "partage arrêté : ses propres traits restent (fenêtre locale)")
+	if r is String: _free(x); return r
+	x[1].shared["7:3"] = true
+	a._on_begin(9, 7, 3, 1, Color.BLUE, 4.0, Vector2(0.5, 0.5))
+	x[1].shared.clear()
+	a._process(0.0)
+	r = Runner.assert_true(a.strokes(7, 3).is_empty(), "partage distant arrêté : annotations effacées")
+	_free(x)
+	return r
+
+## Session : ses fenêtres non partagées s'annotent en local, mais un pair ne peut pas y dessiner.
+func test_session_own_unshared_window():
+	var x := _make()
+	var a: Node = x[0]
+	x[2].quads[5] = true
+	var r: Variant = Runner.assert_true(a.is_annotatable(1, 5), "session : sa fenêtre non partagée est annotable")
+	if r is String: _free(x); return r
+	r = Runner.assert_true(not a.is_shared_on_net(1, 5), "session : fenêtre non partagée hors réseau")
+	if r is String: _free(x); return r
+	a._on_begin(9, 1, 5, 1, Color.BLUE, 4.0, Vector2(0.5, 0.5))
+	r = Runner.assert_true(a.strokes(1, 5).is_empty(), "trait d'un pair sur une fenêtre non partagée refusé")
+	_free(x)
+	return r
+
+## Solo : ses propres fenêtres s'annotent sans partage ; une fenêtre inconnue, non.
+func test_solo_local_windows():
+	var x := _make()
+	var a: Node = x[0]
+	x[1].session = false
+	x[2].quads[5] = true
+	var r: Variant = Runner.assert_true(a.is_annotatable(1, 5), "solo : fenêtre locale annotable sans partage")
+	if r is String: _free(x); return r
+	r = Runner.assert_true(not a.is_annotatable(1, 6), "solo : fenêtre absente non annotable")
+	if r is String: _free(x); return r
+	a.begin_stroke(1, 5, Color.RED, 4.0, Vector2(0.1, 0.1))
+	a.end_stroke()
+	r = Runner.assert_eq(a.strokes(1, 5).size(), 1, "solo : trait enregistré")
+	if r is String: _free(x); return r
+	a._process(0.0)
+	r = Runner.assert_eq(a.strokes(1, 5).size(), 1, "solo : le trait n'est pas effacé faute de partage")
 	_free(x)
 	return r
