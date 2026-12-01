@@ -652,3 +652,25 @@ func test_super_f_ramene_aussi_les_fenetres_de_b() -> Variant:
 	r = Runner.assert_eq(focus.get_focus_window_id(), d, "D reste active")
 	_teardown()
 	return r
+
+## Une fenêtre remise dans la pile précédente a les boutons de sa barre, même
+## si elle avait une barre sans boutons quand elle était principale inactive.
+func test_fenetres_remises_ont_les_boutons() -> Variant:
+	if _setup() != true: return "setup"
+	var a := 73
+	var b := 74
+	var d := 75
+	for id in [a, b, d]:
+		winstub.ensure_quad(id, "W%d" % id, "app", Vector2(800, 600))
+	focus.enter_focus(a)
+	focus.enter_focus(b)
+	focus.promote_to_focus(b)
+	focus.enter_focus(d)          # B inactive : barre de fenêtre principale, sans boutons
+	focus.leave_focus()
+	for id in [b, d]:
+		var bar: Panel = focus.focus_title_bars.get(id)
+		var r = Runner.assert_true(bar != null and bar.get_node_or_null("BtnClose") != null \
+			and bar.get_node_or_null("BtnMaximize") != null, "fenêtre %d : boutons présents" % id)
+		if _fail(r): _teardown(); return r
+	_teardown()
+	return true

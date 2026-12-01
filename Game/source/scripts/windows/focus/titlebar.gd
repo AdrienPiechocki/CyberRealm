@@ -105,6 +105,7 @@ func _ensure_title_bar(id: int) -> void:
 	if id == fm.focus_fullscreen_id or id < 0:
 		return
 	if fm.focus_title_bars.has(id) and is_instance_valid(fm.focus_title_bars[id]):
+		_sync_button_set(fm.focus_title_bars[id], id)
 		_sync_title_bar(id)
 		return
 	var bar := Panel.new()
@@ -119,9 +120,7 @@ func _ensure_title_bar(id: int) -> void:
 	lbl.add_theme_color_override("font_color", titlebar_fg())
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(lbl)
-	if fm.focus_opened_during.has(id):
-		for action: String in BUTTONS:
-			bar.add_child(_make_button(action))
+	_sync_button_set(bar, id)
 	fm.ui.add_child(bar)
 	fm.focus_title_bars[id] = bar
 	_sync_title_bar(id)
@@ -180,6 +179,20 @@ func _sync_title_bar(id: int) -> void:
 const BUTTONS := ["close", "maximize"]
 const WindowDecoration := preload("res://scripts/windows/window_decoration_3d.gd")
 const BUTTON_FALLBACK_TEXT := {"close": "✕", "maximize": "□"}
+
+# Boutons présents si et seulement si la fenêtre est flottante (ouverte
+# pendant le focus). Une barre peut survivre à un changement de rôle : une
+# fenêtre principale inactive a une barre sans boutons, et la garde quand elle
+# redevient flottante (retour dans la pile précédente).
+func _sync_button_set(bar: Panel, id: int) -> void:
+	var want := fm.focus_opened_during.has(id)
+	for action: String in BUTTONS:
+		var b := bar.get_node_or_null("Btn" + action.capitalize())
+		if want and b == null:
+			bar.add_child(_make_button(action))
+		elif not want and b != null:
+			bar.remove_child(b)
+			b.queue_free()
 
 func _make_button(action: String) -> TextureRect:
 	var btn := TextureRect.new()
