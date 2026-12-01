@@ -497,6 +497,10 @@ WlrCompositor::~WlrCompositor() {
             wl_list_remove(&new_shortcuts_inhibitor_listener.link);
             shortcuts_inhibit_listening = false;
         }
+        if (xdg_activation_listening) {
+            wl_list_remove(&xdg_activation_request_listener.link);
+            xdg_activation_listening = false;
+        }
         teardown_text_input_listeners();
         teardown_explicit_sync_listeners();
 
@@ -1321,6 +1325,16 @@ void WlrCompositor::start_headless() {
     foreign_toplevel_manager = wlr_foreign_toplevel_manager_v1_create(display);
     if (!foreign_toplevel_manager) {
         UtilityFunctions::printerr("waylandgodot: failed to create zwlr_foreign_toplevel_manager_v1 global");
+    }
+
+    // xdg_activation_v1 : mise en avant demandée par une app (foreign_toplevel_mgmt.cpp).
+    xdg_activation = wlr_xdg_activation_v1_create(display);
+    if (xdg_activation) {
+        xdg_activation_request_listener.notify = WlrCompositor::on_xdg_activation_request;
+        wl_signal_add(&xdg_activation->events.request_activate, &xdg_activation_request_listener);
+        xdg_activation_listening = true;
+    } else {
+        UtilityFunctions::printerr("waylandgodot: failed to create xdg_activation_v1 global");
     }
 
     // zwp_keyboard_shortcuts_inhibit_v1 : VM / bureau à distance (shortcuts_inhibit.cpp).

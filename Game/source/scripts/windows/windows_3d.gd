@@ -12,7 +12,8 @@ signal windows_state_changed
 # Une fenêtre a été cachée (SUPER+H…) ou réaffichée : la barre de tâches la voit « minimized ».
 signal window_hidden_changed(window_id: int, hidden: bool)
 # Le joueur agit sur une fenêtre (clic, molette, prise ; monde 3D, mode focus
-# ou écran secondaire) : effects.gd y éteint le highlight X-RAY.
+# ou écran secondaire ; focus, grab, hide, orbit, actions du menu fenêtres…) :
+# effects.gd y éteint le highlight X-RAY.
 signal window_interacted(window_id: int)
 # Multiplicateur de taille des quads en unités monde : agrandit l'affichage
 # 3D des fenêtres sans toucher à la résolution de l'image (les pixels par
@@ -621,6 +622,7 @@ func _set_window_occluder_active(wid: int, active: bool) -> void:
 		occ.occluder = null
 
 func toggle_hide(id: int) -> void:
+	window_interacted.emit(id)
 	if not quads.has(id) or not is_instance_valid(quads[id]):
 		return
 	var quad: MeshInstance3D = quads[id]
@@ -1162,14 +1164,17 @@ func set_window_translucent(wid: int, translucent: bool) -> void:
 	alpha.set_window_translucent(wid, translucent)
 
 func toggle_grab_window(wid: int, at_spawn_distance := false) -> void:
+	window_interacted.emit(wid)
 	grab.toggle_grab_window(wid, at_spawn_distance)
 
 ## Fenêtre en orbite du joueur (suit sa position, pas sa rotation) : bascule, renvoie le nouvel état.
 func toggle_orbit(wid: int) -> bool:
+	window_interacted.emit(wid)
 	return orbit.toggle(wid)
 
 ## Orbite de tout le groupe de fenêtres collées de `wid` (elle seule si elle n'est collée à rien).
 func toggle_group_orbit(wid: int) -> bool:
+	window_interacted.emit(wid)
 	return orbit.toggle_group(wid, grab._collect_group(wid, {}))
 
 func is_window_orbiting(wid: int) -> bool:

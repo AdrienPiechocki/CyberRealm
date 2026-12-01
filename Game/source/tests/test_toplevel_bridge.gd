@@ -10,6 +10,8 @@ const Bridge = preload("res://scripts/main/toplevel_bridge.gd")
 class FakeCompositor extends Node:
 	signal toplevel_request(window_id: int, action: String, value: bool)
 	signal shortcuts_inhibit_changed(window_id: int, active: bool)
+	signal window_mapped(id: int, title: String, app_id: String)
+	signal window_unmapped(id: int)
 	var calls: Array = []
 	var inhibit_window := -1
 	func set_toplevel_minimized(id: int, v: bool) -> void: calls.append(["minimized", id, v])
@@ -39,8 +41,8 @@ class FakeFocus extends Node:
 	func exit_focus() -> void: focus_stack.clear()
 
 class FakeFx extends Node:
-	var flashed: Array = []
-	func flash_window(id: int) -> void: flashed.append(id)
+	var found: Array = []
+	func set_find(id: int, active: bool) -> void: found.append([id, active])
 
 class FakeMenu extends Node:
 	var allow := true
@@ -122,7 +124,7 @@ func test_minimize_hides_and_reports_state():
 	_free_all()
 	return r
 
-func test_activate_unhides_focuses_and_flashes():
+func test_activate_unhides_focuses_and_xrays():
 	var b := _make()
 	b.win3d.toggle_hide(2)
 	b.compositor.toplevel_request.emit(2, "activate", true)
@@ -130,7 +132,17 @@ func test_activate_unhides_focuses_and_flashes():
 	if r is String: _free_all(); return r
 	r = Runner.assert_true(b.compositor.calls.has(["kbfocus", 2]), "focus clavier donné")
 	if r is String: _free_all(); return r
-	r = Runner.assert_eq(b.fx.flashed, [2], "flash pour la repérer")
+	r = Runner.assert_eq(b.fx.found, [[2, true]], "X-RAY pour la repérer")
+	_free_all()
+	return r
+
+func test_activate_right_after_map_skips_xray():
+	var b := _make()
+	b.compositor.window_mapped.emit(2, "Discord", "discord")
+	b.compositor.toplevel_request.emit(2, "activate", true)
+	var r: Variant = Runner.assert_eq(b.fx.found, [], "pas d'X-RAY juste après l'apparition (reprise de session)")
+	if r is String: _free_all(); return r
+	r = Runner.assert_true(b.compositor.calls.has(["kbfocus", 2]), "focus clavier donné quand même")
 	_free_all()
 	return r
 

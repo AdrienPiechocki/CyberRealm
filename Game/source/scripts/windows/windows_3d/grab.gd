@@ -716,6 +716,7 @@ func is_group_grabbed(wid: int) -> bool:
 	return w3d._group_grab and is_window_grabbed(wid)
 
 func _start_group_grab(wid: int, quad: MeshInstance3D) -> void:
+	w3d.window_interacted.emit(wid)
 	w3d.active_window_id = wid
 	w3d.is_moving = true
 	w3d.move_depth = w3d._camera().global_position.distance_to(quad.global_position)

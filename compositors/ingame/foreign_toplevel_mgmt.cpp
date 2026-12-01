@@ -147,6 +147,22 @@ void WlrCompositor::on_mgmt_request_activate(wl_listener *listener, void *data) 
     ws->owner->emit_signal("toplevel_request", ws->id, String("activate"), true);
 }
 
+// xdg_activation_v1 : l'app demande la mise en avant de sa fenêtre (seconde
+// instance qui réveille la première, lien ouvert dans un navigateur déjà
+// lancé…). Le jeu la traite comme une activation par barre de tâches : il
+// décide (mode focus, highlight X-RAY) via toplevel_request. Tout jeton est
+// accepté : les apps relancées depuis le jeu n'en reçoivent pas toujours un
+// lié à une saisie récente.
+void WlrCompositor::on_xdg_activation_request(wl_listener *listener, void *data) {
+    WlrCompositor *self = wl_container_of(listener, self, xdg_activation_request_listener);
+    auto *event = static_cast<wlr_xdg_activation_v1_request_activate_event *>(data);
+    int id = self->window_id_for_surface(event->surface);
+    if (id == -1) {
+        return;
+    }
+    self->emit_signal("toplevel_request", id, String("activate"), true);
+}
+
 void WlrCompositor::on_mgmt_request_minimize(wl_listener *listener, void *data) {
     WindowState *ws = wl_container_of(listener, ws, mgmt_request_minimize_listener);
     auto *event = static_cast<wlr_foreign_toplevel_handle_v1_minimized_event *>(data);

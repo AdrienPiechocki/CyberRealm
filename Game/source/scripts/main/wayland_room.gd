@@ -746,6 +746,12 @@ func _ready() -> void:
 	window_menu.action_orbit_group.connect(_on_window_menu_orbit_group)
 	window_menu.action_grab_group.connect(_on_window_menu_grab_group)
 	window_menu.action_send_to_screen.connect(_on_window_menu_send_to_screen)
+	# Toute action du menu sur une fenêtre (sauf FIND, qui pilote l'effet) éteint son X-RAY.
+	for sig in [window_menu.action_grab, window_menu.action_focus, window_menu.action_toggle_hide,
+			window_menu.action_pin, window_menu.action_share, window_menu.action_screenshot,
+			window_menu.action_quit, window_menu.action_private, window_menu.action_orbit,
+			window_menu.action_orbit_group, window_menu.action_grab_group, window_menu.action_send_to_screen]:
+		(sig as Signal).connect(func(wid: int) -> void: win3d.window_interacted.emit(wid))
 	window_menu.setup_states(capture_privacy.is_private, win3d.is_window_orbiting,
 		func() -> bool: return not secondary_screens.get_picker_screens().is_empty(),
 		win3d.can_group_grab, win3d.is_group_grabbed)

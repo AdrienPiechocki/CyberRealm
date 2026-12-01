@@ -73,6 +73,7 @@ extern "C" {
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
+#include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 }
 
@@ -779,6 +780,13 @@ private:
         wl_listener destroy_listener{};
         class WlrCompositor *owner = nullptr;
     };
+    // xdg_activation_v1 : une app demande la mise en avant d'une de ses
+    // fenêtres (ex. Discord relancé alors qu'il tourne déjà) → toplevel_request
+    // « activate », comme une barre de tâches (foreign_toplevel_mgmt.cpp).
+    wlr_xdg_activation_v1 *xdg_activation = nullptr;
+    wl_listener xdg_activation_request_listener{};
+    bool xdg_activation_listening = false;
+    static void on_xdg_activation_request(wl_listener *listener, void *data);
     wlr_keyboard_shortcuts_inhibit_manager_v1 *shortcuts_inhibit_manager = nullptr;
     wl_listener new_shortcuts_inhibitor_listener{};
     bool shortcuts_inhibit_listening = false;

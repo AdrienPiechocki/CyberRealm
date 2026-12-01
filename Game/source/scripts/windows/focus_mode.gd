@@ -387,6 +387,7 @@ func enter_focus(id: int) -> void:
 		return
 	if not windows.quads.has(id) or not is_instance_valid(windows.quads[id]):
 		return
+	windows.emit_signal("window_interacted", id)
 	if focus_stack.has(id):
 		return
 	var entering := not focus_mode

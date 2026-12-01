@@ -21,6 +21,10 @@ var can_enter_focus := Callable()
 var _released_wid := -1          # fenêtre dont le joueur a repris les raccourcis (jusqu'au prochain focus)
 var _fullscreen_ids: Dictionary = {}  # wid -> true : fenêtres annoncées « fullscreen » à la barre
 var _toast: Label = null
+# Une app qui démarre (reprise de session, lancement) demande souvent sa propre mise en avant juste après
+# l'apparition de sa fenêtre (xdg-activation) : pas de highlight X-RAY pendant ce délai.
+const XRAY_MAP_GRACE_MSEC := 5000
+var _mapped_at: Dictionary = {}  # wid -> Time.get_ticks_msec() à l'apparition
 var _toast_tween: Tween = null
 
 func setup(p_compositor: Object, p_win3d: Node, p_focus: Node, p_fx: Node, p_pause_menu: Node) -> void:
@@ -30,6 +34,8 @@ func setup(p_compositor: Object, p_win3d: Node, p_focus: Node, p_fx: Node, p_pau
 	fx = p_fx
 	pause_menu = p_pause_menu
 	compositor.toplevel_request.connect(_on_toplevel_request)
+	compositor.window_mapped.connect(func(id: int, _t: String, _a: String): _mapped_at[id] = Time.get_ticks_msec())
+	compositor.window_unmapped.connect(func(id: int): _mapped_at.erase(id))
 	compositor.shortcuts_inhibit_changed.connect(_on_shortcuts_inhibit_changed)
 	win3d.window_hidden_changed.connect(func(id: int, hidden: bool): compositor.set_toplevel_minimized(id, hidden))
 	focus.shortcuts_release_requested.connect(release_shortcuts)
@@ -112,7 +118,8 @@ func _on_toplevel_request(id: int, action: String, value: bool) -> void:
 			else:
 				# Mise en avant (ex. relancer Discord déjà ouvert) : highlight
 				# X-RAY, comme le bouton FIND du menu fenêtres.
-				fx.set_find(id, true)
+				if not just_mapped(id):
+					fx.set_find(id, true)
 			compositor.set_window_keyboard_focus(id)
 		"minimize":
 			if value and _in_focus(id):
@@ -129,6 +136,10 @@ func _on_toplevel_request(id: int, action: String, value: bool) -> void:
 				focus.exit_focus()
 		"close":
 			compositor.close_window(id)
+
+## La fenêtre vient-elle d'apparaître (délai XRAY_MAP_GRACE_MSEC) ?
+func just_mapped(id: int) -> bool:
+	return _mapped_at.has(id) and Time.get_ticks_msec() - int(_mapped_at[id]) < XRAY_MAP_GRACE_MSEC
 
 func _focus_allowed() -> bool:
 	return not can_enter_focus.is_valid() or bool(can_enter_focus.call())
