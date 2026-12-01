@@ -31,6 +31,10 @@ func on_window_created(id: int, quad: MeshInstance3D) -> void:
 	# du focus).
 	_set_occlusion_ignored(quad, true)
 
+# Clic, molette ou prise sur la fenêtre : l'X-RAY a rempli son rôle.
+func on_window_interacted(id: int) -> void:
+	set_find(id, false)
+
 func on_window_unmapped(id: int) -> void:
 	xray_windows.erase(id)
 	_original_shaders.erase(id)
@@ -41,8 +45,17 @@ func on_window_unmapped(id: int) -> void:
 # sans depth test pour que le contenu reste visible même derrière d'autres
 # fenêtres (pas seulement le highlight rouge).
 func toggle_find(id: int) -> void:
-	xray_windows[id] = not xray_windows.get(id, false)
-	var active: bool = xray_windows.get(id, false)
+	set_find(id, not xray_windows.get(id, false))
+
+# Active ou retire le highlight X-RAY (toggle_find, ou mise en avant d'une
+# fenêtre déjà ouverte demandée par l'application : xdg-activation).
+func set_find(id: int, active: bool) -> void:
+	if active == xray_windows.get(id, false):
+		return
+	if active:
+		xray_windows[id] = true
+	else:
+		xray_windows.erase(id)
 	if windows.quads.has(id) and is_instance_valid(windows.quads[id]):
 		var quad: MeshInstance3D = windows.quads[id]
 		# L'occlusion culling retirerait la fenêtre du rendu quand elle est

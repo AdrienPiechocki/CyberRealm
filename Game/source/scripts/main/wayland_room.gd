@@ -554,6 +554,7 @@ func _ready() -> void:
 	# plus piloter la caméra du joueur et le monde se fige.
 	pins.zoom_changed.connect(_on_pin_zoom_changed)
 	fx.setup(win3d)
+	win3d.window_interacted.connect(fx.on_window_interacted)
 	presenter.setup(compositor)
 	# Session KMS multi-écran : fond d'écran + fenêtres choisies sur les autres écrans.
 	# Branché avant start_headless pour voir toutes les fenêtres et layers mappés.

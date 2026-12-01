@@ -114,6 +114,7 @@ func process_raycast(ray_origin: Vector3, ray_dir: Vector3, delta: float, intera
 
 	if body.has_meta("popup_id"):
 		w3d.is_in_window = true
+		_notify_interaction(int(w3d.popup_parent_info.get(int(body.get_meta("popup_id")), {}).get("parent_window_id", -1)))
 		_handle_popup_pointer(body, hit, ray_origin, ray_dir)
 		return
 
@@ -121,6 +122,7 @@ func process_raycast(ray_origin: Vector3, ray_dir: Vector3, delta: float, intera
 		# Clic sur le cadre : il EST la bordure de la fenêtre, donc la poignée
 		# de redimensionnement. Rien n'est forwardé vers l'app.
 		w3d.is_in_window = true
+		_notify_interaction(int(body.get_meta("window_of", -1)))
 		_handle_decoration_edge(body, ray_origin, ray_dir)
 		return
 
@@ -128,6 +130,7 @@ func process_raycast(ray_origin: Vector3, ray_dir: Vector3, delta: float, intera
 		# Clic sur un bouton de la barre de titre : fermer/réduire/agrandir.
 		# Pas de forward du pointeur vers l'app (ce n'est pas du contenu).
 		w3d.is_in_window = true
+		_notify_interaction(int(body.get_meta("titlebar_button")["wid"]))
 		_handle_titlebar_button(body)
 		return
 
@@ -136,6 +139,7 @@ func process_raycast(ray_origin: Vector3, ray_dir: Vector3, delta: float, intera
 		# haut, on ne forward rien à l'app (la barre n'est pas du contenu
 		# applicatif).
 		w3d.is_in_window = true
+		_notify_interaction(int(body.get_meta("titlebar_of")))
 		_handle_titlebar(body, ray_origin, ray_dir)
 		return
 
@@ -164,6 +168,7 @@ func process_raycast(ray_origin: Vector3, ray_dir: Vector3, delta: float, intera
 	# avec le plan exact du quad.
 	var uv := _uv_at_plane(quad, mesh, ray_origin, ray_dir, hit.position)
 	var wid: int = body.get_meta("window_id")
+	_notify_interaction(wid)
 	# La texture est découpée à la window_geometry, donc UV * surface_size
 	# donne des coordonnées dans le repère geometry. Le client Wayland
 	# attend des coordonnées dans le repère surface (incluant les ombres),
@@ -298,6 +303,16 @@ func _handle_popup_pointer(body: StaticBody3D, hit: Dictionary, ray_origin: Vect
 		w3d.compositor.forward_pointer_button_popup(pid, 0x111, true)
 	if Input.is_action_just_released("right_click", false):
 		w3d.compositor.forward_pointer_button_popup(pid, 0x111, false)
+
+# Appui (clic, molette, prise) visant une partie de la fenêtre `wid` :
+# signale l'interaction (extinction de l'X-RAY, effects.gd).
+func _notify_interaction(wid: int) -> void:
+	if wid < 0:
+		return
+	for action in ["left_click", "right_click", "scroll_up", "scroll_down", "grab", "grab_group"]:
+		if Input.is_action_just_pressed(action, action.begins_with("grab")):
+			w3d.window_interacted.emit(wid)
+			return
 
 # Clic sur un bouton de la barre de titre.
 func _handle_titlebar_button(body: StaticBody3D) -> void:

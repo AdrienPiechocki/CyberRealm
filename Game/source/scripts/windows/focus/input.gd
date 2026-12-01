@@ -149,6 +149,11 @@ func _forward_window_buttons(id: int, delta: float) -> void:
 	else:
 		_stick_scroll_cooldown = 0.0
 
+	# Toute action sur la fenêtre du focus éteint son X-RAY (effects.gd).
+	if scroll_active or _left_press_this_frame() or _click_action_just_pressed("right_click") \
+			or _click_action_just_pressed("middle_click"):
+		fm.windows.emit_signal("window_interacted", id)
+
 	if _left_press_this_frame():
 		fm.compositor.forward_pointer_button(id, 0x110, true)
 	if _left_release_this_frame():

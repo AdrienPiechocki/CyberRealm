@@ -110,7 +110,9 @@ func _on_toplevel_request(id: int, action: String, value: bool) -> void:
 				if not _in_focus(id) and _focus_allowed():
 					focus.enter_focus(id)
 			else:
-				fx.flash_window(id)
+				# Mise en avant (ex. relancer Discord déjà ouvert) : highlight
+				# X-RAY, comme le bouton FIND du menu fenêtres.
+				fx.set_find(id, true)
 			compositor.set_window_keyboard_focus(id)
 		"minimize":
 			if value and _in_focus(id):

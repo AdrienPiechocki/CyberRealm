@@ -11,6 +11,9 @@ signal window_created(window_id: int, quad: MeshInstance3D)
 signal windows_state_changed
 # Une fenêtre a été cachée (SUPER+H…) ou réaffichée : la barre de tâches la voit « minimized ».
 signal window_hidden_changed(window_id: int, hidden: bool)
+# Le joueur agit sur une fenêtre (clic, molette, prise ; monde 3D, mode focus
+# ou écran secondaire) : effects.gd y éteint le highlight X-RAY.
+signal window_interacted(window_id: int)
 # Multiplicateur de taille des quads en unités monde : agrandit l'affichage
 # 3D des fenêtres sans toucher à la résolution de l'image (les pixels par
 # unité monde sont divisés d'autant, l'échantillonnage reste le même).

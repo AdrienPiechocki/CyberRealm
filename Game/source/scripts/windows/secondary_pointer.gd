@@ -245,6 +245,8 @@ func _button(btn: int, pressed: bool) -> void:
 			_keyboard_wid = wid
 			compositor.set_window_keyboard_focus(wid)
 		_send_button(_hover, btn, true)
+		if focus != null and not _hover.has("popup"):
+			focus.windows.window_interacted.emit(wid)
 		# Clic dans un jeu qui a déjà verrouillé le pointeur (SDL le demande souvent dès son démarrage,
 		# avant qu'on ne clique dedans) : capture immédiate, comme à l'entrée en mode focus.
 		if _locked_wid == -1 and not _hover.has("popup") and compositor.is_window_pointer_locked(wid):
