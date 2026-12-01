@@ -1358,8 +1358,10 @@ func _process(delta: float) -> void:
 				and not lan.annotations.strokes(at[0], at[1]).is_empty()
 			radial_menu.show_menu(ctx)
 	# Roue d'emotes (action emote_wheel) : le menu radial ouvert directement sur les emotes, même bascule que
-	# radial_menu. Aussi en solo (emotes jouées localement, cf. chat.gd send_emote).
-	elif Input.is_action_just_pressed("emote_wheel", true) and not player.freecam_active:
+	# radial_menu. Aussi en solo (emotes jouées localement, cf. chat.gd send_emote). Pas en mode focus : le
+	# radial du focus n'a pas d'emotes, Super+W part à la fenêtre.
+	elif Input.is_action_just_pressed("emote_wheel", true) and not player.freecam_active \
+			and not focus.is_active():
 		if radial_menu.visible:
 			radial_menu.hide_menu()
 		elif not _menu_just_closed and not focus.in_game() and not window_menu.visible and not pause_menu.visible \
@@ -1467,23 +1469,6 @@ func _process(delta: float) -> void:
 			if pid != -1:
 				var priv: bool = capture_privacy.toggle(pid)
 				_action_message("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
-			return
-		# Orbite de la fenêtre focalisée autour du joueur, locale seulement.
-		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("orbit_window", true):
-			var oid: int = focus.get_focus_window_id()
-			if oid != -1:
-				_toggle_orbit(oid)
-			return
-		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("orbit_group", true):
-			var gid: int = focus.get_focus_window_id()
-			if gid != -1:
-				_toggle_orbit(gid, true)
-			return
-		# Fenêtre focalisée sur un écran secondaire (session KMS), locale seulement.
-		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("send_to_screen", true):
-			var sid: int = focus.get_focus_window_id()
-			if sid != -1:
-				_open_screen_picker(sid)
 			return
 		if not inhibited and Input.is_action_just_pressed("pin_zoom", true) and not interact_mode_active:
 			_toggle_pin_zoom()
