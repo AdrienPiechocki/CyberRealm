@@ -376,6 +376,12 @@ func handle_focus_input(delta: float) -> void:
 	# recouverte par un menu doit capter le clic pour le menu, pas lancer un
 	# déplacement.
 	if press_left and popup_target.is_empty():
+		# Boutons fermer / maximiser (fenêtres ouvertes pendant le focus) :
+		# prioritaires sur le déplacement par la barre qui les porte.
+		var btn := fm.titlebar._button_at(fm.mouse_pos)
+		if not btn.is_empty():
+			fm.titlebar._press_button(btn["id"], btn["action"])
+			return
 		var tb_id := fm.titlebar._titlebar_at(fm.mouse_pos)
 		if tb_id != -1 and tb_id != fm.focus_fullscreen_id:
 			_start_window_move(tb_id, fm.mouse_pos)

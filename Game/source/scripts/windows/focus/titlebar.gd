@@ -119,6 +119,9 @@ func _ensure_title_bar(id: int) -> void:
 	lbl.add_theme_color_override("font_color", titlebar_fg())
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(lbl)
+	if fm.focus_opened_during.has(id):
+		for action: String in BUTTONS:
+			bar.add_child(_make_button(action))
 	fm.ui.add_child(bar)
 	fm.focus_title_bars[id] = bar
 	_sync_title_bar(id)
@@ -167,6 +170,111 @@ func _sync_title_bar(id: int) -> void:
 	if lbl != null:
 		lbl.text = fm.windows.bar_title(id)
 		lbl.size = bar.size
+	_sync_buttons(bar)
+
+# Boutons des fenêtres ouvertes PENDANT le focus (elles flottent au-dessus de
+# la fenêtre focalisée) : fermer, et maximiser = cette fenêtre devient LA
+# fenêtre du mode focus (promote_to_focus). Même ordre et mêmes assets que la
+# barre 3D (BUTTON_ORDER de window_decoration_3d.gd, sans minimize : cacher une
+# fenêtre n'a pas de sens dans l'overlay).
+const BUTTONS := ["close", "maximize"]
+const WindowDecoration := preload("res://scripts/windows/window_decoration_3d.gd")
+const BUTTON_FALLBACK_TEXT := {"close": "✕", "maximize": "□"}
+
+func _make_button(action: String) -> TextureRect:
+	var btn := TextureRect.new()
+	btn.name = "Btn" + action.capitalize()
+	btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	btn.stretch_mode = TextureRect.STRETCH_SCALE
+	btn.set_meta("action", action)
+	btn.set_meta("button_state", -1)
+	# Repli sans asset : un glyphe, pour que le bouton reste visible.
+	var lbl := Label.new()
+	lbl.name = "Glyph"
+	lbl.text = BUTTON_FALLBACK_TEXT.get(action, "?")
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lbl.add_theme_color_override("font_color", titlebar_fg())
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(lbl)
+	_paint_button(btn, 0)
+	return btn
+
+# Place les boutons en pixels, avec les métriques de la barre (non multipliées
+# par `scale`, comme titlebar_h : la barre 2D est affichée 1:1).
+func _sync_buttons(bar: Panel) -> void:
+	var btns: Array = []
+	for action: String in BUTTONS:
+		var b := bar.get_node_or_null("Btn" + action.capitalize()) as TextureRect
+		if b != null:
+			btns.append(b)
+	if btns.is_empty():
+		return
+	var m := Decorations.metrics()
+	var size := float(m.get("button_size", 11.0))
+	var half_w := bar.size.x * 0.5
+	var xs := WindowDecoration.button_positions(btns.size(), str(m.get("button_alignment", "right")),
+		size, float(m.get("button_gap", 4.0)), float(m.get("button_margin", 7.0)), half_w)
+	for i in btns.size():
+		var b: TextureRect = btns[i]
+		b.size = Vector2(size, size)
+		b.position = Vector2(half_w + float(xs[i]) - size * 0.5, (bar.size.y - size) * 0.5)
+
+# 0 inactif, 1 survolé, 2 pressé (même atlas que la 3D).
+func _paint_button(btn: TextureRect, state: int) -> void:
+	if int(btn.get_meta("button_state", -1)) == state:
+		return
+	btn.set_meta("button_state", state)
+	var atlas := Decorations.button_atlas(str(btn.get_meta("action")), state)
+	btn.texture = atlas
+	var glyph := btn.get_node_or_null("Glyph") as Label
+	if glyph != null:
+		glyph.visible = atlas == null
+		glyph.modulate = Color(1.3, 1.3, 1.3) if state > 0 else Color.WHITE
+
+# Bouton sous pos : {"id", "action", "node"}, vide sinon. Du sommet vers le
+# fond ; le CONTENU d'une fenêtre plus haute masque les boutons du dessous.
+func _button_at(pos: Vector2) -> Dictionary:
+	for i in range(fm.focus_stack.size() - 1, -1, -1):
+		var id: int = fm.focus_stack[i]
+		var bar: Panel = fm.focus_title_bars.get(id)
+		if bar != null and is_instance_valid(bar) and bar.visible:
+			for action: String in BUTTONS:
+				var b := bar.get_node_or_null("Btn" + action.capitalize()) as TextureRect
+				if b != null and b.get_global_rect().has_point(pos):
+					return {"id": id, "action": action, "node": b}
+		if fm._displayed_rect(id).has_point(pos):
+			return {}
+	return {}
+
+# Clic sur un bouton (à l'appui, comme la barre 3D).
+func _press_button(id: int, action: String) -> void:
+	match action:
+		"close":
+			fm.compositor.close_window(id)
+		"maximize":
+			fm.promote_to_focus(id)
+
+# Survol / appui : repeint les boutons seulement quand leur état change.
+func _process(_delta: float) -> void:
+	if fm == null or not fm.focus_mode or fm.focus_opened_during.is_empty():
+		return
+	var hit := _button_at(fm.mouse_pos)
+	var hovered: TextureRect = hit.get("node")
+	for id in fm.focus_opened_during:
+		var bar: Panel = fm.focus_title_bars.get(id)
+		if bar == null or not is_instance_valid(bar):
+			continue
+		for action: String in BUTTONS:
+			var b := bar.get_node_or_null("Btn" + action.capitalize()) as TextureRect
+			if b == null:
+				continue
+			var state := 0
+			if b == hovered:
+				state = 2 if fm._left_down else 1
+			_paint_button(b, state)
 
 # z_index que porte l'overlay d'une fenêtre selon son rang dans la pile
 # (FOCUS_Z_BASE + rang + 1, cf. enter_focus / _raise_window). La barre porte

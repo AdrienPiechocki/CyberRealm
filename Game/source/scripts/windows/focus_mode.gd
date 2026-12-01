@@ -452,17 +452,7 @@ func enter_focus(id: int) -> void:
 	if is_fullscreen or focus_maximized.has(id):
 		if is_fullscreen:
 			rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-		# Le buffer de capture est arrondi au multiple de 64 (1920x1088 pour
-		# un contenu 1920x1080) : en KEEP_ASPECT_CENTERED sur ce buffer, le
-		# fullscreen était légèrement dé-zoomé (fines barres latérales). On
-		# croppe la zone de CONTENU avec le shader des popups et on l'étire
-		# exactement sur le viewport (STRETCH_SCALE) : plus aucun bord perdu,
-		# quelle que soit la taille réelle du contenu côté client.
-		rect.stretch_mode = TextureRect.STRETCH_SCALE
-		var mat := ShaderMaterial.new()
-		mat.shader = popup_crop_shader
-		mat.set_shader_parameter("content_size", st["content_size"])
-		rect.material = mat
+		_apply_maximized_rect(rect, st)
 	rect.z_index = FOCUS_Z_BASE + focus_stack.size()
 	ui.add_child(rect)
 	focus_rects[id] = rect
@@ -489,6 +479,98 @@ func enter_focus(id: int) -> void:
 		player.focus_mode_active = true
 
 	_activate_window(id)
+
+# Bouton maximiser d'une fenêtre ouverte pendant le focus : le focus PASSE à
+# cette fenêtre, SANS quitter le mode focus. Elle devient la fenêtre principale
+# comme celle qui a ouvert le mode (maximisée, sans barre de titre, active) et
+# la pile est réinitialisée : les autres fenêtres retournent en 3D, rendues à
+# leur taille d'origine comme à la sortie du focus.
+func promote_to_focus(id: int) -> void:
+	if remote_focus or not focus_stack.has(id) or not focus_opened_during.has(id) \
+			or id == focus_fullscreen_id:
+		return
+	var rect: TextureRect = focus_rects.get(id)
+	if rect == null or not is_instance_valid(rect):
+		return
+	var st := _state(id)
+	# Taille rendue à la sortie du focus (_restore_window_size) : celle
+	# d'avant la maximisation.
+	var geo: Dictionary = compositor.get_window_geometry(id)
+	var cur := Vector2(geo.get("width", 0), geo.get("height", 0))
+	st["original_size"] = cur if cur.x > 0.0 and cur.y > 0.0 else st["surface_size"]
+	st["ui_offset"] = Vector2.ZERO
+	focus_opened_during.erase(id)
+	titlebar._remove_title_bar(id)
+	_maximize_window(id)
+	_apply_maximized_rect(rect, st)
+	_reset_stack_to(id)
+	_activate_window(id)
+	_refresh_rect_layout(id)
+
+# Retire de la pile toutes les fenêtres sauf `keep`, sans quitter le mode
+# focus : même restauration que exit_focus (plein écran annulé, taille
+# d'origine, quad 3D réaffiché et empilé devant la première de la pile).
+func _reset_stack_to(keep: int) -> void:
+	var first_quad: MeshInstance3D = null
+	var first_id := -1
+	var stack_index := 0
+	for rid in focus_stack.duplicate():
+		if rid == keep:
+			continue
+		var opened_during := focus_opened_during.has(rid)
+		var resized_back: bool = not opened_during \
+			and (rid == focus_fullscreen_id or focus_maximized.has(rid))
+		windows.release_focus_frozen(rid, not resized_back)
+		var alive: bool = windows.quads.has(rid) and is_instance_valid(windows.quads[rid])
+		if rid == focus_fullscreen_id:
+			focus_fullscreen_id = -1
+			if alive:
+				compositor.set_window_fullscreen(rid, false)
+				if not opened_during:
+					var orig: Vector2 = _state(rid)["original_size"]
+					compositor.set_window_size(rid, int(orig.x), int(orig.y))
+		if alive:
+			_restore_window_size(rid)
+		focus_maximized.erase(rid)
+		focus_opened_during.erase(rid)
+		titlebar._remove_title_bar(rid)
+		if focus_rects.has(rid):
+			if is_instance_valid(focus_rects[rid]):
+				focus_rects[rid].queue_free()
+			focus_rects.erase(rid)
+		focus_states.erase(rid)
+		focus_stack.erase(rid)
+		if alive:
+			var quad: MeshInstance3D = windows.quads[rid]
+			if first_quad != null:
+				windows.copy_window_basis(first_id, rid)
+				quad.global_position = first_quad.global_position \
+					- first_quad.global_basis.z.normalized() * STACK_Z_OFFSET * stack_index
+			else:
+				first_quad = quad
+				first_id = rid
+			windows.set_quad_visible(rid, true)
+			stack_index += 1
+	window_move_id = -1
+	window_press_id = -1
+	window_press_buttons = 0
+	popup_drag_id = -1
+	popup_buttons_down = 0
+	popups._clear_popup_overlays()
+	if focus_rects.has(keep) and is_instance_valid(focus_rects[keep]):
+		focus_rects[keep].z_index = FOCUS_Z_BASE + 1
+
+# Overlay d'une fenêtre plein écran/maximisée : le buffer de capture est
+# arrondi au multiple de 64 (1920x1088 pour un contenu 1920x1080) ; en
+# KEEP_ASPECT_CENTERED il serait légèrement dé-zoomé (fines barres latérales).
+# On croppe la zone de CONTENU avec le shader des popups et on l'étire
+# exactement sur le viewport (STRETCH_SCALE).
+func _apply_maximized_rect(rect: TextureRect, st: Dictionary) -> void:
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	var mat := ShaderMaterial.new()
+	mat.shader = popup_crop_shader
+	mat.set_shader_parameter("content_size", st["content_size"])
+	rect.material = mat
 
 func exit_focus() -> void:
 	if not focus_mode:
@@ -827,7 +909,8 @@ func _activate_window(id: int) -> void:
 	# reprendre sa barre de titre (elle l'avait perdue en devenant active).
 	# Elle est exclue si elle est la fenêtre fullscreen (non déplaçable).
 	if previous_active >= 0 and previous_active != id \
-			and previous_active != focus_fullscreen_id:
+			and previous_active != focus_fullscreen_id \
+			and focus_stack.has(previous_active):
 		titlebar._ensure_title_bar(previous_active)
 	
 	if focus_opened_during.has(id):
