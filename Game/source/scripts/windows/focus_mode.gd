@@ -91,12 +91,14 @@ var focus_popup_rects: Dictionary = {}
 # (ajoutées à la pile alors que focus_mode était déjà actif). Elles n'ont pas
 # de taille d'origine fiable : on ne leur restaure rien à la sortie.
 var focus_opened_during: Dictionary = {}
-# Anciennes fenêtres principales, la plus récente en dernier : le bouton
-# maximiser (promote_to_focus) y range la fenêtre principale qu'il remplace.
-# Quand la fenêtre principale se ferme, le focus revient sur la dernière
-# encore ouverte au lieu de quitter le mode.
-var focus_main_history: Array = []
-const FOCUS_MAIN_HISTORY_MAX := 16
+# Piles SUSPENDUES, la plus récente en dernier. Chaque fenêtre principale a sa
+# pile : le bouton maximiser (promote_to_focus) met la pile courante de côté
+# telle quelle (overlays masqués, tailles et états conservés, quads toujours
+# gelés) et la fenêtre promue démarre une pile vide. Quand la fenêtre
+# principale se ferme, la dernière pile suspendue revient à l'identique.
+# Entrée : {"stack": [ids], "rects", "states", "maximized", "opened_during":
+# {id -> …}, "fullscreen": id ou -1}.
+var focus_suspended: Array = []
 
 # Grab pointeur sur un popup (drag-and-drop) : tant qu'un bouton est enfoncé
 # sur un popup, TOUS les événements (motion + boutons) partent vers CE popup,
@@ -380,10 +382,7 @@ func _restore_window_size(id: int) -> void:
 	var orig: Vector2 = _state(id)["original_size"]
 	compositor.set_window_size(id, int(orig.x), int(orig.y))
 
-## `as_main` : la fenêtre entre comme fenêtre PRINCIPALE même si le mode focus
-## est déjà actif (retour sur l'ancienne fenêtre principale), et non comme une
-## fenêtre ouverte pendant le focus.
-func enter_focus(id: int, as_main := false) -> void:
+func enter_focus(id: int) -> void:
 	if remote_focus:
 		return
 	if not windows.quads.has(id) or not is_instance_valid(windows.quads[id]):
@@ -391,7 +390,7 @@ func enter_focus(id: int, as_main := false) -> void:
 	if focus_stack.has(id):
 		return
 	var entering := not focus_mode
-	if not entering and not as_main:
+	if not entering:
 		focus_opened_during[id] = true
 	else:
 		# Les fenêtres ouvertes pendant le focus s'affichent à leur taille
@@ -501,13 +500,6 @@ func promote_to_focus(id: int) -> void:
 	var rect: TextureRect = focus_rects.get(id)
 	if rect == null or not is_instance_valid(rect):
 		return
-	for wid in focus_stack:
-		if wid != id and not focus_opened_during.has(wid):
-			focus_main_history.erase(wid)
-			focus_main_history.append(wid)
-			if focus_main_history.size() > FOCUS_MAIN_HISTORY_MAX:
-				focus_main_history.pop_front()
-			break
 	var st := _state(id)
 	# Taille rendue à la sortie du focus (_restore_window_size) : celle
 	# d'avant la maximisation.
@@ -519,62 +511,201 @@ func promote_to_focus(id: int) -> void:
 	titlebar._remove_title_bar(id)
 	_maximize_window(id)
 	_apply_maximized_rect(rect, st)
-	_reset_stack_to(id)
+	_suspend_stack(id)
 	_activate_window(id)
 	_refresh_rect_layout(id)
 
-# Retire de la pile toutes les fenêtres sauf `keep`, sans quitter le mode
-# focus : même restauration que exit_focus (plein écran annulé, taille
-# d'origine, quad 3D réaffiché et empilé devant la première de la pile).
-func _reset_stack_to(keep: int) -> void:
-	var first_quad: Node3D = null
-	var first_id := -1
-	var stack_index := 0
+# Met de côté toute la pile courante sauf `keep` (nouvelle entrée de
+# focus_suspended).
+func _suspend_stack(keep: int) -> void:
+	var e := {"stack": [], "rects": {}, "states": {}, "maximized": {},
+		"opened_during": {}, "fullscreen": -1}
 	for rid in focus_stack.duplicate():
-		if rid == keep:
-			continue
-		var opened_during := focus_opened_during.has(rid)
-		var resized_back: bool = not opened_during \
-			and (rid == focus_fullscreen_id or focus_maximized.has(rid))
-		windows.release_focus_frozen(rid, not resized_back)
-		var alive: bool = windows.quads.has(rid) and is_instance_valid(windows.quads[rid])
-		if rid == focus_fullscreen_id:
-			focus_fullscreen_id = -1
-			if alive:
-				compositor.set_window_fullscreen(rid, false)
-				if not opened_during:
-					var orig: Vector2 = _state(rid)["original_size"]
-					compositor.set_window_size(rid, int(orig.x), int(orig.y))
-		if alive:
-			_restore_window_size(rid)
-		focus_maximized.erase(rid)
-		focus_opened_during.erase(rid)
-		titlebar._remove_title_bar(rid)
-		if focus_rects.has(rid):
-			if is_instance_valid(focus_rects[rid]):
-				focus_rects[rid].queue_free()
-			focus_rects.erase(rid)
-		focus_states.erase(rid)
-		focus_stack.erase(rid)
-		if alive:
-			var quad: Node3D = windows.quads[rid]
-			if first_quad != null:
-				windows.copy_window_basis(first_id, rid)
-				quad.global_position = first_quad.global_position \
-					- first_quad.global_basis.z.normalized() * STACK_Z_OFFSET * stack_index
+		if rid != keep:
+			_move_out(rid, e)
+	if not (e["stack"] as Array).is_empty():
+		focus_suspended.append(e)
+	_clear_pointer_grabs()
+	if focus_rects.has(keep) and is_instance_valid(focus_rects[keep]):
+		focus_rects[keep].z_index = FOCUS_Z_BASE + 1
+
+# Fenêtre de la pile courante -> entrée suspendue `e` (overlay masqué).
+func _move_out(rid: int, e: Dictionary) -> void:
+	titlebar._remove_title_bar(rid)
+	var rect: TextureRect = focus_rects.get(rid)
+	if rect != null and is_instance_valid(rect):
+		rect.visible = false
+	e["rects"][rid] = rect
+	e["states"][rid] = focus_states.get(rid, {})
+	if focus_maximized.has(rid):
+		e["maximized"][rid] = true
+	if focus_opened_during.has(rid):
+		e["opened_during"][rid] = true
+	if rid == focus_fullscreen_id:
+		e["fullscreen"] = rid
+		focus_fullscreen_id = -1
+	(e["stack"] as Array).append(rid)
+	focus_rects.erase(rid)
+	focus_states.erase(rid)
+	focus_maximized.erase(rid)
+	focus_opened_during.erase(rid)
+	focus_stack.erase(rid)
+
+# Entrée suspendue `e` -> données courantes. `to_stack` : la fenêtre rejoint
+# aussi la pile (sinon ses données sont seulement remises en place, pour la
+# rendre à la 3D).
+func _move_in(rid: int, e: Dictionary, to_stack: bool) -> void:
+	var rect: TextureRect = e["rects"].get(rid)
+	if rect != null and is_instance_valid(rect):
+		focus_rects[rid] = rect
+		rect.visible = true
+	focus_states[rid] = e["states"].get(rid, {})
+	if e["maximized"].has(rid):
+		focus_maximized[rid] = true
+	if e["opened_during"].has(rid):
+		focus_opened_during[rid] = true
+	if e["fullscreen"] == rid:
+		if focus_fullscreen_id == -1:
+			focus_fullscreen_id = rid
+		else:
+			# Une seule fenêtre plein écran suivie : l'autre sort du plein
+			# écran et sera rendue à sa taille d'origine comme une maximisée.
+			compositor.set_window_fullscreen(rid, false)
+			if not focus_opened_during.has(rid):
+				focus_maximized[rid] = true
+	if to_stack:
+		focus_stack.append(rid)
+	(e["stack"] as Array).erase(rid)
+
+# Ramène la dernière pile suspendue dont une fenêtre vit encore. false si
+# aucune.
+func _restore_suspended() -> bool:
+	while not focus_suspended.is_empty():
+		var e: Dictionary = focus_suspended.pop_back()
+		for rid in (e["stack"] as Array).duplicate():
+			if windows.quads.has(rid) and is_instance_valid(windows.quads[rid]):
+				_move_in(rid, e, true)
 			else:
-				first_quad = quad
-				first_id = rid
-			windows.set_quad_visible(rid, true)
-			stack_index += 1
+				_drop_suspended_window(e, rid)
+		if focus_stack.is_empty():
+			continue
+		for i in focus_stack.size():
+			var wid: int = focus_stack[i]
+			if focus_rects.has(wid) and is_instance_valid(focus_rects[wid]):
+				focus_rects[wid].z_index = FOCUS_Z_BASE + i + 1
+			# Résolution changée pendant la suspension : retailler les maximisées.
+			if focus_maximized.has(wid) and wid != focus_fullscreen_id:
+				_maximize_window(wid)
+		var active: int = focus_stack[focus_stack.size() - 1]
+		for wid in focus_stack:
+			if wid != active and wid != focus_fullscreen_id:
+				titlebar._ensure_title_bar(wid)
+		_activate_window(active)
+		for wid in focus_stack:
+			_refresh_rect_layout(wid)
+		return true
+	return false
+
+# Fenêtre fermée pendant qu'elle était suspendue : retirée de son entrée. Si
+# c'était la fenêtre principale de cette pile, les fenêtres qui en
+# dépendaient sont rendues à la 3D.
+func _forget_suspended(id: int) -> void:
+	for i in range(focus_suspended.size() - 1, -1, -1):
+		var e: Dictionary = focus_suspended[i]
+		if not (e["stack"] as Array).has(id):
+			continue
+		var was_main: bool = not e["opened_during"].has(id)
+		_drop_suspended_window(e, id)
+		if was_main:
+			var anchor := [null, -1, 0]
+			for rid in (e["stack"] as Array).duplicate():
+				_move_in(rid, e, false)
+				_release_window(rid, anchor)
+		if was_main or (e["stack"] as Array).is_empty():
+			focus_suspended.remove_at(i)
+		return
+
+func _drop_suspended_window(e: Dictionary, rid: int) -> void:
+	var rect: TextureRect = e["rects"].get(rid)
+	if rect != null and is_instance_valid(rect):
+		rect.queue_free()
+	windows.focus_frozen.erase(rid)
+	for k in ["rects", "states", "maximized", "opened_during"]:
+		e[k].erase(rid)
+	if e["fullscreen"] == rid:
+		e["fullscreen"] = -1
+	(e["stack"] as Array).erase(rid)
+
+# Sortie du focus : les piles suspendues rejoignent la pile courante (dessous)
+# pour être restaurées comme elle.
+func _merge_suspended() -> void:
+	var merged: Array = []
+	for e: Dictionary in focus_suspended:
+		for rid in (e["stack"] as Array).duplicate():
+			_move_in(rid, e, false)
+			merged.append(rid)
+	focus_suspended.clear()
+	focus_stack = merged + focus_stack
+
+func _clear_pointer_grabs() -> void:
 	window_move_id = -1
 	window_press_id = -1
 	window_press_buttons = 0
 	popup_drag_id = -1
 	popup_buttons_down = 0
 	popups._clear_popup_overlays()
+
+# Retire de la pile toutes les fenêtres sauf `keep`, sans quitter le mode
+# focus : même restauration que exit_focus (plein écran annulé, taille
+# d'origine, quad 3D réaffiché et empilé devant la première de la pile).
+func _reset_stack_to(keep: int) -> void:
+	var anchor := [null, -1, 0]
+	for rid in focus_stack.duplicate():
+		if rid != keep:
+			_release_window(rid, anchor)
+	_clear_pointer_grabs()
 	if focus_rects.has(keep) and is_instance_valid(focus_rects[keep]):
 		focus_rects[keep].z_index = FOCUS_Z_BASE + 1
+
+# Rend une fenêtre à la 3D sans quitter le focus. `anchor` = [premier quad,
+# son id, rang] partagé entre les appels : les quads réaffichés s'empilent
+# devant le premier, comme à la sortie du focus.
+func _release_window(rid: int, anchor: Array) -> void:
+	var opened_during := focus_opened_during.has(rid)
+	var resized_back: bool = not opened_during \
+		and (rid == focus_fullscreen_id or focus_maximized.has(rid))
+	windows.release_focus_frozen(rid, not resized_back)
+	var alive: bool = windows.quads.has(rid) and is_instance_valid(windows.quads[rid])
+	if rid == focus_fullscreen_id:
+		focus_fullscreen_id = -1
+		if alive:
+			compositor.set_window_fullscreen(rid, false)
+			if not opened_during:
+				var orig: Vector2 = _state(rid)["original_size"]
+				compositor.set_window_size(rid, int(orig.x), int(orig.y))
+	if alive:
+		_restore_window_size(rid)
+	focus_maximized.erase(rid)
+	focus_opened_during.erase(rid)
+	titlebar._remove_title_bar(rid)
+	if focus_rects.has(rid):
+		if is_instance_valid(focus_rects[rid]):
+			focus_rects[rid].queue_free()
+		focus_rects.erase(rid)
+	focus_states.erase(rid)
+	focus_stack.erase(rid)
+	if alive:
+		var quad: Node3D = windows.quads[rid]
+		var first_quad: Node3D = anchor[0]
+		if first_quad != null and is_instance_valid(first_quad):
+			windows.copy_window_basis(int(anchor[1]), rid)
+			quad.global_position = first_quad.global_position \
+				- first_quad.global_basis.z.normalized() * STACK_Z_OFFSET * int(anchor[2])
+		else:
+			anchor[0] = quad
+			anchor[1] = rid
+		windows.set_quad_visible(rid, true)
+		anchor[2] = int(anchor[2]) + 1
 
 # Overlay d'une fenêtre plein écran/maximisée : le buffer de capture est
 # arrondi au multiple de 64 (1920x1088 pour un contenu 1920x1080) ; en
@@ -604,6 +735,7 @@ func exit_focus() -> void:
 		return
 
 	compositor.release_all_keys()
+	_merge_suspended()
 
 	# Fenêtres que le client va redimensionner (retour à leur taille d'origine) :
 	# leur quad suivra la prochaine texture. Les autres sont recalées tout de
@@ -638,11 +770,11 @@ func exit_focus() -> void:
 	# vers la caméra). Les fenêtres déjà fermées (kill) ne sont plus dans
 	# quads et sont ignorées.
 	var stack_index := 0
-	var first_quad: MeshInstance3D = null
+	var first_quad: Node3D = null
 	var first_id := -1
 	for id in focus_stack:
 		if windows.quads.has(id) and is_instance_valid(windows.quads[id]):
-			var quad: MeshInstance3D = windows.quads[id]
+			var quad: Node3D = windows.quads[id]
 			if first_quad != null:
 				# Passe par windows : l'orientation stockée est ce que la
 				# rotation au collage relit. Ne recopier que global_basis
@@ -660,7 +792,10 @@ func exit_focus() -> void:
 	_reset_focus_ui()
 
 func on_window_unmapped(id: int) -> void:
-	if not focus_mode or not focus_stack.has(id):
+	if not focus_mode:
+		return
+	if not focus_stack.has(id):
+		_forget_suspended(id)
 		return
 	var was_active := id == _active_id()
 	var was_main := not focus_opened_during.has(id)
@@ -686,16 +821,14 @@ func on_window_unmapped(id: int) -> void:
 	if window_press_id == id:
 		window_press_id = -1
 		window_press_buttons = 0
-	# Fenêtre principale fermée après un changement de fenêtre principale : le
-	# focus revient sur la précédente encore ouverte (pile réinitialisée, comme
-	# au changement). L'await ci-dessus a pu laisser sortir du focus.
-	if was_main and focus_mode and not remote_focus:
-		var prev := _pop_previous_main(id)
-		if prev != -1:
-			if focus_fullscreen_id == id:
-				focus_fullscreen_id = -1
-			_reset_stack_to(-1)
-			enter_focus(prev, true)
+	# Fenêtre principale fermée alors qu'une pile est suspendue : ses fenêtres
+	# ouvertes par-dessus repartent en 3D et la pile précédente revient.
+	# L'await ci-dessus a pu laisser sortir du focus.
+	if was_main and focus_mode and not remote_focus and not focus_suspended.is_empty():
+		if focus_fullscreen_id == id:
+			focus_fullscreen_id = -1
+		_reset_stack_to(-1)
+		if _restore_suspended():
 			return
 	# Si la fenêtre plein écran quitte la pile, on ne promeut le nouveau
 	# sommet QUE s'il a lui-même demandé le plein écran. L'ancien invariant
@@ -725,17 +858,6 @@ func on_window_unmapped(id: int) -> void:
 		if focus_fullscreen_id != next_active:
 			titlebar._ensure_title_bar(next_active)
 		_activate_window(next_active)
-
-# Dernière ancienne fenêtre principale encore ouverte (et hors de la pile), -1
-# sinon. Les fenêtres fermées entre-temps sont oubliées au passage.
-func _pop_previous_main(closed: int) -> int:
-	while not focus_main_history.is_empty():
-		var prev: int = focus_main_history.pop_back()
-		if prev == closed or focus_stack.has(prev):
-			continue
-		if windows.quads.has(prev) and is_instance_valid(windows.quads[prev]):
-			return prev
-	return -1
 
 # Rend la souris à la fenêtre focalisée après un overlay interactif (layer) qui l'avait libérée :
 # capturée si le client a verrouillé le pointeur (pointer constraints), visible sinon.
@@ -1084,7 +1206,10 @@ func _raise_window(id: int) -> void:
 
 func _reset_focus_ui() -> void:
 	compositor.set_deny_maximize(false)
-	focus_main_history.clear()
+	for e: Dictionary in focus_suspended:
+		for rid in (e["stack"] as Array).duplicate():
+			_drop_suspended_window(e, rid)
+	focus_suspended.clear()
 	# Une sélection de zone en cours est annulée : la sortie du mode focus
 	# doit remettre l'écran (et le pointer-lock) dans son état normal.
 	if zone_select_active:

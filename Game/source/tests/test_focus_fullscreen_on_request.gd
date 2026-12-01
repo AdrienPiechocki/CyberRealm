@@ -510,28 +510,81 @@ func test_fenetre_qui_tient_ou_d_avant_le_focus_intacte() -> Variant:
 	_teardown()
 	return r
 
-## Bouton maximiser puis fermeture : le focus revient sur l'ancienne fenêtre
-## principale, en principale (pas en fenêtre ouverte pendant le focus).
-func test_fermer_la_principale_promue_revient_a_la_precedente() -> Variant:
+## Bouton maximiser : la pile de A (A + C) est mise de côté sans repartir en
+## 3D ; fermer B la ramène à l'identique.
+func test_chaque_principale_a_sa_pile() -> Variant:
 	if _setup() != true: return "setup"
 	var a := 60
 	var b := 61
-	winstub.ensure_quad(a, "A", "app", Vector2(800, 600))
-	winstub.ensure_quad(b, "B", "app", Vector2(800, 600))
+	var c := 63
+	for id in [a, b, c]:
+		winstub.ensure_quad(id, "W%d" % id, "app", Vector2(800, 600))
 	focus.enter_focus(a)
+	focus.enter_focus(c)
 	focus.enter_focus(b)
 	focus.promote_to_focus(b)
-	var r = Runner.assert_eq(focus.focus_stack, [b], "promotion : pile réinitialisée sur B")
+	var r = Runner.assert_eq(focus.focus_stack, [b], "promotion : B démarre une pile vide")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_eq(winstub.released_frozen.size(), 0, "la pile de A ne repart pas en 3D")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_true(winstub.focus_frozen.has(a) and winstub.focus_frozen.has(c),
+		"A et C restent gelés (suspendus)")
 	if _fail(r): _teardown(); return r
 	winstub.quads.erase(b)
 	await focus.on_window_unmapped(b)
 	r = Runner.assert_true(focus.is_active(), "fermer B ne quitte pas le mode focus")
 	if _fail(r): _teardown(); return r
-	r = Runner.assert_eq(focus.focus_stack, [a], "le focus revient sur A")
+	r = Runner.assert_eq(focus.focus_stack, [a, c], "la pile de A revient à l'identique")
 	if _fail(r): _teardown(); return r
-	r = Runner.assert_true(not focus.focus_opened_during.has(a), "A redevient la fenêtre principale")
+	r = Runner.assert_true(not focus.focus_opened_during.has(a) and focus.focus_opened_during.has(c),
+		"A reste principale, C reste flottante")
 	if _fail(r): _teardown(); return r
-	r = Runner.assert_eq(focus.get_focus_window_id(), a, "A est active")
+	r = Runner.assert_eq(focus.get_focus_window_id(), c, "la fenêtre du sommet redevient active")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_true(focus.focus_rects[a].visible and focus.focus_rects[c].visible,
+		"overlays de nouveau visibles")
+	_teardown()
+	return r
+
+## Sortie du focus pendant qu'une pile est suspendue : toutes ses fenêtres
+## sont rendues à la 3D.
+func test_sortie_rend_les_piles_suspendues() -> Variant:
+	if _setup() != true: return "setup"
+	var a := 64
+	var b := 65
+	for id in [a, b]:
+		winstub.ensure_quad(id, "W%d" % id, "app", Vector2(800, 600))
+	focus.enter_focus(a)
+	focus.enter_focus(b)
+	focus.promote_to_focus(b)
+	focus.exit_focus()
+	var ids := []
+	for rel in winstub.released_frozen:
+		ids.append(rel["id"])
+	ids.sort()
+	var r = Runner.assert_eq(ids, [a, b], "A (suspendue) et B rendues à la 3D")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_true(focus.focus_suspended.is_empty() and not focus.is_active(), "plus rien de suspendu")
+	_teardown()
+	return r
+
+## Fenêtre principale suspendue fermée : sa pile est oubliée, fermer B quitte.
+func test_principale_suspendue_fermee() -> Variant:
+	if _setup() != true: return "setup"
+	var a := 66
+	var b := 67
+	for id in [a, b]:
+		winstub.ensure_quad(id, "W%d" % id, "app", Vector2(800, 600))
+	focus.enter_focus(a)
+	focus.enter_focus(b)
+	focus.promote_to_focus(b)
+	winstub.quads.erase(a)
+	await focus.on_window_unmapped(a)
+	var r = Runner.assert_true(focus.focus_suspended.is_empty(), "pile de A oubliée")
+	if _fail(r): _teardown(); return r
+	winstub.quads.erase(b)
+	await focus.on_window_unmapped(b)
+	r = Runner.assert_true(not focus.is_active(), "plus de pile : sortie du focus")
 	_teardown()
 	return r
 
