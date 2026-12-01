@@ -95,6 +95,9 @@ bool WlrCompositor::load_cursor_shape(WindowCursorState &cs, const std::string &
     cs.shape_name = name;
     cs.image = image_from_argb8888(img->buffer, (int)img->width, (int)img->height,
         (size_t)img->width * 4);
+    cs.argb.assign(img->buffer, img->buffer + (size_t)img->width * img->height * 4);
+    cs.argb_width = (int)img->width;
+    cs.argb_height = (int)img->height;
     cs.hotspot_x = (int32_t)img->hotspot_x;
     cs.hotspot_y = (int32_t)img->hotspot_y;
     cs.serial++;
@@ -142,6 +145,7 @@ void WlrCompositor::set_cursor_theme(const String &theme, int size) {
         wlr_xcursor_manager_destroy(cursor_manager);
     }
     cursor_manager = mgr;
+    cursor_theme_gen++;
     // Image de la flèche (capture, curseur de l'output) : recréée au prochain
     // ensure_cursor_image_buffer.
     if (cursor_image_buffer) {

@@ -444,6 +444,7 @@ WlrCompositor::~WlrCompositor() {
         cursor_image_buffer = nullptr;
     }
 
+    destroy_obs_cursor_sessions();
     if (display) {
         clipboard_shutdown();
         // Retirer TOUS les listeners attachés aux objets wlr AVANT de
@@ -1207,6 +1208,7 @@ void WlrCompositor::start_headless() {
     if (!foreign_toplevel_source_manager) {
         UtilityFunctions::printerr("waylandgodot: failed to create ext_foreign_toplevel_image_capture_source_manager_v1 global");
     }
+    create_obs_cursor_global();
     // Fallback zwlr_screencopy_v1 pour les clients qui ne connaissent que ce
     // protocole (capture depuis les commits output, cf. present_viewport_frame).
     screencopy_manager = wlr_screencopy_manager_v1_create(display);
@@ -1818,6 +1820,7 @@ void WlrCompositor::_process(double delta) {
             update_toplevel_cursor(src);
         }
     }
+    update_obs_cursor_sessions();
 
     // Recapture des popups à chaque frame (throttlé à 1 frame sur 2) :
     // Firefox rend le contenu des popups dans des sous-surfaces qui
@@ -2831,6 +2834,10 @@ bool WlrCompositor::has_active_capture() const {
     // needs_frame, ce signal ne dépend pas d'un damage déjà présent, donc
     // pas de dépendance circulaire avec notre propre présent.
     return headless_output && headless_output->attach_render_locks > 0;
+}
+
+wlr_buffer *WlrCompositor::create_shm_buffer(int width, int height, uint32_t format) {
+    return present_shm_buffer_create(width, height, format);
 }
 
 bool WlrCompositor::ensure_cursor_image_buffer() {

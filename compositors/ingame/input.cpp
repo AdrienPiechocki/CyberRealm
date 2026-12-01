@@ -1071,6 +1071,14 @@ bool WlrCompositor::capture_window_cursor(WindowCursorState &cs, wlr_buffer *buf
     }
     godot::Ref<godot::Image> img = image_from_argb8888(
         static_cast<const uint8_t *>(data), w, h, stride);
+    // Copie brute pour les captures de fenêtre (voir WindowCursorState::argb).
+    cs.argb.resize((size_t)w * h * 4);
+    for (int y = 0; y < h; y++) {
+        memcpy(cs.argb.data() + (size_t)y * w * 4,
+            static_cast<const uint8_t *>(data) + (size_t)y * stride, (size_t)w * 4);
+    }
+    cs.argb_width = w;
+    cs.argb_height = h;
     wlr_buffer_end_data_ptr_access(buffer);
     cs.image = img;
     cs.serial++;

@@ -127,6 +127,25 @@ cursor_shape_header = env.Command(
 )
 env.Depends(sources, cursor_shape_header)
 
+# ext-screencopy-v1 : ANCIEN brouillon (jamais fusionné) que le plugin OBS
+# obs-vkcapture utilise pour dessiner le curseur par-dessus la capture de jeu
+# (wlcursor.c). Sans lui le plugin retombe sur XFixes via Xwayland, dont le
+# pointeur ne bouge pas : curseur figé au centre. XML repris des sources
+# d'obs-vkcapture ; seule la partie curseur est implémentée (obs_cursor.cpp).
+ext_screencopy_xml = "compositors/protocols/ext-screencopy-v1.xml"
+ext_screencopy_header = env.Command(
+    "compositors/protocols/ext-screencopy-v1-protocol.h",
+    ext_screencopy_xml,
+    "wayland-scanner server-header $SOURCE $TARGET",
+)
+ext_screencopy_source = env.Command(
+    "compositors/protocols/ext-screencopy-v1-protocol.c",
+    ext_screencopy_xml,
+    "wayland-scanner private-code $SOURCE $TARGET",
+)
+sources += [ext_screencopy_source]
+env.Depends(sources, ext_screencopy_header)
+
 env.Depends(sources, ext_image_copy_capture_header)
 env.Depends(sources, ext_image_capture_source_header)
 

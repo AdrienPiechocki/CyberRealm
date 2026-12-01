@@ -340,6 +340,18 @@ struct WlrCompositorToplevelSource {
         bool initialized = false;
         size_t num_started = 0; // sessions curseur actives (get_capture_session)
         bool image_ready = false;
+        // Image propre à la fenêtre (curseur de l'application, ou flèche du
+        // thème à défaut) dans une toile de taille FIXE : portal-wlr alloue
+        // son buffer une seule fois à la taille annoncée à la création.
+        wlr_buffer *image_buffer = nullptr;
+        int canvas_width = 0;
+        int canvas_height = 0;
+        // Clé de la dernière image recopiée (évite une recopie par frame).
+        const void *image_key = nullptr;
+        uint64_t image_serial = 0;
+        uint64_t image_theme_gen = 0;
+        int image_hotspot_x = 0;
+        int image_hotspot_y = 0;
     } cursor;
 };
 
@@ -514,14 +526,24 @@ struct WindowCursorState {
     // ré-incrémenter serial (et de renvoyer l'image en LAN) quand le client
     // redemande la même forme à chaque entrée du pointeur.
     std::string shape_name;
+    // Même image que `image`, en ARGB8888 prémultiplié (BGRA mémoire, lignes
+    // jointives) : c'est ce que les captures de fenêtre composent ou envoient
+    // en METADATA, pour que l'enregistrement montre le curseur de
+    // l'application et non la flèche du thème.
+    std::vector<uint8_t> argb;
+    int argb_width = 0;
+    int argb_height = 0;
 
     class WlrCompositor *owner = nullptr;
 };
 
 struct TextInputRelay;   // text_input.cpp (text_input_v3 / input_method_v2 / virtual_keyboard_v1)
+struct ObsCursorSession;    // obs_cursor.cpp (ext_screencopy_v1, curseur d'obs-vkcapture)
+struct ObsCursorProtocol;
 
 class WlrCompositor : public Node {
     friend struct TextInputRelay;
+    friend struct ObsCursorProtocol;
     GDCLASS(WlrCompositor, Node)
 
     wl_display *display = nullptr;
@@ -592,6 +614,33 @@ class WlrCompositor : public Node {
     // Garantit que cursor_image_buffer contient l'image xcursor courante.
     // Retourne false si aucun thème/image n'est disponible.
     bool ensure_cursor_image_buffer();
+    // Incrémenté à chaque changement de thème : invalide les images de curseur
+    // mises en cache par les sources de capture de fenêtre.
+    uint64_t cursor_theme_gen = 0;
+    // Curseur à montrer dans la capture d'une fenêtre : celui que
+    // l'application a posé (surface ou forme), sinon la flèche du thème.
+    // false si l'application a masqué son curseur (set_cursor NULL).
+    struct CaptureCursorImage {
+        const uint8_t *pixels = nullptr; // ARGB8888 prémultiplié, stride = width*4
+        int width = 0;
+        int height = 0;
+        int hotspot_x = 0;
+        int hotspot_y = 0;
+        const void *key = nullptr;
+        uint64_t serial = 0;
+    };
+    bool capture_cursor_image(WindowState *ws, CaptureCursorImage &out);
+    wlr_buffer *create_shm_buffer(int width, int height, uint32_t format);
+
+    // ext_screencopy_v1 (ancien brouillon) : curseur dessiné par le plugin
+    // OBS obs-vkcapture par-dessus la « Capture de jeu » (obs_cursor.cpp).
+    wl_global *obs_cursor_manager = nullptr;
+    std::vector<ObsCursorSession *> obs_cursor_sessions;
+    void create_obs_cursor_global();
+    void destroy_obs_cursor_sessions();
+    // Chaque frame : enter/leave + image/position du curseur de la fenêtre
+    // survolée vers les sessions en attente.
+    void update_obs_cursor_sessions();
 
     // --- Capture (xdg-desktop-portal-wlr) -------------------------------
     // ext_image_copy_capture_v1 : sessions/frames fournies par wlroots, avec

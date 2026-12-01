@@ -100,15 +100,25 @@ wlr_ext_image_capture_source_v1_cursor *WlrCompositor::toplevel_source_get_point
     if (!tc.initialized) {
         wlr_ext_image_capture_source_v1_cursor_init(&tc.base, &toplevel_cursor_impl);
         tc.initialized = true;
-        // Contraintes (taille + formats shm) fixées depuis l'image xcursor
-        // courante : portal-wlr les lit à la création de sa session curseur
-        // (session_send_constraints) pour allouer un buffer de frame adapté.
-        // L'image xcursor est chargée à l'init du compositeur, donc déjà
-        // disponible ici. dmabuf_formats laissé vide : portal-wlr allouera
-        // un buffer shm, copié via copy_shm par wlroots.
+        // Contraintes (taille + formats shm) : portal-wlr les lit à la
+        // création de sa session curseur (session_send_constraints) et
+        // n'alloue son buffer qu'une fois, d'où une toile fixe : au moins
+        // 64×64 et au moins la flèche du thème (les curseurs d'application
+        // plus grands sont rognés). dmabuf_formats laissé vide : portal-wlr
+        // allouera un buffer shm, copié via copy_shm par wlroots.
+        int cw = 64, ch = 64;
         if (compositor && compositor->ensure_cursor_image_buffer()) {
-            tc.base.base.width = (uint32_t)compositor->cursor_image_width;
-            tc.base.base.height = (uint32_t)compositor->cursor_image_height;
+            cw = std::max(cw, compositor->cursor_image_width);
+            ch = std::max(ch, compositor->cursor_image_height);
+        }
+        if (compositor) {
+            tc.image_buffer = compositor->create_shm_buffer(cw, ch, DRM_FORMAT_ARGB8888);
+        }
+        if (tc.image_buffer) {
+            tc.canvas_width = cw;
+            tc.canvas_height = ch;
+            tc.base.base.width = (uint32_t)cw;
+            tc.base.base.height = (uint32_t)ch;
             tc.base.base.shm_formats_len = 1;
             tc.base.base.shm_formats = (uint32_t *)malloc(sizeof(uint32_t));
             if (tc.base.base.shm_formats) {
@@ -142,7 +152,7 @@ void WlrCompositor::toplevel_cursor_copy_frame(wlr_ext_image_capture_source_v1 *
         wlr_ext_image_capture_source_v1_frame_event *event) {
     WlrCompositorToplevelSource *source = wl_container_of(base, source, cursor.base.base);
     (void)event;
-    wlr_buffer *image = source->compositor ? source->compositor->cursor_image_buffer : nullptr;
+    wlr_buffer *image = source->cursor.image_ready ? source->cursor.image_buffer : nullptr;
     if (image) {
         if (wlr_ext_image_copy_capture_frame_v1_copy_buffer(frame, image,
                 source->compositor->renderer)) {
@@ -324,40 +334,70 @@ void WlrCompositor::blit_toplevel_capture(WlrCompositorToplevelSource *source) {
     // dans la fenêtre (coordonnées surface, y vers le bas), fournie par le
     // script Godot via set_window_pointer. Masqué si le jeu est en mode
     // caméra (cursor_visible = false) — cohérent avec la capture écran.
-    if (source->with_cursors && cursor_manager && cursor && cursor_visible
-            && ws->pointer_inside) {
-        struct wlr_xcursor *xcursor = wlr_xcursor_manager_get_xcursor(
-            cursor_manager, "default", 1.0f);
-        if (xcursor && xcursor->image_count > 0) {
-            int frame = wlr_xcursor_frame(xcursor, 0);
-            if (frame >= 0 && frame < (int)xcursor->image_count) {
-                struct wlr_xcursor_image *img = xcursor->images[frame];
-                if (img && img->buffer) {
-                    // L'image xcursor est en DRM_FORMAT_ARGB8888 non
-                    // pré-multiplié ; le blend par défaut
-                    // (WLR_RENDER_BLEND_MODE_PREMULTIPLIED) est le même que
-                    // celui utilisé par wlroots pour dessiner ses propres
-                    // curseurs logiciels.
-                    wlr_texture *curtex = wlr_texture_from_pixels(renderer,
-                        DRM_FORMAT_ARGB8888, (uint32_t)((size_t)img->width * 4),
-                        (uint32_t)img->width, (uint32_t)img->height, img->buffer);
-                    if (curtex) {
-                        wlr_render_texture_options copts = {};
-                        copts.texture = curtex;
-                        copts.dst_box.x = (int)ws->pointer_x - (int)img->hotspot_x;
-                        copts.dst_box.y = (int)ws->pointer_y - (int)img->hotspot_y;
-                        copts.dst_box.width = img->width;
-                        copts.dst_box.height = img->height;
-                        copts.transform = WL_OUTPUT_TRANSFORM_NORMAL;
-                        copts.filter_mode = WLR_SCALE_FILTER_NEAREST;
-                        wlr_render_pass_add_texture(pass, &copts);
-                        wlr_texture_destroy(curtex);
-                    }
-                }
-            }
+    CaptureCursorImage ci;
+    if (source->with_cursors && cursor && cursor_visible && ws->pointer_inside
+            && capture_cursor_image(ws, ci)) {
+        // Image ARGB8888 prémultipliée : même blend que les curseurs
+        // logiciels de wlroots.
+        wlr_texture *curtex = wlr_texture_from_pixels(renderer,
+            DRM_FORMAT_ARGB8888, (uint32_t)ci.width * 4,
+            (uint32_t)ci.width, (uint32_t)ci.height, ci.pixels);
+        if (curtex) {
+            wlr_render_texture_options copts = {};
+            copts.texture = curtex;
+            copts.dst_box.x = (int)ws->pointer_x - ci.hotspot_x;
+            copts.dst_box.y = (int)ws->pointer_y - ci.hotspot_y;
+            copts.dst_box.width = ci.width;
+            copts.dst_box.height = ci.height;
+            copts.transform = WL_OUTPUT_TRANSFORM_NORMAL;
+            copts.filter_mode = WLR_SCALE_FILTER_NEAREST;
+            wlr_render_pass_add_texture(pass, &copts);
+            wlr_texture_destroy(curtex);
         }
     }
     wlr_render_pass_submit(pass);
+}
+bool WlrCompositor::capture_cursor_image(WindowState *ws, CaptureCursorImage &out) {
+    // Même règle que le curseur affiché par le jeu (focus/input.gd) : image
+    // de l'application si elle en a fourni une (même masquée ensuite, cf.
+    // OpenMW qui ne repose pas son curseur après le grab) ; rien si elle l'a
+    // masqué sans jamais en fournir ; sinon la flèche du thème.
+    auto it = ws ? window_cursor.find(ws->id) : window_cursor.end();
+    if (it != window_cursor.end()) {
+        WindowCursorState &cs = it->second;
+        if (!cs.argb.empty() && cs.argb_width > 0 && cs.argb_height > 0) {
+            int32_t scale = cs.surface ? cs.surface->current.scale : 1;
+            out.pixels = cs.argb.data();
+            out.width = cs.argb_width;
+            out.height = cs.argb_height;
+            out.hotspot_x = cs.hotspot_x * scale;
+            out.hotspot_y = cs.hotspot_y * scale;
+            out.key = &cs;
+            out.serial = cs.serial;
+            return true;
+        }
+        if (cs.hidden) {
+            return false;
+        }
+    }
+    wlr_xcursor *xcursor = cursor_manager
+        ? wlr_xcursor_manager_get_xcursor(cursor_manager, "default", 1.0f)
+        : nullptr;
+    if (!xcursor || xcursor->image_count == 0) {
+        return false;
+    }
+    wlr_xcursor_image *img = xcursor->images[0];
+    if (!img || !img->buffer || img->width == 0 || img->height == 0) {
+        return false;
+    }
+    out.pixels = img->buffer;
+    out.width = (int)img->width;
+    out.height = (int)img->height;
+    out.hotspot_x = (int)img->hotspot_x;
+    out.hotspot_y = (int)img->hotspot_y;
+    out.key = img;
+    out.serial = 0;
+    return true;
 }
 void WlrCompositor::update_toplevel_cursor(WlrCompositorToplevelSource *source) {
     WlrCompositorToplevelSource::ToplevelCursorSource &tc = source->cursor;
@@ -365,13 +405,38 @@ void WlrCompositor::update_toplevel_cursor(WlrCompositorToplevelSource *source) 
     WindowState *ws = source->window;
     if (!ws || !ws->toplevel || !ws->toplevel->base) return;
 
-    // Image du curseur : buffer shm partagé avec l'output cursor. Une fois
-    // disponible, les sessions curseur peuvent être servies en frames.
-    if (ensure_cursor_image_buffer()) {
-        tc.image_ready = true;
+    // Image : curseur de l'application (ou flèche du thème), recopiée dans
+    // la toile de la source seulement quand elle change.
+    CaptureCursorImage ci;
+    bool has_image = tc.image_buffer && capture_cursor_image(ws, ci);
+    if (has_image && (!tc.image_ready || ci.key != tc.image_key
+            || ci.serial != tc.image_serial || cursor_theme_gen != tc.image_theme_gen)) {
+        void *data = nullptr;
+        uint32_t format = 0;
+        size_t stride = 0;
+        if (wlr_buffer_begin_data_ptr_access(tc.image_buffer,
+                WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &format, &stride)) {
+            uint8_t *dst = static_cast<uint8_t *>(data);
+            int w = std::min(ci.width, tc.canvas_width);
+            int h = std::min(ci.height, tc.canvas_height);
+            for (int y = 0; y < tc.canvas_height; y++) {
+                uint8_t *row = dst + (size_t)y * stride;
+                memset(row, 0, (size_t)tc.canvas_width * 4);
+                if (y < h) {
+                    memcpy(row, ci.pixels + (size_t)y * ci.width * 4, (size_t)w * 4);
+                }
+            }
+            wlr_buffer_end_data_ptr_access(tc.image_buffer);
+            tc.image_ready = true;
+            tc.image_key = ci.key;
+            tc.image_serial = ci.serial;
+            tc.image_theme_gen = cursor_theme_gen;
+            tc.image_hotspot_x = ci.hotspot_x;
+            tc.image_hotspot_y = ci.hotspot_y;
+        }
     }
 
-    bool entered = cursor_visible && ws->pointer_inside;
+    bool entered = has_image && tc.image_ready && cursor_visible && ws->pointer_inside;
     int x = 0;
     int y = 0;
     if (entered) {
@@ -381,13 +446,13 @@ void WlrCompositor::update_toplevel_cursor(WlrCompositorToplevelSource *source) 
     }
 
     if (entered != tc.base.entered || x != tc.base.x || y != tc.base.y ||
-            cursor_image_hotspot_x != tc.base.hotspot.x ||
-            cursor_image_hotspot_y != tc.base.hotspot.y) {
+            tc.image_hotspot_x != tc.base.hotspot.x ||
+            tc.image_hotspot_y != tc.base.hotspot.y) {
         tc.base.entered = entered;
         tc.base.x = x;
         tc.base.y = y;
-        tc.base.hotspot.x = cursor_image_hotspot_x;
-        tc.base.hotspot.y = cursor_image_hotspot_y;
+        tc.base.hotspot.x = tc.image_hotspot_x;
+        tc.base.hotspot.y = tc.image_hotspot_y;
         wl_signal_emit_mutable(&tc.base.events.update, NULL);
     }
 
@@ -395,11 +460,10 @@ void WlrCompositor::update_toplevel_cursor(WlrCompositorToplevelSource *source) 
     // une session est active (même mécanisme que la capture fenêtre :
     // ready() vide le damage de session, sans réémission le prochain capture
     // de portal-wlr ne serait jamais servi).
-    if (tc.num_started > 0 && tc.image_ready && cursor_image_width > 0 &&
-            cursor_image_height > 0) {
+    if (tc.num_started > 0 && tc.image_ready) {
         pixman_region32_t damage;
         pixman_region32_init_rect(&damage, 0, 0,
-            cursor_image_width, cursor_image_height);
+            tc.canvas_width, tc.canvas_height);
         wlr_ext_image_capture_source_v1_frame_event event = { .damage = &damage };
         wl_signal_emit_mutable(&tc.base.base.events.frame, &event);
         pixman_region32_fini(&damage);
@@ -418,6 +482,10 @@ void WlrCompositor::destroy_toplevel_image_source(WlrCompositorToplevelSource *s
         // cursor_finish.
         wlr_ext_image_capture_source_v1_cursor_finish(&source->cursor.base);
         source->cursor.initialized = false;
+    }
+    if (source->cursor.image_buffer) {
+        wlr_buffer_drop(source->cursor.image_buffer);
+        source->cursor.image_buffer = nullptr;
     }
     if (source->capture_buffer) {
         wlr_buffer_drop(source->capture_buffer);
