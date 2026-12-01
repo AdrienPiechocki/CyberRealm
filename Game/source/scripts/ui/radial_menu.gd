@@ -142,6 +142,7 @@ func _build_items(context: String, _target_wid: int = -1, binds: Array = []) -> 
 			var slot := int(binds[0]) if binds.size() > 0 else 0
 			_items.append({label = "GO TO %d" % slot, emoji = "📍", action = "waypoint_go:%d" % slot})
 			_items.append({label = "REDEFINE %d" % slot, emoji = "🔄", action = "waypoint_set:%d" % slot})
+			_items.append({label = "DELETE %d" % slot, emoji = "🗑️", action = "waypoint_del:%d" % slot})
 		"binds":
 			if binds.size() > 0:
 				for bind in binds:

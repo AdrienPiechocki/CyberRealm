@@ -2335,6 +2335,8 @@ func _on_radial_action(action: String) -> void:
 				$Waypoints.goto_slot(int(action.substr(12)))
 			elif action.begins_with("waypoint_set:"):
 				$Waypoints.set_slot(int(action.substr(13)))
+			elif action.begins_with("waypoint_del:"):
+				$Waypoints.delete_slot(int(action.substr(13)))
 			elif action.begins_with("bind:"):
 				var cmd := action.substr(5)
 				if not cmd.is_empty():
@@ -2682,7 +2684,7 @@ func _rebind_refs(n: Node, from: Object, to: Object) -> void:
 	for c in n.get_children():
 		_rebind_refs(c, from, to)
 
-# ── Waypoints (SUPER+SHIFT+N / SUPER+N) ─────────────────────────────
+# ── Waypoints (SUPER+SHIFT+N / SUPER+N / SUPER+CTRL+N) ─────────────────────────────
 
 func _setup_waypoints() -> void:
 	var wp := Node.new()

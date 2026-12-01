@@ -1,7 +1,7 @@
 extends Node
 ## Waypoints : SUPER+SHIFT+N (N = 0..9, rangée de chiffres, touches physiques) enregistre la position du joueur,
-## SUPER+N s'y téléporte. Sauvegarde dans user://waypoints.json, rangée par niveau (clé : uid de la scène du niveau,
-## à défaut son chemin). Désactivé sur un niveau reçu d'un hôte LAN (pas de clé stable).
+## SUPER+N s'y téléporte, SUPER+CTRL+N le supprime. Sauvegarde dans user://waypoints.json, rangée par niveau
+## (clé : uid de la scène du niveau, à défaut son chemin). Désactivé sur un niveau reçu d'un hôte LAN (pas de clé stable).
 ##
 ## Niveaux à « portées » (intérieurs rangés loin de l'extérieur, ex. Morrowind) : un nœud du groupe
 ## "waypoint_scope" exposant waypoint_teleport(pos, yaw) se charge de la téléportation (activer l'intérieur visé…).
@@ -39,7 +39,8 @@ func _ready() -> void:
 
 func _input(event: InputEvent) -> void:
 	var k := event as InputEventKey
-	if k == null or not k.pressed or k.echo or not k.meta_pressed or k.ctrl_pressed or k.alt_pressed:
+	if k == null or not k.pressed or k.echo or not k.meta_pressed or k.alt_pressed \
+			or (k.ctrl_pressed and k.shift_pressed):
 		return
 	var code: int = k.physical_keycode if k.physical_keycode != KEY_NONE else k.keycode
 	if not SLOTS.has(code):
@@ -52,7 +53,9 @@ func _input(event: InputEvent) -> void:
 		_notify("Waypoints unavailable on this level")
 		return
 	var slot := int(SLOTS[code])
-	if k.shift_pressed:
+	if k.ctrl_pressed:
+		_delete_waypoint(key, slot)
+	elif k.shift_pressed:
 		_set_waypoint(key, slot)
 	else:
 		_goto_waypoint(key, slot)
@@ -88,6 +91,13 @@ func set_slot(slot: int) -> void:
 		return
 	_set_waypoint(key, slot)
 
+func delete_slot(slot: int) -> void:
+	var key := String(level_key.call()) if level_key.is_valid() else ""
+	if key == "":
+		_notify("Waypoints unavailable on this level")
+		return
+	_delete_waypoint(key, slot)
+
 func goto_slot(slot: int) -> void:
 	var key := String(level_key.call()) if level_key.is_valid() else ""
 	if key == "":
@@ -103,6 +113,19 @@ func _set_waypoint(key: String, slot: int) -> void:
 	_data[key] = lvl
 	_save()
 	_notify("Waypoint %d set" % slot)
+
+func _delete_waypoint(key: String, slot: int) -> void:
+	var lvl: Dictionary = _data.get(key, {})
+	if not lvl.has(str(slot)):
+		_notify("Waypoint %d is empty" % slot)
+		return
+	lvl.erase(str(slot))
+	if lvl.is_empty():
+		_data.erase(key)
+	else:
+		_data[key] = lvl
+	_save()
+	_notify("Waypoint %d deleted" % slot)
 
 func _goto_waypoint(key: String, slot: int) -> void:
 	var w: Variant = (_data.get(key, {}) as Dictionary).get(str(slot))
