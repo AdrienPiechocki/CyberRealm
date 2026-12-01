@@ -137,6 +137,10 @@ var drag_icon_size := Vector2.ZERO
 var _last_pinch_factor := 1.0
 var _last_pinch_time_msec := -1
 const PINCH_DEDUP_WINDOW_MS := 100
+# InputEventPanGesture.delta → valeur wl_pointer.axis (pixels de surface).
+# Le driver wayland de Godot passe la valeur axis brute ; le driver kms divise
+# celle de libinput par 10 (kms_input.cpp), on la remultiplie.
+const KMS_PAN_TO_AXIS := 10.0
 
 func _load_level() -> void:
 	# Niveau choisi dans le menu World (persisté), sinon le premier niveau
@@ -1751,6 +1755,19 @@ func _input(event: InputEvent) -> void:
 		_last_pinch_time_msec = now
 		print("[gesture] magnify received factor=", mg.factor, " hovered=", win3d.is_in_window, " focus=", focus.is_active())
 		compositor.forward_pointer_pinch(mg.factor, 0.0, 0.0)
+		get_viewport().set_input_as_handled()
+		return
+	# Scroll au trackpad : Godot en fait un InputEventPanGesture (la molette
+	# reste un InputEventMouseButton, relayé ailleurs). Même routage que le
+	# pinch, par le focus pointeur du seat. Souris capturée hors mode focus
+	# (vue FPS) : le focus du seat peut être resté sur la dernière fenêtre
+	# survolée, on ne scrolle rien.
+	if event is InputEventPanGesture and not window_menu.visible and not capture_selector.visible \
+			and not screen_picker.visible and not player.freecam_active \
+			and not focus.is_remote() \
+			and (focus.is_active() or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
+		var d := (event as InputEventPanGesture).delta * (KMS_PAN_TO_AXIS if DisplayServer.get_name() == "kms" else 1.0)
+		compositor.forward_pointer_axis_finger(d.x, d.y)
 		get_viewport().set_input_as_handled()
 		return
 

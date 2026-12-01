@@ -156,6 +156,8 @@ void WlrCompositor::_bind_methods() {
         &WlrCompositor::forward_pointer_pinch);
     ClassDB::bind_method(D_METHOD("forward_pointer_pinch_end", "cancelled"),
         &WlrCompositor::forward_pointer_pinch_end);
+    ClassDB::bind_method(D_METHOD("forward_pointer_axis_finger", "delta_x", "delta_y"),
+        &WlrCompositor::forward_pointer_axis_finger);
     ClassDB::bind_method(D_METHOD("get_wayland_socket_name"), &WlrCompositor::get_wayland_socket_name);
     ClassDB::bind_method(D_METHOD("launch_app", "command"), &WlrCompositor::launch_app);
     ClassDB::bind_method(D_METHOD("shutdown_apps"), &WlrCompositor::shutdown_apps);
@@ -694,6 +696,10 @@ static constexpr uint64_t CAPTURE_DUE_SLACK_US = 4'000;
 // n'émet pas d'événement de fin de magnify, donc le compositeur envoie
 // pinch_end si aucun update n'arrive pendant cette durée.
 static constexpr int PINCH_END_TIMEOUT_MS = 250;
+
+// Délai sans update de scroll trackpad avant l'axis_stop. libinput émet ses
+// events doigt à la cadence du touchpad (~7-12 ms) : 100 ms de silence = doigts levés.
+static constexpr int FINGER_SCROLL_STOP_MS = 100;
 
 CaptureCache::~CaptureCache() {
     reset();
@@ -1571,6 +1577,9 @@ void WlrCompositor::_process(double delta) {
         wlr_pointer_gestures_v1_send_pinch_end(pointer_gestures, seat,
             get_time_msec(), false);
         pinch_active = false;
+    }
+    if (finger_scroll_active && (get_time_msec() - finger_scroll_last_ms) > FINGER_SCROLL_STOP_MS) {
+        stop_pointer_axis_finger();
     }
 
 

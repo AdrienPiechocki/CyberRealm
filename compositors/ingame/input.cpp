@@ -507,6 +507,42 @@ void WlrCompositor::forward_pointer_axis_lock(double delta_x, double delta_y) {
     }
     wlr_seat_pointer_notify_frame(seat);
 }
+// Scroll au trackpad (InputEventPanGesture de Godot). Source FINGER et pas
+// de valeur discrète : les clients (GTK, Qt, Firefox) font un défilement au
+// pixel puis, à l'axis_stop, leur défilement cinétique. Routé par le focus
+// pointeur du seat comme le pinch : le jeu forwarde déjà le mouvement vers la
+// surface survolée (fenêtre, popup, layer, lockscreen) et envoie un leave
+// hors de toute surface. Godot n'émet pas de fin de geste : l'axis_stop part
+// du _process après FINGER_SCROLL_STOP_MS sans update.
+void WlrCompositor::forward_pointer_axis_finger(double delta_x, double delta_y) {
+    notify_activity();
+    if (!seat || !seat->pointer_state.focused_surface) return;
+    if (delta_x == 0.0 && delta_y == 0.0) return;
+    uint32_t time = get_time_msec();
+    if (delta_y != 0.0) {
+        wlr_seat_pointer_notify_axis(seat, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
+            delta_y, 0, WL_POINTER_AXIS_SOURCE_FINGER, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+    }
+    if (delta_x != 0.0) {
+        wlr_seat_pointer_notify_axis(seat, time, WL_POINTER_AXIS_HORIZONTAL_SCROLL,
+            delta_x, 0, WL_POINTER_AXIS_SOURCE_FINGER, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+    }
+    wlr_seat_pointer_notify_frame(seat);
+    finger_scroll_active = true;
+    finger_scroll_last_ms = time;
+}
+// axis_stop (valeur 0 + source FINGER, que wlroots traduit en
+// wl_pointer.axis_stop) sur les deux axes.
+void WlrCompositor::stop_pointer_axis_finger() {
+    finger_scroll_active = false;
+    if (!seat || !seat->pointer_state.focused_surface) return;
+    uint32_t time = get_time_msec();
+    wlr_seat_pointer_notify_axis(seat, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
+        0.0, 0, WL_POINTER_AXIS_SOURCE_FINGER, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+    wlr_seat_pointer_notify_axis(seat, time, WL_POINTER_AXIS_HORIZONTAL_SCROLL,
+        0.0, 0, WL_POINTER_AXIS_SOURCE_FINGER, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+    wlr_seat_pointer_notify_frame(seat);
+}
 void WlrCompositor::forward_pointer_pinch(double factor, double dx, double dy) {
     notify_activity();
     if (!pointer_gestures || !seat) return;

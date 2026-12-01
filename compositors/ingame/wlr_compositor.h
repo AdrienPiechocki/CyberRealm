@@ -571,6 +571,9 @@ class WlrCompositor : public Node {
     bool pinch_active = false;
     double pinch_scale = 1.0; // scale CUMULATIVE (le jeu forwarde des factors incrémentaux)
     uint64_t pinch_last_update_ms = 0;
+    // Scroll au trackpad en cours (axis_stop envoyé après un temps sans update).
+    bool finger_scroll_active = false;
+    uint32_t finger_scroll_last_ms = 0;
     wlr_layer_shell_v1 *layer_shell = nullptr;
     // Output layout: nécessaire pour zxdg_output_v1 (waybar 0.15 échoue avec
     // "Failed to acquire required resources." si le global est absent).
@@ -1279,6 +1282,9 @@ public:
     // au premier update, end après timeout (voir _process).
     void forward_pointer_pinch(double factor, double dx, double dy);
     void forward_pointer_pinch_end(bool cancelled);
+    // Scroll au trackpad (source FINGER), routé par le focus pointeur du seat.
+    void forward_pointer_axis_finger(double delta_x, double delta_y);
+    void stop_pointer_axis_finger();
     void forward_pointer_leave();
     void forward_pointer_relative_motion(int window_id, double dx, double dy, double dx_unaccel, double dy_unaccel);
     void forward_pointer_motion_layer(int layer_id, double surface_x, double surface_y);
