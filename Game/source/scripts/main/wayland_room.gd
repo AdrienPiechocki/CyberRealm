@@ -1438,7 +1438,7 @@ func _process(delta: float) -> void:
 		# du jeu ne se déclenche, l'échappatoire passe par focus.handle_input_event.
 		var inhibited: bool = toplevel_bridge.shortcuts_inhibited()
 		if not inhibited and Input.is_action_just_pressed("focus_window", true):
-			focus.exit_focus()
+			focus.leave_focus()
 			pins.set_zooming(false)
 			return
 		# force_game (remapable) : bascule is_game de la fenêtre focus pour la
@@ -2299,7 +2299,7 @@ func _on_radial_action(action: String) -> void:
 				win3d.toggle_hide(target["local"])
 		"exit_focus":
 			keyboard.hide_menu()
-			focus.exit_focus()
+			focus.leave_focus()
 			pins.set_zooming(false)
 		"kill_focused":
 			keyboard.hide_menu()

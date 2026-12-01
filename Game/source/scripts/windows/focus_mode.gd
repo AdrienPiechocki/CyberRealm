@@ -719,6 +719,19 @@ func _apply_maximized_rect(rect: TextureRect, st: Dictionary) -> void:
 	mat.set_shader_parameter("content_size", st["content_size"])
 	rect.material = mat
 
+## Super+F / EXIT FOCUS : quitte la pile COURANTE. Si une pile est suspendue
+## (fenêtre maximisée avec le bouton de sa barre), les fenêtres de la pile
+## courante repartent en 3D et la pile précédente revient ; sinon sortie
+## complète du mode focus.
+func leave_focus() -> void:
+	if not focus_mode or remote_focus or focus_suspended.is_empty():
+		exit_focus()
+		return
+	compositor.release_all_keys()
+	_reset_stack_to(-1)
+	if not _restore_suspended():
+		_reset_focus_ui()
+
 func exit_focus() -> void:
 	if not focus_mode:
 		return
