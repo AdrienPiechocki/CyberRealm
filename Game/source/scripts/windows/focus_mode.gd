@@ -1256,16 +1256,17 @@ func _displayed_content_rect(id: int) -> Rect2:
 		return disp
 	var st := _state(id)
 	var surf: Vector2 = st.get("surface_size", Vector2.ZERO)
-	var coff: Vector2 = st.get("content_offset", Vector2.ZERO)
 	var csize: Vector2 = st.get("content_size", Vector2.ZERO)
 	if surf.x <= 0.0 or surf.y <= 0.0 \
 			or csize.x <= 0.0 or csize.y <= 0.0 \
 			or csize.x > surf.x or csize.y > surf.y:
 		return disp
-	return Rect2(
-		disp.position + Vector2(coff.x / surf.x, coff.y / surf.y) * disp.size,
-		Vector2(csize.x / surf.x, csize.y / surf.y) * disp.size
-	)
+	# La capture est DÉCOUPÉE à la window_geometry (cap_surface.cpp,
+	# capture_crop_box) : le contenu commence en (0,0) de la texture, quelle
+	# que soit la marge d'ombre CSD (content_offset, qui ne sert qu'à
+	# convertir en coordonnées surface pour l'input). Seul le padding
+	# d'arrondi à 64 est à retirer, à droite et en bas.
+	return Rect2(disp.position, Vector2(csize.x / surf.x, csize.y / surf.y) * disp.size)
 
 # Zone du CONTENU de la fenêtre `id` à l'écran (coordonnées du viewport, = celles des layer
 # surfaces), pour les clients qui se calent sur la fenêtre (overlay de Ludodex).

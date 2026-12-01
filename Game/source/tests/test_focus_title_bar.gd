@@ -155,3 +155,28 @@ func test_le_stylebox_suit_la_sync_pour_voir_un_asset_reedite() -> Variant:
 		return "la sync doit reappliquer le stylebox"
 	_teardown()
 	return true
+
+## Fenêtre GTK (CSD, ombres) : la capture est découpée à la window_geometry,
+## donc le contenu commence en (0,0) de la texture ; seul le padding d'arrondi
+## à 64 est en trop. La barre fait la largeur du contenu, pas du buffer, et
+## n'est pas décalée de la marge d'ombre.
+func test_barre_csd_ne_depasse_pas() -> Variant:
+	if _setup() != true:
+		return "setup"
+	var bar := _mount_stack(2, Vector2(896.0, 640.0))   # buffer arrondi à 64
+	focus.windows.window_server_side[2] = false          # CSD
+	var st: Dictionary = focus._state(2)
+	st["surface_size"] = Vector2(896.0, 640.0)
+	st["content_size"] = Vector2(850.0, 600.0)
+	st["content_offset"] = Vector2(23.0, 23.0)           # marge d'ombre GTK
+	focus.titlebar._sync_title_bar(2)
+	var disp: Rect2 = focus._displayed_rect(2)
+	var r = Runner.assert_approx(bar.size.x, disp.size.x * 850.0 / 896.0, 0.5,
+		"la barre fait la largeur du contenu, sans le padding")
+	if _fail(r):
+		_teardown()
+		return r
+	r = Runner.assert_approx(bar.position.x, disp.position.x, 0.5,
+		"la barre n'est pas décalée de la marge d'ombre")
+	_teardown()
+	return r

@@ -132,23 +132,15 @@ func _sync_title_bar(id: int) -> void:
 	if id == fm.focus_fullscreen_id or not fm.focus_stack.has(id):
 		bar.visible = false
 		return
-	# Clients CSD (Firefox, GTK, Qt) : la window_geometry xdg ne couvre que
-	# la zone de contenu client, PAS la barre d'onglets/decoration dessinée
-	# par le client. Utiliser le haut du displayed_rect (buffer entier rendu)
-	# pour placer la titlebar au-dessus de TOUT le contenu rendu, y compris
-	# les onglets du client.
-	var is_csd: bool = not fm.windows.window_server_side.get(id, true)
-	var bar_rect: Rect2
-	if is_csd:
-		bar_rect = fm._displayed_rect(id)
-		if bar_rect.size.x <= 0.0:
-			bar.visible = false
-			return
-	else:
-		bar_rect = fm._displayed_content_rect(id)
-		if bar_rect.size.x <= 0.0:
-			bar.visible = false
-			return
+	# Zone du contenu VISIBLE, clients SSD comme CSD (GTK, Firefox, Qt) : la
+	# capture est découpée à la window_geometry, qui couvre la fenêtre et sa
+	# décoration client (barre d'en-tête GTK, onglets) mais pas les ombres.
+	# Le buffer entier (_displayed_rect) inclut en plus le padding d'arrondi
+	# à 64 : la barre dépassait à droite.
+	var bar_rect := fm._displayed_content_rect(id)
+	if bar_rect.size.x <= 0.0:
+		bar.visible = false
+		return
 	bar.visible = true
 	var bar_h := titlebar_h()
 	bar.size = Vector2(bar_rect.size.x, bar_h)
