@@ -1470,6 +1470,12 @@ func _process(delta: float) -> void:
 				var priv: bool = capture_privacy.toggle(pid)
 				_action_message("Window hidden from screen sharing" if priv else "Window visible in screen sharing")
 			return
+		# Fenêtre focalisée sur un écran secondaire (session KMS), locale seulement.
+		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("send_to_screen", true):
+			var sid: int = focus.get_focus_window_id()
+			if sid != -1:
+				_open_screen_picker(sid)
+			return
 		if not inhibited and Input.is_action_just_pressed("pin_zoom", true) and not interact_mode_active:
 			_toggle_pin_zoom()
 			return
