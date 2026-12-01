@@ -509,3 +509,40 @@ func test_fenetre_qui_tient_ou_d_avant_le_focus_intacte() -> Variant:
 	var r = Runner.assert_eq(comp.size_calls.size(), 0, "aucun redimensionnement")
 	_teardown()
 	return r
+
+## Bouton maximiser puis fermeture : le focus revient sur l'ancienne fenêtre
+## principale, en principale (pas en fenêtre ouverte pendant le focus).
+func test_fermer_la_principale_promue_revient_a_la_precedente() -> Variant:
+	if _setup() != true: return "setup"
+	var a := 60
+	var b := 61
+	winstub.ensure_quad(a, "A", "app", Vector2(800, 600))
+	winstub.ensure_quad(b, "B", "app", Vector2(800, 600))
+	focus.enter_focus(a)
+	focus.enter_focus(b)
+	focus.promote_to_focus(b)
+	var r = Runner.assert_eq(focus.focus_stack, [b], "promotion : pile réinitialisée sur B")
+	if _fail(r): _teardown(); return r
+	winstub.quads.erase(b)
+	await focus.on_window_unmapped(b)
+	r = Runner.assert_true(focus.is_active(), "fermer B ne quitte pas le mode focus")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_eq(focus.focus_stack, [a], "le focus revient sur A")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_true(not focus.focus_opened_during.has(a), "A redevient la fenêtre principale")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_eq(focus.get_focus_window_id(), a, "A est active")
+	_teardown()
+	return r
+
+## Sans changement de fenêtre principale, fermer la principale quitte le focus.
+func test_fermer_la_principale_sans_historique_quitte() -> Variant:
+	if _setup() != true: return "setup"
+	var a := 62
+	winstub.ensure_quad(a, "A", "app", Vector2(800, 600))
+	focus.enter_focus(a)
+	winstub.quads.erase(a)
+	await focus.on_window_unmapped(a)
+	var r = Runner.assert_true(not focus.is_active(), "plus de fenêtre : sortie du focus")
+	_teardown()
+	return r

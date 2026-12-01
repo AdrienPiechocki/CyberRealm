@@ -91,6 +91,12 @@ var focus_popup_rects: Dictionary = {}
 # (ajoutées à la pile alors que focus_mode était déjà actif). Elles n'ont pas
 # de taille d'origine fiable : on ne leur restaure rien à la sortie.
 var focus_opened_during: Dictionary = {}
+# Anciennes fenêtres principales, la plus récente en dernier : le bouton
+# maximiser (promote_to_focus) y range la fenêtre principale qu'il remplace.
+# Quand la fenêtre principale se ferme, le focus revient sur la dernière
+# encore ouverte au lieu de quitter le mode.
+var focus_main_history: Array = []
+const FOCUS_MAIN_HISTORY_MAX := 16
 
 # Grab pointeur sur un popup (drag-and-drop) : tant qu'un bouton est enfoncé
 # sur un popup, TOUS les événements (motion + boutons) partent vers CE popup,
@@ -374,7 +380,10 @@ func _restore_window_size(id: int) -> void:
 	var orig: Vector2 = _state(id)["original_size"]
 	compositor.set_window_size(id, int(orig.x), int(orig.y))
 
-func enter_focus(id: int) -> void:
+## `as_main` : la fenêtre entre comme fenêtre PRINCIPALE même si le mode focus
+## est déjà actif (retour sur l'ancienne fenêtre principale), et non comme une
+## fenêtre ouverte pendant le focus.
+func enter_focus(id: int, as_main := false) -> void:
 	if remote_focus:
 		return
 	if not windows.quads.has(id) or not is_instance_valid(windows.quads[id]):
@@ -382,7 +391,7 @@ func enter_focus(id: int) -> void:
 	if focus_stack.has(id):
 		return
 	var entering := not focus_mode
-	if not entering:
+	if not entering and not as_main:
 		focus_opened_during[id] = true
 	else:
 		# Les fenêtres ouvertes pendant le focus s'affichent à leur taille
@@ -492,6 +501,13 @@ func promote_to_focus(id: int) -> void:
 	var rect: TextureRect = focus_rects.get(id)
 	if rect == null or not is_instance_valid(rect):
 		return
+	for wid in focus_stack:
+		if wid != id and not focus_opened_during.has(wid):
+			focus_main_history.erase(wid)
+			focus_main_history.append(wid)
+			if focus_main_history.size() > FOCUS_MAIN_HISTORY_MAX:
+				focus_main_history.pop_front()
+			break
 	var st := _state(id)
 	# Taille rendue à la sortie du focus (_restore_window_size) : celle
 	# d'avant la maximisation.
@@ -511,7 +527,7 @@ func promote_to_focus(id: int) -> void:
 # focus : même restauration que exit_focus (plein écran annulé, taille
 # d'origine, quad 3D réaffiché et empilé devant la première de la pile).
 func _reset_stack_to(keep: int) -> void:
-	var first_quad: MeshInstance3D = null
+	var first_quad: Node3D = null
 	var first_id := -1
 	var stack_index := 0
 	for rid in focus_stack.duplicate():
@@ -541,7 +557,7 @@ func _reset_stack_to(keep: int) -> void:
 		focus_states.erase(rid)
 		focus_stack.erase(rid)
 		if alive:
-			var quad: MeshInstance3D = windows.quads[rid]
+			var quad: Node3D = windows.quads[rid]
 			if first_quad != null:
 				windows.copy_window_basis(first_id, rid)
 				quad.global_position = first_quad.global_position \
@@ -647,6 +663,7 @@ func on_window_unmapped(id: int) -> void:
 	if not focus_mode or not focus_stack.has(id):
 		return
 	var was_active := id == _active_id()
+	var was_main := not focus_opened_during.has(id)
 	# Même protection qu'à la sortie du focus, inconditionnelle : la fenêtre
 	# tuée disparaît (quad, occludeur) et le buffer d'occlusion garde sa
 	# silhouette ; si l'occludeur monde est déjà masqué (sonde de translucidité)
@@ -669,6 +686,17 @@ func on_window_unmapped(id: int) -> void:
 	if window_press_id == id:
 		window_press_id = -1
 		window_press_buttons = 0
+	# Fenêtre principale fermée après un changement de fenêtre principale : le
+	# focus revient sur la précédente encore ouverte (pile réinitialisée, comme
+	# au changement). L'await ci-dessus a pu laisser sortir du focus.
+	if was_main and focus_mode and not remote_focus:
+		var prev := _pop_previous_main(id)
+		if prev != -1:
+			if focus_fullscreen_id == id:
+				focus_fullscreen_id = -1
+			_reset_stack_to(-1)
+			enter_focus(prev, true)
+			return
 	# Si la fenêtre plein écran quitte la pile, on ne promeut le nouveau
 	# sommet QUE s'il a lui-même demandé le plein écran. L'ancien invariant
 	# (« le mode focus garde toujours exactement une fenêtre plein écran ») est
@@ -697,6 +725,17 @@ func on_window_unmapped(id: int) -> void:
 		if focus_fullscreen_id != next_active:
 			titlebar._ensure_title_bar(next_active)
 		_activate_window(next_active)
+
+# Dernière ancienne fenêtre principale encore ouverte (et hors de la pile), -1
+# sinon. Les fenêtres fermées entre-temps sont oubliées au passage.
+func _pop_previous_main(closed: int) -> int:
+	while not focus_main_history.is_empty():
+		var prev: int = focus_main_history.pop_back()
+		if prev == closed or focus_stack.has(prev):
+			continue
+		if windows.quads.has(prev) and is_instance_valid(windows.quads[prev]):
+			return prev
+	return -1
 
 # Rend la souris à la fenêtre focalisée après un overlay interactif (layer) qui l'avait libérée :
 # capturée si le client a verrouillé le pointeur (pointer constraints), visible sinon.
@@ -1045,6 +1084,7 @@ func _raise_window(id: int) -> void:
 
 func _reset_focus_ui() -> void:
 	compositor.set_deny_maximize(false)
+	focus_main_history.clear()
 	# Une sélection de zone en cours est annulée : la sortie du mode focus
 	# doit remettre l'écran (et le pointer-lock) dans son état normal.
 	if zone_select_active:
