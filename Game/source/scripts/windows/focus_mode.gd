@@ -721,9 +721,9 @@ func _apply_maximized_rect(rect: TextureRect, st: Dictionary) -> void:
 
 ## Super+F / EXIT FOCUS : quitte la pile COURANTE. Si une pile est suspendue
 ## (fenêtre B maximisée avec le bouton de sa barre), la pile précédente revient
-## et B y retourne en fenêtre flottante, au sommet, à sa taille d'avant la
-## maximisation ; les fenêtres ouvertes par-dessus B repartent en 3D. Sinon
-## sortie complète du mode focus.
+## et B y retourne en fenêtre flottante, à sa taille d'avant la maximisation,
+## avec les fenêtres ouvertes par-dessus elle : toutes au sommet, dans leur
+## ordre. Sinon sortie complète du mode focus.
 func leave_focus() -> void:
 	if not focus_mode or remote_focus or not _has_live_suspended():
 		exit_focus()
@@ -734,19 +734,26 @@ func leave_focus() -> void:
 		if not focus_opened_during.has(wid):
 			main = wid
 			break
-	_reset_stack_to(main)
+	_clear_pointer_grabs()
+	# La pile courante est retirée le temps de restaurer la précédente ; ses
+	# données (overlays, états) restent en place.
+	var carried: Array = focus_stack.duplicate()
+	focus_stack.clear()
 	if main != -1:
-		focus_stack.erase(main)
 		_demote_to_floating(main)
 	_restore_suspended()
-	if main == -1:
-		return
-	focus_stack.append(main)
-	if focus_rects.has(main) and is_instance_valid(focus_rects[main]):
-		focus_rects[main].z_index = FOCUS_Z_BASE + focus_stack.size()
-	titlebar._ensure_title_bar(main)
-	_activate_window(main)
-	_refresh_rect_layout(main)
+	for wid in carried:
+		focus_stack.append(wid)
+		if focus_rects.has(wid) and is_instance_valid(focus_rects[wid]):
+			focus_rects[wid].z_index = FOCUS_Z_BASE + focus_stack.size()
+	var active: int = carried[carried.size() - 1] if not carried.is_empty() else -1
+	for wid in carried:
+		if wid != active:
+			titlebar._ensure_title_bar(wid)
+	if active != -1:
+		_activate_window(active)
+	for wid in carried:
+		_refresh_rect_layout(wid)
 
 # Une pile suspendue a-t-elle encore une fenêtre ouverte ?
 func _has_live_suspended() -> bool:

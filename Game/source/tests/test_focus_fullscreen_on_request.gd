@@ -627,3 +627,28 @@ func test_super_f_revient_au_focus_precedent() -> Variant:
 	r = Runner.assert_true(not focus.is_active(), "second Super+F : sortie du focus")
 	_teardown()
 	return r
+
+## Super+F après un maximiser : les fenêtres ouvertes par-dessus B suivent B
+## dans la pile de A, dans leur ordre, la dernière reste active.
+func test_super_f_ramene_aussi_les_fenetres_de_b() -> Variant:
+	if _setup() != true: return "setup"
+	var a := 70
+	var b := 71
+	var d := 72
+	for id in [a, b, d]:
+		winstub.ensure_quad(id, "W%d" % id, "app", Vector2(800, 600))
+	focus.enter_focus(a)
+	focus.enter_focus(b)
+	focus.promote_to_focus(b)
+	focus.enter_focus(d)
+	focus.leave_focus()
+	var r = Runner.assert_eq(focus.focus_stack, [a, b, d], "B puis D au sommet de la pile de A")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_true(focus.focus_opened_during.has(b) and focus.focus_opened_during.has(d),
+		"B et D flottantes")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_eq(winstub.released_frozen.size(), 0, "rien ne repart en 3D")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_eq(focus.get_focus_window_id(), d, "D reste active")
+	_teardown()
+	return r
