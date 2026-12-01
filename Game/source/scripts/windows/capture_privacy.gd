@@ -15,6 +15,8 @@ extends Node
 ## masque (elle reste visible), mais le reste de la scène qui passe devant (décor, avatars) est noirci aussi.
 ## La relecture du viewport a 1-2 frames de retard sur la caméra : le masque est l'union des zones de la frame
 ## courante et de la précédente, élargie de MASK_MARGIN_PX, pour qu'un mouvement rapide ne découvre pas un bord.
+## « Précédente » = frame RENDUE précédente, pas la dernière présentée : la présentation est plafonnée (60/s) sous
+## le FPS du jeu, track_frame() tient donc _prev à jour à chaque frame où rien n'est présenté.
 
 const SAVE_PATH := "user://private_apps.json"
 const MASK_MARGIN_PX := 6.0
@@ -33,6 +35,7 @@ var hide_keyboard := Callable()
 
 var _apps: Dictionary = {}     # app_id -> true
 var _prev: Array = []          # polygones de la frame précédente (pixels du viewport)
+var _prev_frame := -1          # Engine.get_process_frames() de la dernière mise à jour de _prev
 
 func setup(p_compositor: Object, p_win3d: Node, p_focus: Node, p_pins: Node, p_window_menu: Node) -> void:
 	compositor = p_compositor
@@ -89,6 +92,7 @@ func mask_polygons(frame_size: Vector2) -> Array:
 	cur.append_array(_keyboard_polygons())
 	var all: Array = cur + _prev
 	_prev = cur
+	_prev_frame = Engine.get_process_frames()
 	var out: Array = []
 	if all.is_empty():
 		return out
@@ -101,6 +105,19 @@ func mask_polygons(frame_size: Vector2) -> Array:
 				scaled.append(p * k)
 			out.append(scaled)
 	return out
+
+## À appeler à chaque frame rendue pendant un partage : mémorise les zones de cette frame si mask_polygons ne
+## l'a pas déjà fait (frame non présentée, plafond de cadence ou relectures en vol). Sans cela, _prev datait de
+## la dernière frame présentée (plusieurs frames plus tôt à 144 FPS) et l'image relue, rendue à la frame
+## précédente, n'était couverte ni par le masque courant ni par ce _prev périmé : une fenêtre privée qui entrait
+## ou bougeait dans le champ laissait passer un bord pendant une frame.
+func track_frame() -> void:
+	var f := Engine.get_process_frames()
+	if f == _prev_frame:
+		return
+	_prev = _current_polygons() if has_private() else []
+	_prev.append_array(_keyboard_polygons())
+	_prev_frame = f
 
 # Zone à l'écran (pixels du viewport) du clavier virtuel affiché, si l'option le masque.
 func _keyboard_polygons() -> Array:
@@ -125,7 +142,7 @@ func _current_polygons() -> Array:
 	for item: Dictionary in priv:
 		var pieces: Array = [item["poly"]]
 		for o: Dictionary in occ:
-			if occludes(o, item, cam.global_position if cam != null else Vector3.ZERO):
+			if occludes(o, item, cam.get_camera_transform().origin if cam != null else Vector3.ZERO):
 				pieces = subtract_polygon(pieces, o["poly"])
 		out.append_array(pieces)
 	return out
@@ -142,7 +159,7 @@ func _collect_window(out: Array, cam: Camera3D, wid: int) -> void:
 			var half: Vector2 = mesh.size * 0.5
 			var b: float = deco.get("border", 0.0)
 			var t: float = deco.get("titlebar", 0.0)
-			_add_quad(out, cam, quad.global_transform,
+			_add_quad(out, cam, quad.get_global_transform_interpolated(),
 				Rect2(-half.x - b, -half.y - b, mesh.size.x + 2.0 * b, mesh.size.y + b + t))
 	# Popups 3D (menus) : quads enfants du quad de la fenêtre, éventuellement hors de son cadre.
 	for pid in win3d.popup_quads.keys():
@@ -153,7 +170,7 @@ func _collect_window(out: Array, cam: Camera3D, wid: int) -> void:
 			continue
 		var pm := pq.mesh as QuadMesh
 		if pm != null:
-			_add_quad(out, cam, pq.global_transform, Rect2(-pm.size * 0.5, pm.size))
+			_add_quad(out, cam, pq.get_global_transform_interpolated(), Rect2(-pm.size * 0.5, pm.size))
 	# Mode focus : overlay, barre de titre, popups.
 	if focus != null and focus.focus_mode:
 		_add_control(out, focus.focus_rects.get(wid))
@@ -295,8 +312,14 @@ func _add_control(out: Array, c) -> void:
 	out.append({"poly": _rect_poly(r), "z": c.z_index, "node": c})
 
 # Rectangle local (plan XY) d'un nœud 3D projeté à l'écran, découpé au plan proche de la caméra.
+# Transformées INTERPOLÉES (le projet active physics_interpolation), celles du rendu : unproject_position()
+# projette avec get_camera_transform(), interpolée hors tick physique. Découper au plan proche avec
+# global_transform (état du dernier tick) laissait passer des coins devant la caméra du tick mais derrière
+# la caméra rendue : projetés de l'autre côté de l'écran, ils faisaient apparaître de grands quads noirs quand
+# une fenêtre privée proche entrait dans le champ en tournant.
 func _add_quad(out: Array, cam: Camera3D, xform: Transform3D, local: Rect2) -> void:
-	var to_cam := cam.global_transform.affine_inverse() * xform
+	var cam_xf := cam.get_camera_transform()
+	var to_cam := cam_xf.affine_inverse() * xform
 	var pts: Array[Vector3] = [
 		to_cam * Vector3(local.position.x, local.position.y, 0.0),
 		to_cam * Vector3(local.end.x, local.position.y, 0.0),
@@ -309,9 +332,9 @@ func _add_quad(out: Array, cam: Camera3D, xform: Transform3D, local: Rect2) -> v
 	var poly := PackedVector2Array()
 	var corners: Array = []
 	for p in pts:
-		corners.append(cam.global_transform * p)
+		corners.append(cam_xf * p)
 	for p in clipped:
-		poly.append(cam.unproject_position(cam.global_transform * p))
+		poly.append(cam.unproject_position(cam_xf * p))
 	out.append({"poly": poly, "corners": corners})
 
 ## Sutherland-Hodgman : garde la partie du polygone (repère caméra, -Z devant) telle que z <= z_max.

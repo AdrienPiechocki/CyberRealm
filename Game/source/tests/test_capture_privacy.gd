@@ -299,3 +299,42 @@ func test_virtual_keyboard_masked_when_option_on():
 	win.free()
 	_cleanup()
 	return res
+
+# ── Frame précédente = frame RENDUE précédente, pas la dernière présentée ──
+# La présentation est plafonnée à 60/s sous le FPS du jeu : entre deux présentations, track_frame() doit
+# mémoriser la zone de chaque frame, sinon l'image relue (frame N-1) n'est pas couverte par le masque.
+func test_track_frame_covers_unpresented_previous_frame():
+	var win := FakeWin3D.new()
+	add_child(win)
+	var p := _make(win, FakeCompositor.new())
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var kb := Control.new()
+	layer.add_child(kb)
+	kb.size = Vector2(50, 50)
+	p.keyboard = kb
+	p.hide_keyboard = func() -> bool: return true
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	kb.position = Vector2(0, 0)
+	p.mask_polygons(vp)                       # frame présentée
+	await get_tree().process_frame
+	kb.position = Vector2(200, 0)
+	p.track_frame()                           # frame non présentée (plafond de cadence)
+	p.track_frame()                           # second appel dans la même frame : sans effet
+	await get_tree().process_frame
+	kb.position = Vector2(400, 0)
+	var masks: Array = p.mask_polygons(vp)    # présentation : doit couvrir x=200 (frame rendue juste avant)
+	var res: Variant = true
+	var found := false
+	for poly: PackedVector2Array in masks:
+		if Geometry2D.is_point_in_polygon(Vector2(225, 25), poly):
+			found = true
+		if Geometry2D.is_point_in_polygon(Vector2(25, 25), poly):
+			res = "la zone de la dernière frame présentée (périmée) ne devrait plus être masquée"
+	if not found:
+		res = "la zone de la frame rendue précédente n'est pas masquée"
+	layer.free()
+	p.free()
+	win.free()
+	_cleanup()
+	return res

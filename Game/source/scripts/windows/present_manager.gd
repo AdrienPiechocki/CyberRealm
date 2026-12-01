@@ -55,6 +55,10 @@ func _process(_delta: float) -> void:
 		_present_idle_counter = 0
 		if _present_due():
 			_present_viewport_frame()
+		# Zones privées de CETTE frame, même non présentée : le masque de la prochaine présentation
+		# doit couvrir la frame rendue juste avant elle (celle que la relecture copie).
+		if privacy != null:
+			privacy.track_frame()
 	else:
 		_present_idle_counter += 1
 		if _present_idle_counter >= PRESENT_IDLE_INTERVAL:
