@@ -172,13 +172,13 @@ func _sync_title_bar(id: int) -> void:
 	_sync_buttons(bar)
 
 # Boutons des fenêtres ouvertes PENDANT le focus (elles flottent au-dessus de
-# la fenêtre focalisée) : fermer, et maximiser = cette fenêtre devient LA
-# fenêtre du mode focus (promote_to_focus). Même ordre et mêmes assets que la
-# barre 3D (BUTTON_ORDER de window_decoration_3d.gd, sans minimize : cacher une
-# fenêtre n'a pas de sens dans l'overlay).
-const BUTTONS := ["close", "maximize"]
+# la fenêtre focalisée) : fermer ; maximiser = cette fenêtre devient LA
+# fenêtre du mode focus (promote_to_focus) ; réduire = la fenêtre quitte la
+# pile et retourne en 3D, sans être fermée (remove_from_stack). Même ordre et
+# mêmes assets que la barre 3D (BUTTON_ORDER de window_decoration_3d.gd).
+const BUTTONS := ["close", "maximize", "minimize"]
 const WindowDecoration := preload("res://scripts/windows/window_decoration_3d.gd")
-const BUTTON_FALLBACK_TEXT := {"close": "✕", "maximize": "□"}
+const BUTTON_FALLBACK_TEXT := {"close": "✕", "maximize": "□", "minimize": "_"}
 
 # Boutons présents si et seulement si la fenêtre est flottante (ouverte
 # pendant le focus). Une barre peut survivre à un changement de rôle : une
@@ -269,6 +269,8 @@ func _press_button(id: int, action: String) -> void:
 			fm.compositor.close_window(id)
 		"maximize":
 			fm.promote_to_focus(id)
+		"minimize":
+			fm.remove_from_stack(id)
 
 # Survol / appui : repeint les boutons seulement quand leur état change.
 func _process(_delta: float) -> void:

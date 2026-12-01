@@ -516,6 +516,33 @@ func promote_to_focus(id: int) -> void:
 	_activate_window(id)
 	_refresh_rect_layout(id)
 
+# Bouton réduire d'une fenêtre flottante : elle quitte la pile et retourne en
+# 3D sans être fermée. La fenêtre du dessous redevient active si besoin ; plus
+# aucune fenêtre dans la pile : sortie du focus (ou retour à la pile
+# précédente, comme Super+F).
+func remove_from_stack(id: int) -> void:
+	if remote_focus or not focus_stack.has(id) or not focus_opened_during.has(id):
+		return
+	var was_active := id == _active_id()
+	_release_window(id, [null, -1, 0])
+	_clear_pointer_grabs()
+	if focus_stack.is_empty():
+		if not _restore_suspended():
+			compositor.release_all_keys()
+			_reset_focus_ui()
+		return
+	for i in focus_stack.size():
+		var wid: int = focus_stack[i]
+		if focus_rects.has(wid) and is_instance_valid(focus_rects[wid]):
+			focus_rects[wid].z_index = FOCUS_Z_BASE + i + 1
+		var bar: Panel = focus_title_bars.get(wid)
+		if bar != null and is_instance_valid(bar):
+			bar.z_index = FOCUS_Z_BASE + i + 1
+	if was_active:
+		_activate_window(_active_id())
+	else:
+		popups._refresh_popups()
+
 # Met de côté toute la pile courante sauf `keep` (nouvelle entrée de
 # focus_suspended).
 func _suspend_stack(keep: int) -> void:

@@ -674,3 +674,29 @@ func test_fenetres_remises_ont_les_boutons() -> Variant:
 		if _fail(r): _teardown(); return r
 	_teardown()
 	return true
+
+## Bouton réduire : la fenêtre flottante quitte la pile (rendue à la 3D, pas
+## fermée) et la principale redevient active.
+func test_bouton_reduire_retire_de_la_pile() -> Variant:
+	if _setup() != true: return "setup"
+	var a := 76
+	var b := 77
+	for id in [a, b]:
+		winstub.ensure_quad(id, "W%d" % id, "app", Vector2(800, 600))
+	focus.enter_focus(a)
+	focus.enter_focus(b)
+	var bar: Panel = focus.focus_title_bars.get(b)
+	var r = Runner.assert_true(bar != null and bar.get_node_or_null("BtnMinimize") != null, "bouton réduire présent")
+	if _fail(r): _teardown(); return r
+	focus.remove_from_stack(b)
+	r = Runner.assert_eq(focus.focus_stack, [a], "B retirée de la pile")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_true(winstub.quads.has(b) and winstub.released_frozen.size() == 1,
+		"B rendue à la 3D, pas fermée")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_eq(focus.get_focus_window_id(), a, "A active")
+	if _fail(r): _teardown(); return r
+	focus.remove_from_stack(a)
+	r = Runner.assert_eq(focus.focus_stack, [a], "la fenêtre principale n'a pas ce bouton")
+	_teardown()
+	return r
