@@ -600,8 +600,8 @@ func test_fermer_la_principale_sans_historique_quitte() -> Variant:
 	_teardown()
 	return r
 
-## Super+F après un maximiser : B (et sa pile) repart en 3D, la pile de A
-## revient ; un second Super+F quitte le focus.
+## Super+F après un maximiser : la pile de A revient et B y retourne en
+## fenêtre flottante ; un second Super+F quitte le focus.
 func test_super_f_revient_au_focus_precedent() -> Variant:
 	if _setup() != true: return "setup"
 	var a := 68
@@ -614,11 +614,14 @@ func test_super_f_revient_au_focus_precedent() -> Variant:
 	focus.leave_focus()
 	var r = Runner.assert_true(focus.is_active(), "toujours en focus")
 	if _fail(r): _teardown(); return r
-	r = Runner.assert_eq(focus.focus_stack, [a], "retour sur la pile de A")
+	r = Runner.assert_eq(focus.focus_stack, [a, b], "retour sur la pile de A, B au sommet")
 	if _fail(r): _teardown(); return r
-	r = Runner.assert_eq(winstub.released_frozen.size(), 1, "B rendue à la 3D")
+	r = Runner.assert_true(focus.focus_opened_during.has(b) and not focus.focus_maximized.has(b),
+		"B redevient flottante, plus maximisée")
 	if _fail(r): _teardown(); return r
-	r = Runner.assert_eq(winstub.released_frozen[0]["id"], b, "c'est bien B")
+	r = Runner.assert_eq(winstub.released_frozen.size(), 0, "rien ne repart en 3D")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_eq(focus.get_focus_window_id(), b, "B active")
 	if _fail(r): _teardown(); return r
 	focus.leave_focus()
 	r = Runner.assert_true(not focus.is_active(), "second Super+F : sortie du focus")

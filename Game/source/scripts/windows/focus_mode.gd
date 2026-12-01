@@ -720,17 +720,57 @@ func _apply_maximized_rect(rect: TextureRect, st: Dictionary) -> void:
 	rect.material = mat
 
 ## Super+F / EXIT FOCUS : quitte la pile COURANTE. Si une pile est suspendue
-## (fenêtre maximisée avec le bouton de sa barre), les fenêtres de la pile
-## courante repartent en 3D et la pile précédente revient ; sinon sortie
-## complète du mode focus.
+## (fenêtre B maximisée avec le bouton de sa barre), la pile précédente revient
+## et B y retourne en fenêtre flottante, au sommet, à sa taille d'avant la
+## maximisation ; les fenêtres ouvertes par-dessus B repartent en 3D. Sinon
+## sortie complète du mode focus.
 func leave_focus() -> void:
-	if not focus_mode or remote_focus or focus_suspended.is_empty():
+	if not focus_mode or remote_focus or not _has_live_suspended():
 		exit_focus()
 		return
 	compositor.release_all_keys()
-	_reset_stack_to(-1)
-	if not _restore_suspended():
-		_reset_focus_ui()
+	var main := -1
+	for wid in focus_stack:
+		if not focus_opened_during.has(wid):
+			main = wid
+			break
+	_reset_stack_to(main)
+	if main != -1:
+		focus_stack.erase(main)
+		_demote_to_floating(main)
+	_restore_suspended()
+	if main == -1:
+		return
+	focus_stack.append(main)
+	if focus_rects.has(main) and is_instance_valid(focus_rects[main]):
+		focus_rects[main].z_index = FOCUS_Z_BASE + focus_stack.size()
+	titlebar._ensure_title_bar(main)
+	_activate_window(main)
+	_refresh_rect_layout(main)
+
+# Une pile suspendue a-t-elle encore une fenêtre ouverte ?
+func _has_live_suspended() -> bool:
+	for e: Dictionary in focus_suspended:
+		for rid in e["stack"]:
+			if windows.quads.has(rid) and is_instance_valid(windows.quads[rid]):
+				return true
+	return false
+
+# Fenêtre principale -> fenêtre flottante (ouverte pendant le focus) : sortie
+# du plein écran, taille d'avant la maximisation, overlay centré à sa taille.
+func _demote_to_floating(id: int) -> void:
+	if id == focus_fullscreen_id:
+		compositor.set_window_fullscreen(id, false)
+		focus_fullscreen_id = -1
+		focus_maximized[id] = true
+	_restore_window_size(id)
+	focus_opened_during[id] = true
+	var st := _state(id)
+	st["ui_offset"] = Vector2.ZERO
+	var rect: TextureRect = focus_rects.get(id)
+	if rect != null and is_instance_valid(rect):
+		rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		rect.material = null
 
 func exit_focus() -> void:
 	if not focus_mode:
