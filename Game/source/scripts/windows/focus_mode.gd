@@ -1178,6 +1178,10 @@ func _activate_window(id: int) -> void:
 	# change (la souris était déjà visible, seul l'état du pointeur du client
 	# est restauré ci-dessous).
 	input._hide_cursor_overlay()
+	# Le verrou du client survit à la sortie du focus (pas de nouveau signal
+	# pointer_lock_changed au retour) : relire l'état réel du compositeur
+	# pour recapturer la souris d'un jeu FPS qui reprend le focus.
+	st["mouse_captured"] = compositor.is_window_pointer_locked(id)
 	if st["mouse_captured"]:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
