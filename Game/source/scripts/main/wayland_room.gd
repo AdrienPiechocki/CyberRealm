@@ -2163,7 +2163,7 @@ func _toggle_control() -> void:
 		if rc.is_controlling(peer, wid):
 			rc.release_control(peer, wid)
 		elif _control_label(t) == "REQUEST CONTROL" and rc.request_control(peer, wid):
-			chat_box.add_system("Control of %s's window requested…" % _peer_name(peer))
+			_action_message("Control of %s's window requested…" % _peer_name(peer))
 	elif t.has("local") and rc.controller_of(t["local"]) != -1:
 		rc.revoke(t["local"])
 
@@ -2194,7 +2194,7 @@ func _toggle_annotate() -> void:
 			else "Annotations: aim at a window")
 		return
 	annotations_view.toggle()
-	chat_box.add_system("Annotation mode: left click draws, right click erases your strokes" if annotations_view.active
+	_action_message("Annotation mode: left click draws, right click erases your strokes" if annotations_view.active
 		else "Annotation mode off")
 
 ## Invité : le propriétaire a accordé / refusé / retiré le contrôle de sa fenêtre.
