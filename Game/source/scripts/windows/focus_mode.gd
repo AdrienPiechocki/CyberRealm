@@ -382,7 +382,10 @@ func _restore_window_size(id: int) -> void:
 	var orig: Vector2 = _state(id)["original_size"]
 	compositor.set_window_size(id, int(orig.x), int(orig.y))
 
-func enter_focus(id: int) -> void:
+## `new_window` : la fenêtre vient de s'ouvrir (pas encore de place en 3D).
+## Une fenêtre déjà ouverte amenée dans la pile pendant le focus retrouvera sa
+## place à la sortie au lieu d'être empilée devant la première.
+func enter_focus(id: int, new_window := false) -> void:
 	if remote_focus:
 		return
 	if not windows.quads.has(id) or not is_instance_valid(windows.quads[id]):
@@ -415,6 +418,7 @@ func enter_focus(id: int) -> void:
 	st["mouse_captured"] = false
 	st["mouse_uv"] = Vector2(0.5, 0.5)
 	st["original_size"] = info.get("surface_size", Vector2(1, 1))
+	st["keep_place"] = not entering and not new_window
 
 	# Passer en plein écran côté compositeur : seule la première fenêtre de la
 	# pile l'est ; les suivantes conservent leur taille (leur overlay 2D plein
@@ -699,6 +703,7 @@ func _reset_stack_to(keep: int) -> void:
 # son id, rang] partagé entre les appels : les quads réaffichés s'empilent
 # devant le premier, comme à la sortie du focus.
 func _release_window(rid: int, anchor: Array) -> void:
+	var keep_place := bool(focus_states.get(rid, {}).get("keep_place", false))
 	var opened_during := focus_opened_during.has(rid)
 	var resized_back: bool = not opened_during \
 		and (rid == focus_fullscreen_id or focus_maximized.has(rid))
@@ -723,17 +728,30 @@ func _release_window(rid: int, anchor: Array) -> void:
 	focus_states.erase(rid)
 	focus_stack.erase(rid)
 	if alive:
-		var quad: Node3D = windows.quads[rid]
+		_place_released_quad(rid, anchor, keep_place)
+
+# Réaffiche le quad d'une fenêtre qui quitte le focus. Les fenêtres ouvertes
+# PENDANT le focus n'ont pas encore de place à elles : elles s'empilent devant
+# la première (anchor = [premier quad, son id, rang], partagé entre les
+# appels), STACK_Z_OFFSET plus près de la caméra à chaque rang. Celles qui
+# étaient déjà ouvertes et ont été amenées dans la pile (`keep_place` : lien
+# ouvert dans Firefox depuis Obsidian…) retrouvent simplement leur place.
+func _place_released_quad(rid: int, anchor: Array, keep_place: bool) -> void:
+	var quad: Node3D = windows.quads[rid]
+	if not keep_place:
 		var first_quad: Node3D = anchor[0]
 		if first_quad != null and is_instance_valid(first_quad):
+			# Passe par windows : l'orientation stockée est ce que la rotation
+			# au collage relit. Ne recopier que global_basis laisserait l'état
+			# derrière, et la fenêtre se replacerait au prochain cran.
 			windows.copy_window_basis(int(anchor[1]), rid)
 			quad.global_position = first_quad.global_position \
 				- first_quad.global_basis.z.normalized() * STACK_Z_OFFSET * int(anchor[2])
 		else:
 			anchor[0] = quad
 			anchor[1] = rid
-		windows.set_quad_visible(rid, true)
 		anchor[2] = int(anchor[2]) + 1
+	windows.set_quad_visible(rid, true)
 
 # Overlay d'une fenêtre plein écran/maximisée : le buffer de capture est
 # arrondi au multiple de 64 (1920x1088 pour un contenu 1920x1080) ; en
@@ -852,30 +870,12 @@ func exit_focus() -> void:
 			_restore_window_size(mid)
 	focus_maximized.clear()
 	focus_opened_during.clear()
-	# Réafficher les quads 3D en les empilant l'un devant l'autre : la
-	# première fenêtre garde sa position, chacune des suivantes est posée
-	# STACK_Z_OFFSET devant la précédente (le long de la normale du quad,
-	# vers la caméra). Les fenêtres déjà fermées (kill) ne sont plus dans
-	# quads et sont ignorées.
-	var stack_index := 0
-	var first_quad: Node3D = null
-	var first_id := -1
+	# Réafficher les quads 3D (cf. _place_released_quad). Les fenêtres déjà
+	# fermées (kill) ne sont plus dans quads et sont ignorées.
+	var anchor := [null, -1, 0]
 	for id in focus_stack:
 		if windows.quads.has(id) and is_instance_valid(windows.quads[id]):
-			var quad: Node3D = windows.quads[id]
-			if first_quad != null:
-				# Passe par windows : l'orientation stockée est ce que la
-				# rotation au collage relit. Ne recopier que global_basis
-				# laisserait l'état derrière, et la fenêtre se replacerait au
-				# prochain cran de rotation.
-				windows.copy_window_basis(first_id, id)
-				quad.global_position = first_quad.global_position \
-					- first_quad.global_basis.z.normalized() * STACK_Z_OFFSET * stack_index
-			else:
-				first_quad = quad
-				first_id = id
-			windows.set_quad_visible(id, true)
-			stack_index += 1
+			_place_released_quad(id, anchor, bool(_state(id).get("keep_place", false)))
 
 	_reset_focus_ui()
 

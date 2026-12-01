@@ -1049,7 +1049,7 @@ func _on_window_mapped(id: int, title: String, app_id: String) -> void:
 	# Une nouvelle fenêtre ouverte pendant le mode focus s'ouvre aussi en
 	# focus, par-dessus la/les fenêtre(s) précédente(s).
 	if focus.is_active():
-		focus.enter_focus(id)
+		focus.enter_focus(id, true)
 
 func _on_window_texture_updated(id: int, texture: Texture2D, width: int, height: int) -> void:
 	win3d.on_texture_updated(id, texture, width, height)

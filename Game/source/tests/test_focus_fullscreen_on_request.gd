@@ -700,3 +700,29 @@ func test_bouton_reduire_retire_de_la_pile() -> Variant:
 	r = Runner.assert_eq(focus.focus_stack, [a], "la fenêtre principale n'a pas ce bouton")
 	_teardown()
 	return r
+
+## Sortie du focus : une fenêtre déjà ouverte amenée dans la pile (lien
+## ouvert dans Firefox depuis Obsidian) retrouve sa place ; une fenêtre
+## ouverte pendant le focus s'empile devant la première.
+func test_fenetre_amenee_retrouve_sa_place() -> Variant:
+	if _setup() != true: return "setup"
+	get_tree().root.add_child(winstub)
+	var a := 78
+	var f := 79
+	var n := 80
+	for id in [a, f, n]:
+		winstub.ensure_quad(id, "W%d" % id, "app", Vector2(800, 600))
+	(winstub.quads[a] as Node3D).global_position = Vector3(0, 1, -2)
+	(winstub.quads[f] as Node3D).global_position = Vector3(5, 1, 3)
+	(winstub.quads[n] as Node3D).global_position = Vector3(-4, 1, 0)
+	focus.enter_focus(a)
+	focus.enter_focus(f)          # déjà ouverte, amenée par une activation
+	focus.enter_focus(n, true)    # vient de s'ouvrir
+	focus.exit_focus()
+	var r = Runner.assert_eq((winstub.quads[f] as Node3D).global_position, Vector3(5, 1, 3),
+		"Firefox retrouve sa place")
+	if _fail(r): _teardown(); return r
+	r = Runner.assert_true((winstub.quads[n] as Node3D).global_position.distance_to(Vector3(0, 1, -2)) < 0.5,
+		"la nouvelle fenêtre est empilée devant la première")
+	_teardown()
+	return r
