@@ -1,14 +1,20 @@
 name: Release
 
 # Builds a pre-built CyberRealm release (game export + GDExtension + custom
-# xdg-desktop-portal-wlr) on a tag push and publishes it to GitHub Releases
-# as a tarball that installs without cloning the repo (packaging/install.sh).
+# xdg-desktop-portal-wlr) on a tag push and publishes it to GitHub Releases:
+# a generic tarball that installs without cloning the repo
+# (packaging/install.sh), plus a .deb and a .rpm built from that same
+# tarball (packaging/deb/, packaging/rpm/). The AUR package
+# (packaging/aur/) is NOT published here — the AUR is a separate git
+# remote, not a GitHub release asset; bump its pkgver and push it by hand
+# (see packaging/aur/README.md).
 #
-# Runs on Arch Linux (install.sh's primary tested path: wlroots 0.19 from
-# the AUR, pacman for everything else). The resulting binary is a portable
-# x86_64 ELF, not an Arch package — packaging/install.sh installs the
-# RUNTIME dependencies for Arch, Debian/Ubuntu and Fedora/RHEL alike, so one
-# build here covers all three.
+# The "build" job runs on Arch Linux (install.sh's primary tested path:
+# wlroots 0.19 from the AUR, pacman for everything else) and produces the
+# tarball — a portable x86_64 ELF, not an Arch package. "build-deb" and
+# "build-rpm" each reuse that same tarball (passed as a build artifact, not
+# rebuilt) to produce their own package in a Debian/Fedora container, where
+# dpkg-deb/rpmbuild actually exist.
 #
 # First real run of this workflow will likely need iteration (build timings,
 # headless export quirks, GPU-less CI runner) — nothing here has been
@@ -60,8 +66,77 @@ jobs:
           sudo -u builder -H env HOME=/home/builder bash -c \
             "cd '$GITHUB_WORKSPACE' && ./package.sh '${{ github.ref_name }}'"
 
+      - name: Upload tarball as a build artifact (for build-deb/build-rpm)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-tarball
+          path: dist/*.tar.zst
+          retention-days: 1
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.tar.zst
+          generate_release_notes: true
+
+  build-deb:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    container:
+      image: debian:bookworm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the tarball built by the "build" job
+        uses: actions/download-artifact@v4
+        with:
+          name: release-tarball
+          path: dist
+
+      - name: Install dpkg-dev + zstd
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq dpkg-dev zstd
+
+      - name: Build the .deb
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ./packaging/deb/build.sh "$VERSION" "dist/cyberrealm-${GITHUB_REF_NAME}-linux-x86_64.tar.zst"
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.deb
+          generate_release_notes: true
+
+  build-rpm:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    container:
+      image: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the tarball built by the "build" job
+        uses: actions/download-artifact@v4
+        with:
+          name: release-tarball
+          path: dist
+
+      - name: Install rpm-build + zstd
+        run: dnf install -y -q rpm-build zstd
+
+      - name: Build the .rpm
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ./packaging/rpm/build.sh "$VERSION" "dist/cyberrealm-${GITHUB_REF_NAME}-linux-x86_64.tar.zst"
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.rpm
           generate_release_notes: true
