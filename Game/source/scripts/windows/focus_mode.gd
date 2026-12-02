@@ -342,6 +342,7 @@ func _on_screen_resized() -> void:
 # Part du viewport que vise une fenêtre ouverte pendant le focus trop grande
 # pour y tenir.
 const OPENED_DURING_FIT_RATIO := 0.85
+const MIN_RESTORE_SIZE := 100.0   # en dessous, la « taille d'origine » n'est pas une vraie taille de fenêtre
 
 # Fenêtre ouverte PENDANT le focus : elle s'affiche flottante, à sa taille
 # propre, sous sa barre de titre. Un client qui s'ouvre à la taille de l'écran
@@ -379,7 +380,16 @@ func _restore_window_size(id: int) -> void:
 	focus_maximized.erase(id)
 	if focus_opened_during.has(id):
 		return
+	_set_original_size(id)
+
+## Rend à la fenêtre sa taille d'avant le focus. Focusée pendant son ouverture, elle n'avait pas encore de taille
+## réelle (surface 1x1 ou minuscule) : on la remettrait minuscule. Une taille aberrante est remplacée par une
+## taille de fenêtre normale (OPENED_DURING_FIT_RATIO de l'écran).
+func _set_original_size(id: int) -> void:
 	var orig: Vector2 = _state(id)["original_size"]
+	if orig.x < MIN_RESTORE_SIZE or orig.y < MIN_RESTORE_SIZE:
+		var px := Vector2(_screen_pixel_size())
+		orig = (px * OPENED_DURING_FIT_RATIO).floor()
 	compositor.set_window_size(id, int(orig.x), int(orig.y))
 
 ## `new_window` : la fenêtre vient de s'ouvrir (pas encore de place en 3D).
@@ -714,8 +724,7 @@ func _release_window(rid: int, anchor: Array) -> void:
 		if alive:
 			compositor.set_window_fullscreen(rid, false)
 			if not opened_during:
-				var orig: Vector2 = _state(rid)["original_size"]
-				compositor.set_window_size(rid, int(orig.x), int(orig.y))
+				_set_original_size(rid)
 	if alive:
 		_restore_window_size(rid)
 	focus_maximized.erase(rid)
@@ -862,8 +871,7 @@ func exit_focus() -> void:
 		and is_instance_valid(windows.quads[focus_fullscreen_id]):
 		compositor.set_window_fullscreen(focus_fullscreen_id, false)
 		if not focus_opened_during.has(focus_fullscreen_id):
-			var st := _state(focus_fullscreen_id)
-			compositor.set_window_size(focus_fullscreen_id, int(st["original_size"].x), int(st["original_size"].y))
+			_set_original_size(focus_fullscreen_id)
 	# Fenêtres maximisées à l'entrée en focus : taille d'origine.
 	for mid in focus_maximized.keys():
 		if windows.quads.has(mid) and is_instance_valid(windows.quads[mid]):
