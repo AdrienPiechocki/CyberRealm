@@ -458,7 +458,11 @@ func _update_window_color_comp() -> void:
 	RenderingServer.global_shader_parameter_set("window_bcs", bcs)
 	RenderingServer.global_shader_parameter_set("window_tm", tm)
 
+var _private_config := ""
+
 func _apply_app_theme() -> void:
+	if _private_config == "":
+		return
 	var scheme: String = pause_menu.get_color_scheme()
 	AppThemeScript.apply(scheme)
 	AppThemeScript.apply_kde_colors(scheme, pause_menu.get_accent_color())
@@ -660,6 +664,11 @@ func _ready() -> void:
 	# de TOUS les flux natifs du processus, vidéo comprise → partage d'écran (portal-wlr, OBS, Discord) cassé.
 	for k in GAME_APP_ENV:
 		compositor.set_app_env(k, GAME_APP_ENV[k])
+	# Thème des apps (icônes, schéma, accent) : config privée à la session du jeu,
+	# jamais écrite dans ~/.config (partagé avec KDE et les autres sessions).
+	_private_config = AppThemeScript.prepare_private_config()
+	if _private_config != "":
+		compositor.set_app_env("XDG_CONFIG_HOME", _private_config)
 	# Variables de l'utilisateur (menu pause) : par-dessus celles du jeu.
 	_on_app_env_changed(pause_menu.get_app_env())
 	# Purge un éventuel handshake de capture périmé : si le jeu ou portal-wlr
@@ -2586,6 +2595,8 @@ func _on_app_env_changed(vars: Dictionary) -> void:
 		if GAME_APP_ENV.has(k):
 			compositor.set_app_env(k, GAME_APP_ENV[k])
 		else:
+		elif k == "XDG_CONFIG_HOME" and _private_config != "":
+			compositor.set_app_env(k, _private_config)
 			compositor.unset_app_env(k)
 	var expanded := {}
 	for k in vars:
@@ -2593,8 +2604,12 @@ func _on_app_env_changed(vars: Dictionary) -> void:
 		compositor.set_app_env(k, expanded[k])
 	_user_app_env = vars.duplicate()
 	var f := FileAccess.open(SystemConfig.launch_env_path(), FileAccess.WRITE)
+	var launch_vars := {}
+	if _private_config != "":
+		launch_vars["XDG_CONFIG_HOME"] = _private_config
+	launch_vars.merge(expanded, true)
 	if f != null:
-		f.store_string(SystemConfig.launch_env_text(expanded))
+		f.store_string(SystemConfig.launch_env_text(launch_vars))
 
 # Même flèche partout : fenêtres (compositeur), curseur logiciel KMS, fenêtres
 # distantes en focus.

@@ -70,3 +70,35 @@ func test_kde_colors_merge_scheme_and_accent() -> Variant:
 	if txt.contains("250,250,250"):
 		return "l'ancien fond n'a pas été remplacé"
 	return true
+
+func test_private_config_never_touches_real_config() -> Variant:
+	var d := _tmp()
+	var real := d + "/real"
+	DirAccess.make_dir_recursive_absolute(real + "/gtk-3.0")
+	DirAccess.make_dir_recursive_absolute(real + "/app")
+	FileAccess.open(real + "/kdeglobals", FileAccess.WRITE).store_string("[General]\nx=1\n")
+	FileAccess.open(real + "/other.conf", FileAccess.WRITE).store_string("o\n")
+	FileAccess.open(real + "/app/a.conf", FileAccess.WRITE).store_string("a\n")
+	FileAccess.open(real + "/gtk-3.0/settings.ini", FileAccess.WRITE).store_string("[Settings]\nk=v\n")
+	FileAccess.open(real + "/gtk-3.0/gtk.css", FileAccess.WRITE).store_string("css\n")
+	var priv := d + "/priv"
+	var got: String = Icons.prepare_private_config(real, priv)
+	var r = Runner.assert_eq(got, priv)
+	if r == true:
+		Icons.apply("dark", priv, ["/nonexistent"])
+		Icons.apply_kde_colors("dark", Color(1, 0, 0), priv, [])
+		r = Runner.assert_eq(FileAccess.get_file_as_string(real + "/kdeglobals"), "[General]\nx=1\n")
+	if r == true:
+		r = Runner.assert_true(FileAccess.get_file_as_string(priv + "/kdeglobals").contains("AccentColor=255,0,0"))
+	if r == true:
+		r = Runner.assert_eq(FileAccess.get_file_as_string(priv + "/other.conf"), "o\n")
+	if r == true:
+		r = Runner.assert_eq(FileAccess.get_file_as_string(priv + "/app/a.conf"), "a\n")
+	if r == true:
+		r = Runner.assert_eq(FileAccess.get_file_as_string(priv + "/gtk-3.0/gtk.css"), "css\n")
+	if r == true:
+		# Une seconde préparation ne supprime rien dans la config réelle.
+		Icons.prepare_private_config(real, priv)
+		r = Runner.assert_eq(FileAccess.get_file_as_string(real + "/app/a.conf"), "a\n")
+	_rm(d)
+	return r
