@@ -28,12 +28,16 @@ fi
 
 cp -f "$SCRIPT_DIR/../common/ensure-wlroots.sh" "$WORK/SOURCES/ensure-wlroots.sh"
 cp -f "$REPO_DIR/packaging/aur/cyberrealm-install-integrations" "$WORK/SOURCES/cyberrealm-install-integrations"
-cp -f "$SCRIPT_DIR/cyberrealm.spec" "$WORK/SPECS/cyberrealm.spec"
+# rpm (re)defines %{version} from the spec's own "Version:" tag when it
+# processes it, which happens *after* command-line --define macros are
+# set — so a plain `--define "version ..."` alone is silently overridden
+# back to whatever "Version:" says in the spec file. Rewrite that tag
+# directly instead.
+sed "s/^Version:\(\s*\).*/Version:\1$VERSION/" "$SCRIPT_DIR/cyberrealm.spec" > "$WORK/SPECS/cyberrealm.spec"
 
 echo "build: running rpmbuild ..."
 rpmbuild -bb \
     --define "_topdir $WORK" \
-    --define "version $VERSION" \
     "$WORK/SPECS/cyberrealm.spec"
 
 mkdir -p "$REPO_DIR/dist"
