@@ -485,11 +485,14 @@ static func match_windows(slots: Array, open: Array) -> Array:
 ## Elle quitte les cases où elle est affichée ailleurs (`shown_at` : [[écran,
 ## case], …], résolu par secondary_screens.gd) et celles qui la désignent
 ## exactement (même app_id et titre) : une fenêtre est déplacée, pas dupliquée.
+## Si la fenêtre occupe déjà la case visée, on bascule : elle est retirée de
+## l'écran secondaire et rien n'est réassigné (voir is_assigned_at).
 ## Un écran sans case (fond d'écran seul) reçoit une case plein écran. Le reste du réglage
 ## (disposition, cases au-delà de la disposition, rectangles) est gardé.
 static func assign_window(all: Dictionary, screen: String, slot: int, win: Dictionary, shown_at: Array = []) -> Dictionary:
 	var out := all.duplicate(true)
 	var entry := {"app_id": String(win.get("app_id", "")), "title": String(win.get("title", ""))}
+	var toggle_off := is_assigned_at(all, screen, slot, win, shown_at)
 	for scr_name in out.keys():
 		var raw = out[scr_name]
 		if not raw is Dictionary or not raw.get("windows") is Array:
@@ -501,6 +504,8 @@ static func assign_window(all: Dictionary, screen: String, slot: int, win: Dicti
 				and String(w.get("title", "")) == entry["title"]
 			if exact or [scr_name, i] in shown_at:
 				wins[i] = {}
+	if toggle_off:
+		return out
 	var raw = out.get(screen, {})
 	if not raw is Dictionary:
 		raw = {}
@@ -517,6 +522,19 @@ static func assign_window(all: Dictionary, screen: String, slot: int, win: Dicti
 	raw["windows"] = wins
 	out[screen] = raw
 	return out
+
+## Vrai si `win` est déjà affichée dans la case `slot` de `screen`.
+static func is_assigned_at(all: Dictionary, screen: String, slot: int, win: Dictionary, shown_at: Array = []) -> bool:
+	if [screen, slot] in shown_at:
+		return true
+	var raw = all.get(screen)
+	if not raw is Dictionary or not raw.get("windows") is Array:
+		return false
+	var wins: Array = raw["windows"]
+	if slot < 0 or slot >= wins.size() or not wins[slot] is Dictionary:
+		return false
+	return String(wins[slot].get("app_id", "")) == String(win.get("app_id", "")) \
+		and String(wins[slot].get("title", "")) == String(win.get("title", ""))
 
 ## Taille à demander à une fenêtre pour une case : la case elle-même, ou, si le
 ## client a une taille minimale plus grande (Discord : ~940 px de large), la case

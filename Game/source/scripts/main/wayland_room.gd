@@ -2475,10 +2475,11 @@ func _on_screen_picker_chosen(screen: String, slot: int) -> void:
 	if info.is_empty():
 		chat_box.add_system("Window closed in the meantime")
 		return
-	var all := ScreenConfig.assign_window(pause_menu.get_secondary_screens(), screen, slot, info,
-		secondary_screens.get_window_slots(_screen_picker_window))
-	pause_menu.set_secondary_screens(all)
-	_action_message("Window shown on %s" % screen)
+	var current: Dictionary = pause_menu.get_secondary_screens()
+	var shown: Array = secondary_screens.get_window_slots(_screen_picker_window)
+	var removing := ScreenConfig.is_assigned_at(current, screen, slot, info, shown)
+	pause_menu.set_secondary_screens(ScreenConfig.assign_window(current, screen, slot, info, shown))
+	_action_message("Window removed from %s" % screen if removing else "Window shown on %s" % screen)
 
 func _on_capture_selector_chosen(choice: String) -> void:
 	_write_capture_choice(choice)
