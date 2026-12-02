@@ -147,6 +147,7 @@ func _load_level() -> void:
 	# custom (res://user/level.tscn, puis res://user/**/level.tscn), sinon le défaut. Les assets des niveaux custom doivent avoir été importés
 	# par l'éditeur Godot (dossier res://user/) pour être chargés au runtime.
 	var level_path := LEVEL_CATALOG.resolve_startup_level(LEVEL_CATALOG.read_saved_level(SETTINGS_PATH))
+	print("[level] boot level: %s" % level_path)
 	var scene: PackedScene = load(level_path)
 	if scene == null and level_path != DEFAULT_LEVEL_PATH:
 		push_error("Unable to load the level '%s', falling back to the default level" % level_path)
