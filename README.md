@@ -160,7 +160,7 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   brings the pointer back automatically.
 - **Session restore** — the apps still open when you quit the game come back
   by themselves at the next launch, each window at its place (position,
-  orientation, the size you gave it, hidden / pinned / `force_game` state).
+  orientation, the size you gave it, hidden / pinned state).
   Apps are relaunched with their command line and working directory (Flatpak
   apps through `flatpak run <id>`), once per process: Firefox with two windows
   is started once and reopens its own windows. Terminals (Konsole, kitty,
@@ -240,7 +240,7 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
 - **Action messages** — what you do with a bind or the window menu is confirmed
   by a short line in the chat: fly mode, free camera, third-person view, HUD,
   interaction mode, pointer on the overlays, pin / picture-in-picture zoom,
-  hide, share, private, orbit, grab (window menu), close, `force_game`,
+  hide, share, private, orbit, grab (window menu), close,
   screenshots (file name, or « copied to the clipboard »), secondary screen.
   Turn them off with General > Behaviour > *Disable action messages in chat*;
   refusals and errors are always shown.
@@ -668,7 +668,6 @@ networks. Full details: `Game/source/user/README.md`.
 | `SUPER+H`            | Hide a window                                     |
 | `SUPER+S`            | Share a window for LAN multiplayer                |
 | `SUPER+K`            | Close the focused window                          |
-| `SUPER+J`            | Toggle the focused window as a game (`force_game`) |
 | `SUPER+SHIFT+B`      | Window navigation menu                            |
 | `SUPER+TAB`          | Hand the pointer to a layer overlay (waybar/rofi) |
 | `SUPER+SHIFT+F`      | Free camera mode (detach the view)                |
@@ -683,10 +682,13 @@ networks. Full details: `Game/source/user/README.md`.
 All keybinds can be remapped from the pause menu — each action has an
 independent keyboard/mouse and gamepad binding, both editable.
 
-`force_game` (`SUPER+J`, remappable): while in focus mode, marks the focused
-window as a **game**. In a game, pointer-lock and gamepad input are handed
-straight to the window and the radial menu stays closed. Pressing it again
-removes the mark, even for windows that request pointer lock.
+**Game detection** is automatic: in focus mode, a window is treated as a
+**game** while its application locks the pointer, holds a gamepad open
+(`/dev/input/js*` or `event*`, including its child processes, so Wine/Proton
+games work) or has a game-launcher app_id (`steam_app_*`, `gamescope`, a Wine
+`.exe`). In a game, pointer-lock and gamepad input are handed straight to the
+window and the radial menu stays closed. The check is redone every second: a
+window that lets go of all of this becomes an ordinary window again.
 
 ### Gamepad
 

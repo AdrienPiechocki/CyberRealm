@@ -189,6 +189,7 @@ const InputModule := preload("res://scripts/windows/focus/input.gd")
 const OcclusionModule := preload("res://scripts/windows/focus/occlusion.gd")
 const RemoteModule := preload("res://scripts/windows/focus/remote.gd")
 const TitlebarModule := preload("res://scripts/windows/focus/titlebar.gd")
+const GameDetect := preload("res://scripts/windows/focus/game_detect.gd")
 const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
 const PopupsModule := preload("res://scripts/windows/focus/popups.gd")
 const ZoneSelectModule := preload("res://scripts/windows/focus/zone_select.gd")
@@ -234,9 +235,7 @@ func _process(delta: float) -> void:
 		titlebar._sync_active_fullscreen()
 		occlusion._update_world_occluder()
 		occlusion._update_occluder_for_alpha(delta)
-		var st = _state(_active_id())
-		if st["mouse_captured"] and not st.get("is_game_overridden", false):
-			st["is_game"] = true
+		_update_game_state(_active_id())
 
 ## Flèche de base des fenêtres distantes : celle du thème de curseur réglé
 ## (comme les applications), la flèche dessinée de kms_cursor.gd sinon.
@@ -301,7 +300,8 @@ func _state(id: int) -> Dictionary:
 		"original_size": Vector2.ONE,
 		"mouse_captured": false,
 		"is_game": false,
-		"is_game_overridden": false,
+		"pad_open": false,
+		"game_probe_at": 0,
 		"mouse_uv": Vector2(0.5, 0.5),
 		"surface_size": Vector2(1, 1),
 		"content_offset": Vector2.ZERO,
@@ -1373,33 +1373,31 @@ func in_game() -> bool:
 		return true
 	return false
 
-## Toggle force_game (action remapable) : inverse is_game sur la fenêtre focus
-## et bloque l'auto-set pointer-lock (is_game_overridden) pour que le reset
-## tienne tant que la session de focus reste active. Retourne le nouvel état
-## de is_game (true si la fenêtre est traitée comme un jeu).
-## Marque force_game d'une fenêtre : -1 = jamais forcée, 0 = forcée « pas un jeu », 1 = forcée « jeu ».
-func get_force_game(id: int) -> int:
-	var st: Dictionary = focus_states.get(id, {})
-	if not bool(st.get("is_game_overridden", false)):
-		return -1
-	return 1 if bool(st.get("is_game", false)) else 0
+## Détection automatique d'un jeu pour la fenêtre active : pointeur verrouillé (immédiat), sinon manette
+## ouverte par l'application ou app_id de lanceur de jeux (sondés ~1 fois/s, /proc). Rien n'est mémorisé :
+## une fenêtre qui lâche tout redevient ordinaire.
+const GAME_PROBE_MS := 1000
 
-## Repose une marque force_game (fenêtre retrouvée d'une session précédente).
-func set_force_game(id: int, is_game: bool) -> void:
-	var st := _state(id)
-	st["is_game_overridden"] = true
-	st["is_game"] = is_game
-
-func toggle_force_game() -> bool:
-	if remote_focus:
-		return remote.toggle_game()
-	var id := _active_id()
+func _update_game_state(id: int) -> void:
 	if id == -1:
-		return false
+		return
 	var st := _state(id)
-	st["is_game_overridden"] = true
-	st["is_game"] = not st["is_game"]
-	return st["is_game"]
+	var now := Time.get_ticks_msec()
+	if now >= int(st["game_probe_at"]):
+		st["game_probe_at"] = now + GAME_PROBE_MS
+		var pid := int(compositor.get_window_pid(id)) if compositor.has_method("get_window_pid") else -1
+		var ids: Variant = windows.get("window_app_ids")
+		var app_id := String(ids.get(id, "")) if ids is Dictionary else ""
+		var probe := GameDetect.probe(pid, app_id)
+		st["probe_game"] = bool(probe["game"])
+		st["pad_open"] = bool(probe["pad"])
+	st["is_game"] = bool(st["mouse_captured"]) or bool(st.get("probe_game", false))
+
+## Manette tenue par l'application de la fenêtre active (jeu sans verrouillage du pointeur).
+func active_gamepad_open() -> bool:
+	if remote_focus:
+		return false
+	return bool(_state(_active_id()).get("pad_open", false))
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:

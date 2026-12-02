@@ -36,10 +36,7 @@ class FakeWin3D extends Node:
 
 class FakeFocus extends Node:
 	var focus_stack: Array = []
-	var forced: Dictionary = {}
 	func is_active() -> bool: return not focus_stack.is_empty()
-	func get_force_game(id: int) -> int: return int(forced.get(id, -1))
-	func set_force_game(id: int, on: bool) -> void: forced[id] = 1 if on else 0
 
 class FakePins extends Node:
 	var pinned: Dictionary = {}
@@ -134,7 +131,6 @@ func test_window_found_again_next_session():
 	_map_app(l, 1, "mpv", "film.mkv", 100, ["mpv", "film.mkv"])
 	l.win3d.layouts[1] = _layout(Vector3(4, 1, -2), true)
 	l.pins.pinned[1] = true
-	l.focus.forced[1] = 1
 	l.freeze_session()               # le jeu quitte
 
 	var l2 := _next_session()
@@ -146,8 +142,6 @@ func test_window_found_again_next_session():
 	r = Runner.assert_eq(l2.compositor.sizes.get(7), Vector2i(1280, 720), "taille en pixels redemandée")
 	if r is String: _cleanup(); return r
 	r = Runner.assert_true(l2.win3d.hidden.get(7, false), "cachée comme avant")
-	if r is String: _cleanup(); return r
-	r = Runner.assert_eq(l2.focus.forced.get(7), 1, "force_game reposé")
 	if r is String: _cleanup(); return r
 	r = Runner.assert_true(not l2.pins.pinned.has(7), "épinglage attendu à la première image")
 	if r is String: _cleanup(); return r

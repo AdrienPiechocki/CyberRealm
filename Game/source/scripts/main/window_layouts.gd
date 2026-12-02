@@ -10,7 +10,7 @@ extends Node
 ##
 ## Les fenêtres de ces apps (et SEULEMENT elles, pendant EXPECT_WINDOW_SEC après le démarrage) reprennent leur place
 ## (position, orientation, taille monde et en pixels si le joueur l'avait redimensionnée) et leur état (cachée,
-## épinglée, force_game) : une fenêtre ouverte ensuite par le joueur apparaît normalement devant lui. Les fenêtres
+## épinglée) : une fenêtre ouverte ensuite par le joueur apparaît normalement devant lui. Les fenêtres
 ## vivantes sont relevées toutes les POLL_INTERVAL secondes et à leur fermeture ; le fichier n'est réécrit qu'au plus
 ## toutes les SAVE_DEBOUNCE secondes et ne garde que les entrées de la session en cours (et celles attendues).
 ##
@@ -154,9 +154,6 @@ func _apply(id: int, entry: Dictionary) -> void:
 			compositor.set_window_size(id, int(px.x), int(px.y))
 	if bool(entry.get("hidden", false)):
 		win3d.toggle_hide(id)
-	var fg := int(entry.get("force_game", -1))
-	if fg != -1:
-		focus.set_force_game(id, fg == 1)
 	if bool(entry.get("pinned", false)):
 		_pending_pin[id] = true
 
@@ -185,7 +182,6 @@ func _snapshot(id: int) -> void:
 		"surface_size": vec2_to_array(lay["surface_size"]),
 		"hidden": bool(lay["hidden"]),
 		"pinned": bool(pins.is_pinned(id)),
-		"force_game": int(focus.get_force_game(id)),
 		"title": String(win3d.window_titles.get(id, entry.get("title", ""))),
 	}
 	var changed := false

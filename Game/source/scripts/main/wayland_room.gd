@@ -1462,12 +1462,6 @@ func _process(delta: float) -> void:
 			focus.leave_focus()
 			pins.set_zooming(false)
 			return
-		# force_game (remapable) : bascule is_game de la fenêtre focus pour la
-		# traiter (ou non) comme un jeu vidéo.
-		if not inhibited and Input.is_action_just_pressed("force_game", true) and not keyboard.visible:
-			var game: bool = focus.toggle_force_game()
-			_action_message("Window treated as a game" if game else "Window no longer treated as a game")
-			return
 		# Kill : seulement pour une fenêtre LOCALE en focus. Le focus d'une
 		# fenêtre distante est vue seule : pas de fermeture possible.
 		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("kill_window", true):

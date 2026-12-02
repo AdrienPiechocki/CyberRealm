@@ -10,10 +10,6 @@ var fm: FocusMode = null
 const KmsCursor := preload("res://scripts/kms_cursor.gd")
 const CURSOR_SS := 4            # sur-échantillonnage du rendu de la flèche (bords lissés)
 
-# Fenêtre de jeu (force_game) en focus distant : -1 = auto (jeu tant que l'application verrouille le pointeur),
-# 0 / 1 = forcé par l'action force_game. Remis à -1 à chaque entrée en focus distant.
-var game_override := -1
-
 # Flèche de secours quand le thème Xcursor est introuvable (sinon xcursor_theme.arrow) : la flèche dessinée de kms_cursor.gd, rendue une fois en image lissée (couleurs
 # ARROW_FILL / ARROW_EDGE, hotspot (0,0)). Affichée pour le pointeur de l'invité sous contrôle, et quand l'application du
 # propriétaire utilise le curseur système (aucun set_cursor custom) — le cas le plus courant.
@@ -59,7 +55,6 @@ func enter_remote_focus(peer_id: int, wid: int, texture: Texture2D) -> void:
 	fm.remote_focus = true
 	fm.remote_focus_peer = peer_id
 	fm.remote_focus_wid = wid
-	game_override = -1
 	var rect := TextureRect.new()
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -167,11 +162,7 @@ func locked() -> bool:
 func in_game() -> bool:
 	if not controlled():
 		return false
-	return game_override == 1 or (game_override == -1 and locked())
-
-func toggle_game() -> bool:
-	game_override = 0 if in_game() else 1
-	return in_game()
+	return locked()
 
 ## Chaque frame en focus distant : souris capturée tant que la fenêtre contrôlée verrouille le pointeur. Seuls les
 ## états du focus (masquée / capturée) sont basculés : un menu ouvert (souris visible) n'est pas repris.

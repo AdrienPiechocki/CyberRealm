@@ -128,7 +128,7 @@ func _forward_window_buttons(id: int, delta: float) -> void:
 	# (cooldown 80ms). Utilise l'état tracké manuellement (_scroll_up/down_held)
 	# car set_input_as_handled() dans _input empêche Input.is_action_pressed()
 	# de fonctionner correctement pour les boutons gamepad.
-	# Fenêtre active = jeu ET souris capturée : binds manette désactivés (scroll compris).
+	# Fenêtre active = jeu (souris capturée ou manette ouverte) : binds manette désactivés (scroll compris).
 	var game := _gamepad_binds_disabled()
 	if game:
 		fm._scroll_up_held = false
@@ -319,7 +319,7 @@ func handle_focus_input(delta: float) -> void:
 		_forward_window_buttons(active_id, delta)
 		return
 	
-	# Stick gauche = curseur : désactivé en jeu ET souris capturée.
+	# Stick gauche = curseur : désactivé en jeu (souris capturée ou manette ouverte).
 	var v := Vector2.ZERO
 	if not _gamepad_binds_disabled():
 		v = Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)).limit_length(1.0)
@@ -768,15 +768,16 @@ func _shortcuts_inhibited() -> bool:
 func _is_compositor_shortcut(event: InputEventKey) -> bool:
 	if not event.pressed:
 		return false
-	for action in ["focus_window", "kill_window", "force_game", "request_control", "annotate", "share_window", "private_window", "send_to_screen"]:
+	for action in ["focus_window", "kill_window", "request_control", "annotate", "share_window", "private_window", "send_to_screen"]:
 		if InputMap.event_is_action(event, action, true):
 			return true
 	return false
 
 ## True quand les binds manette du mode focus doivent être ignorés : la
-## fenêtre active est un jeu ET la souris est capturée (pointer lock).
+## fenêtre active est un jeu ET soit la souris est capturée (pointer lock),
+## soit l'application tient une manette ouverte (jeu sans pointer lock).
 func _gamepad_binds_disabled() -> bool:
-	return fm.in_game() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	return fm.in_game() and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or fm.active_gamepad_open())
 
 func _click_action_just_pressed(action: String) -> bool:
 	if not Input.is_action_just_pressed(action):
