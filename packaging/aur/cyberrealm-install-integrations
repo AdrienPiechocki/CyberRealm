@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# cyberrealm-install-integrations — per-user desktop integrations (KWin
+# script, GNOME Shell extension, Hyprland window rule).
+#
+# These three touch $HOME (~/.config, ~/.local/share), so a system package
+# cannot install them for every user at `pacman -S` time — run this once,
+# as yourself (no sudo), after installing cyberrealm-bin. Safe to re-run.
+#
+# Usage: cyberrealm-install-integrations [--yes] [--without-gnome]
+
+set -euo pipefail
+
+SHARE_DIR="/usr/share/cyberrealm/compositors"
+ASSUME_YES=0
+GNOME_WANTED="auto"
+for arg in "$@"; do
+    case "$arg" in
+        --yes|-y)        ASSUME_YES=1 ;;
+        --with-gnome)    GNOME_WANTED="yes" ;;
+        --without-gnome) GNOME_WANTED="no" ;;
+        --help|-h)
+            cat <<'HELP'
+Usage: cyberrealm-install-integrations [options]
+
+Installs the per-user desktop integrations bundled with cyberrealm-bin:
+KWin script (KDE Plasma), GNOME Shell extension, Hyprland window rule.
+Each only applies if the matching desktop is detected.
+
+  --yes             accept every prompt
+  --with-gnome      force the GNOME extension even without a detected session
+  --without-gnome   skip the GNOME extension
+  --help            show this help
+HELP
+            exit 0
+            ;;
+    esac
+done
+
+confirm() {
+    [[ "$ASSUME_YES" -eq 1 ]] && return 0
+    [[ ! -t 0 ]] && return 0
+    local ans
+    while true; do
+        printf '%s [Y/n] ' "$1"
+        read -r ans
+        case "$ans" in
+            ""|y|Y|yes|YES|Yes) return 0 ;;
+            n|N|no|NO|No) return 1 ;;
+        esac
+    done
+}
+
+[[ -d "$SHARE_DIR" ]] || { echo "cyberrealm-install-integrations: $SHARE_DIR missing — is cyberrealm-bin installed?" >&2; exit 1; }
+
+# --- KWin (KDE Plasma) -------------------------------------------------
+KWIN_SRC="$SHARE_DIR/kwin/cyberrealm.kwinscript"
+if { command -v kpackagetool6 >/dev/null 2>&1 || [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; } \
+    && confirm "install the KWin (KDE Plasma) integration?"; then
+    if command -v kpackagetool6 >/dev/null 2>&1; then
+        if ! kpackagetool6 -t KWin/Script -i "$KWIN_SRC" >/dev/null 2>&1; then
+            kpackagetool6 -t KWin/Script -u "$KWIN_SRC" >/dev/null
+        fi
+    else
+        KWIN_DST="$HOME/.local/share/kwin/scripts/cyberrealm"
+        mkdir -p "$KWIN_DST/contents/code"
+        install -m644 "$KWIN_SRC/metadata.json" "$KWIN_DST/metadata.json"
+        install -m644 "$KWIN_SRC/contents/code/main.js" "$KWIN_DST/contents/code/main.js"
+    fi
+    if command -v kwriteconfig6 >/dev/null 2>&1; then
+        kwriteconfig6 --file kwinrc --group Plugins --key cyberrealmEnabled true
+    fi
+    if qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded cyberrealm 2>/dev/null; then
+        qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript cyberrealm 2>/dev/null || true
+        sleep 1
+    fi
+    qdbus6 org.kde.KWin /KWin reconfigure 2>/dev/null || true
+    echo "cyberrealm-install-integrations: KWin script installed."
+fi
+
+# --- GNOME Shell extension -----------------------------------------------
+GNOME_UUID="cyberrealm@cyberrealm.local"
+GNOME_AVAILABLE=0
+if command -v gnome-shell >/dev/null 2>&1 || command -v gnome-extensions >/dev/null 2>&1; then
+    GNOME_AVAILABLE=1
+fi
+GNOME_INSTALL=0
+case "$GNOME_WANTED" in
+    yes) GNOME_INSTALL=1 ;;
+    no)  GNOME_INSTALL=0 ;;
+    auto) GNOME_INSTALL="$GNOME_AVAILABLE" ;;
+esac
+if [[ "$GNOME_INSTALL" -eq 1 ]] && command -v gnome-extensions >/dev/null 2>&1 \
+    && confirm "install the GNOME Shell extension (fullscreen + focus)?"; then
+    GNOME_SRC="$SHARE_DIR/gnome/$GNOME_UUID"
+    GNOME_DST="$HOME/.local/share/gnome-shell/extensions/$GNOME_UUID"
+    mkdir -p "$GNOME_DST"
+    install -m644 "$GNOME_SRC/metadata.json" "$GNOME_DST/metadata.json"
+    install -m644 "$GNOME_SRC/extension.js" "$GNOME_DST/extension.js"
+    install -m644 "$GNOME_SRC/prefs.js" "$GNOME_DST/prefs.js"
+    cp -r "$GNOME_SRC/schemas" "$GNOME_DST/schemas"
+    command -v glib-compile-schemas >/dev/null 2>&1 && glib-compile-schemas "$GNOME_DST/schemas"
+    gnome-extensions enable "$GNOME_UUID" >/dev/null 2>&1 || true
+    echo "cyberrealm-install-integrations: GNOME extension installed — active after a shell restart (Alt+F2 → r, or logout)."
+fi
+
+# --- Hyprland (config Lua) ------------------------------------------------
+HYPR_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+HYPR_CONFIG="$HYPR_DIR/hyprland.lua"
+if [[ -f "$HYPR_CONFIG" ]] && confirm "install the Hyprland window rule (~/.config/hypr)?"; then
+    install -Dm644 "$SHARE_DIR/hyprland/cyberrealm.lua" "$HYPR_DIR/cyberrealm.lua"
+    if grep -q 'require("cyberrealm")' "$HYPR_CONFIG"; then
+        echo "cyberrealm-install-integrations: Hyprland — require(\"cyberrealm\") already in hyprland.lua."
+    else
+        printf '\nrequire("cyberrealm")\n' >> "$HYPR_CONFIG"
+        echo "cyberrealm-install-integrations: Hyprland — require(\"cyberrealm\") added to hyprland.lua."
+    fi
+    hyprctl reload >/dev/null 2>&1 || true
+fi
+
+echo "cyberrealm-install-integrations: done."

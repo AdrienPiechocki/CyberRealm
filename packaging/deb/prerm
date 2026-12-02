@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "remove" ]; then
+    cat <<'EOF'
+==> Removing CyberRealm. This does NOT remove, on its own:
+==>   - the per-user integrations installed by cyberrealm-install-integrations
+==>     (~/.local/share/kwin/scripts/cyberrealm, ~/.local/share/gnome-shell/
+==>     extensions/cyberrealm@cyberrealm.local, ~/.config/hypr/cyberrealm.lua)
+==>   - firewall rules you opened for multiplayer
+==> Remove those yourself if you no longer need them.
+EOF
+fi
+
+exit 0

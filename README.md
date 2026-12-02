@@ -514,6 +514,11 @@ package (AUR on Arch, meson/ninja elsewhere).
 These releases are built by `package.sh` (from an already-built checkout —
 see `.github/workflows/release.yml`, which runs it in CI on every `v*` tag).
 
+The same pre-built release is also installable through your distro's own
+package manager: `packaging/aur/PKGBUILD` (`pacman`/AUR), `packaging/deb/`
+(`.deb`, Debian/Ubuntu) and `packaging/rpm/` (`.rpm`, Fedora/RHEL) each
+build a native package from it — see their READMEs.
+
 ## Running
 
 Launch the game (from Plasma or any launcher):

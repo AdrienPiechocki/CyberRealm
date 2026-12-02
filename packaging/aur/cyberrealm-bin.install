@@ -1,0 +1,36 @@
+post_install() {
+    cat <<'EOF'
+==> CyberRealm installed.
+==>
+==> Launch it:
+==>   - from your application menu (CyberRealm), or
+==>   - "cyberrealm" from a terminal, or
+==>   - pick "CyberRealm (KMS)" in your login manager for a standalone
+==>     session (no host compositor).
+==>
+==> Per-desktop integration (KWin/GNOME/Hyprland fullscreen + focus) is NOT
+==> applied automatically — a package cannot write to your $HOME. Run once,
+==> as yourself (no sudo):
+==>   cyberrealm-install-integrations
+==>
+==> LAN multiplayer needs UDP 7777 (session) and UDP 9999 (discovery) open
+==> in your firewall; drag & drop file sharing additionally needs TCP 22
+==> and an enabled sshd on machines that want to RECEIVE files:
+==>   sudo systemctl enable --now sshd
+EOF
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_remove() {
+    cat <<'EOF'
+==> Removing CyberRealm. This does NOT remove, on its own:
+==>   - the per-user integrations installed by cyberrealm-install-integrations
+==>     (~/.local/share/kwin/scripts/cyberrealm, ~/.local/share/gnome-shell/
+==>     extensions/cyberrealm@cyberrealm.local, ~/.config/hypr/cyberrealm.lua)
+==>   - firewall rules you opened for multiplayer
+==> Remove those yourself if you no longer need them.
+EOF
+}

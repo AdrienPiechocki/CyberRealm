@@ -1,0 +1,112 @@
+# Maintainer: Adrien Piechocki
+#
+# Binary package: installs the pre-built release tarball that
+# .github/workflows/release.yml publishes (same artifact as the generic
+# tarball install — see packaging/README.md). It does not compile
+# CyberRealm itself.
+#
+# After editing pkgver below for a new release, regenerate the checksum:
+#   updpkgsums && makepkg --printsrcinfo > .SRCINFO
+#
+# wlroots0.19 is itself an AUR package (install.sh already relies on it) —
+# pacman alone cannot pull it in; use an AUR helper (yay/paru) or build it
+# first: https://aur.archlinux.org/packages/wlroots0.19
+
+pkgname=cyberrealm-bin
+pkgver=0.0.1
+pkgrel=1
+pkgdesc="CyberRealm — a 3D environment desktop / Wayland compositor game (pre-built release)"
+arch=('x86_64')
+url="https://github.com/AdrienPiechocki/CyberRealm"
+license=('custom')
+depends=('wayland' 'pixman' 'libdrm' 'xwayland-satellite' 'libinput' 'vulkan-icd-loader'
+          'xdg-desktop-portal-wlr' 'ffmpeg' 'libva-mesa-driver' 'libva' 'libx11'
+          'openssh' 'rsync' 'libxkbcommon' 'pipewire' 'opus' 'mesa' 'python-gobject'
+          'seatd' 'wlroots0.19')
+makedepends=('zstd')
+options=('!strip')  # exported Godot binaries are not meant to be re-stripped
+install=cyberrealm-bin.install
+source=("$pkgname-$pkgver.tar.zst::https://github.com/AdrienPiechocki/CyberRealm/releases/download/v$pkgver/cyberrealm-v$pkgver-linux-x86_64.tar.zst")
+sha256sums=('SKIP')  # run `updpkgsums` after setting a real pkgver
+
+package() {
+    cd "cyberrealm-v$pkgver-linux-x86_64"
+
+    # Payload: same nested layout as the dev checkout (Game/build/ two
+    # levels under build/portal/) — the compositor resolves its bundled
+    # portal with a path relative to its own binary, baked in at build
+    # time, so the relative depth must be preserved exactly.
+    install -d "$pkgdir/usr/lib/cyberrealm/Game/build"
+    install -Dm755 "Game/build/CyberRealm.x86_64" "$pkgdir/usr/lib/cyberrealm/Game/build/CyberRealm.x86_64"
+    install -Dm644 "Game/build/CyberRealm.pck" "$pkgdir/usr/lib/cyberrealm/Game/build/CyberRealm.pck"
+    install -Dm755 Game/build/libwaylandgodot.*.so "$pkgdir/usr/lib/cyberrealm/Game/build/"
+    cp -r build/portal "$pkgdir/usr/lib/cyberrealm/build"
+
+    # CLI launchers.
+    install -Dm755 compositors/cyberrealm-run "$pkgdir/usr/bin/cyberrealm-run"
+    install -Dm755 compositors/cyberrealm-launch "$pkgdir/usr/bin/cyberrealm-launch"
+    install -Dm755 compositors/cyberrealm-exec "$pkgdir/usr/bin/cyberrealm-exec"
+    install -Dm755 "$srcdir/../cyberrealm-install-integrations" "$pkgdir/usr/bin/cyberrealm-install-integrations"
+    cat > "$pkgdir/usr/bin/cyberrealm" <<'EOF'
+#!/usr/bin/env bash
+exec /usr/bin/cyberrealm-run /usr/lib/cyberrealm/Game/build/CyberRealm.x86_64 "$@"
+EOF
+    chmod 755 "$pkgdir/usr/bin/cyberrealm"
+
+    # Desktop app launcher.
+    install -d "$pkgdir/usr/share/applications"
+    cat > "$pkgdir/usr/share/applications/cyberrealm.desktop" <<'EOF'
+[Desktop Entry]
+Name=CyberRealm
+Comment=Open CyberRealm (3D environment desktop)
+Exec=/usr/bin/cyberrealm
+Type=Application
+Categories=Game;
+StartupNotify=false
+EOF
+
+    # Standalone KMS session (login manager entry) — installed system-wide
+    # by the package itself, unlike the generic tarball install which needs
+    # sudo for this one file.
+    install -d "$pkgdir/usr/bin"
+    cat > "$pkgdir/usr/bin/cyberrealm-kms-session" <<'EOF'
+#!/usr/bin/env bash
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/cyberrealm"
+mkdir -p "$LOG_DIR"
+[[ -f "$LOG_DIR/kms-session.log" ]] && mv -f "$LOG_DIR/kms-session.log" "$LOG_DIR/kms-session.log.old"
+exec > "$LOG_DIR/kms-session.log" 2>&1
+[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/cyberrealm/kms.env" ]] && . "${XDG_CONFIG_HOME:-$HOME/.config}/cyberrealm/kms.env"
+export CYBERREALM_KMS_OUTPUT CYBERREALM_KMS_MODE
+RUN=(/usr/bin/cyberrealm-run /usr/lib/cyberrealm/Game/build/CyberRealm.x86_64 --display-driver kms --rendering-driver vulkan)
+if command -v stdbuf >/dev/null 2>&1; then
+    RUN=(stdbuf -oL -eL "${RUN[@]}")
+fi
+"${RUN[@]}"
+rc=$?
+sleep "${CYBERREALM_KMS_LOGOUT_DELAY:-3}"
+if [[ -n "${XDG_SESSION_ID:-}" ]]; then
+    loginctl terminate-session "$XDG_SESSION_ID" >/dev/null 2>&1 || true
+fi
+exit "$rc"
+EOF
+    chmod 755 "$pkgdir/usr/bin/cyberrealm-kms-session"
+
+    install -d "$pkgdir/usr/share/wayland-sessions"
+    cat > "$pkgdir/usr/share/wayland-sessions/cyberrealm-kms.desktop" <<'EOF'
+[Desktop Entry]
+Name=CyberRealm (KMS)
+Comment=CyberRealm as a standalone session (Godot KMS display driver)
+Exec=/usr/bin/cyberrealm-kms-session
+Type=Application
+EOF
+
+    # Per-user desktop integrations (KWin/GNOME/Hyprland) — shipped as data,
+    # applied by cyberrealm-install-integrations (run manually per user,
+    # see post_install below: a package cannot write to every $HOME).
+    install -d "$pkgdir/usr/share/cyberrealm/compositors"
+    cp -r compositors/kwin "$pkgdir/usr/share/cyberrealm/compositors/kwin"
+    cp -r compositors/gnome "$pkgdir/usr/share/cyberrealm/compositors/gnome"
+    cp -r compositors/hyprland "$pkgdir/usr/share/cyberrealm/compositors/hyprland"
+
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

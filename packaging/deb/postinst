@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "configure" ]; then
+    /usr/lib/cyberrealm/ensure-wlroots.sh /usr/lib/cyberrealm || {
+        echo "cyberrealm: could not build wlroots 0.19 — fix the error above and re-run:" >&2
+        echo "             sudo /usr/lib/cyberrealm/ensure-wlroots.sh /usr/lib/cyberrealm" >&2
+    }
+
+    cat <<'EOF'
+==> CyberRealm installed.
+==>
+==> Launch it:
+==>   - from your application menu (CyberRealm), or
+==>   - "cyberrealm" from a terminal, or
+==>   - pick "CyberRealm (KMS)" in your login manager for a standalone
+==>     session (no host compositor).
+==>
+==> Per-desktop integration (KWin/GNOME/Hyprland fullscreen + focus) is NOT
+==> applied automatically — a package cannot write to your $HOME. Run once,
+==> as yourself (no sudo):
+==>   cyberrealm-install-integrations
+==>
+==> LAN multiplayer needs UDP 7777 (session) and UDP 9999 (discovery) open
+==> in your firewall; drag & drop file sharing additionally needs TCP 22
+==> and an enabled sshd on machines that want to RECEIVE files:
+==>   sudo systemctl enable --now sshd
+EOF
+fi
+
+exit 0
