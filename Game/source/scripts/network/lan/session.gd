@@ -178,9 +178,9 @@ func _pin_blocked(ip: String) -> bool:
 func _on_pin_fail(ip: String) -> bool:
 	if ip == "":
 		return false
-	_pin_blacklist[ip] = Time.get_ticks_msec()
 	var rejected := pin_attempt(ip, false, _pin_fail_counts)
 	if rejected:
+		_pin_blacklist[ip] = Time.get_ticks_msec()
 		lan._lan_log("PIN brute-force: %s blacklisted (%d failures)" % [ip, PIN_FAIL_LIMIT])
 	else:
 		lan._lan_log("PIN fail from %s (%d)" % [ip, int(_pin_fail_counts.get(ip, 0))])

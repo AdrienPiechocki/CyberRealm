@@ -174,8 +174,8 @@ func _sync_windows(windows: Array) -> void:
 	if lan.window_share_restricted():
 		return      # vue des fenêtres coupée (session par code d'invitation non approuvée)
 	var from := multiplayer.get_remote_sender_id()
-	if from == 0 or from == multiplayer.get_unique_id():
-		return
+	if from == 0 or from == multiplayer.get_unique_id() or not lan.is_registered_peer(from):
+		return      # pair jamais inscrit (PIN/auth moteur non faite) : pas de fenêtres usurpées
 	_apply_remote_windows(from, windows)
 
 # ── Stream du partage (SHARE ON = vraie fenêtre diffusée) ─────────────
@@ -631,8 +631,8 @@ func _sync_window_keyframe(wid: int, version: int, bytes: PackedByteArray) -> vo
 
 func _receive_share_frame(wid: int, version: int, bytes: PackedByteArray, is_keyframe: bool) -> void:
 	var from := multiplayer.get_remote_sender_id()
-	if from == 0 or from == multiplayer.get_unique_id():
-		return
+	if from == 0 or from == multiplayer.get_unique_id() or not lan.is_registered_peer(from):
+		return      # pair jamais inscrit (PIN/auth moteur non faite) : pas de contenu de fenêtre usurpé
 	if bytes.is_empty():
 		return
 	# Une version déjà appliquée (ou plus ancienne, reçue en retard via le
@@ -669,7 +669,7 @@ func _ack_window_versions(versions: Dictionary) -> void:
 	if lan.window_share_restricted():
 		return      # vue des fenêtres coupée (session par code d'invitation non approuvée)
 	var from := multiplayer.get_remote_sender_id()
-	if from == 0 or from == multiplayer.get_unique_id():
+	if from == 0 or from == multiplayer.get_unique_id() or not lan.is_registered_peer(from):
 		return
 	# Max par fenêtre : un ACK reçu en retard ne doit pas régresser l'écart.
 	var cur: Dictionary = _last_acked_version.get(from, {})
@@ -1025,7 +1025,7 @@ func _sync_window_pointer(wid: int, inside: bool, captured: bool, x: float, y: f
 	if lan.window_share_restricted():
 		return      # vue des fenêtres coupée (session par code d'invitation non approuvée)
 	var from := multiplayer.get_remote_sender_id()
-	if from == 0 or from == multiplayer.get_unique_id():
+	if from == 0 or from == multiplayer.get_unique_id() or not lan.is_registered_peer(from):
 		return
 	if wid < 0:
 		return
@@ -1053,7 +1053,7 @@ func _sync_window_cursor_image(wid: int, serial: int, hidden: bool, hx: int, hy:
 	if lan.window_share_restricted():
 		return      # vue des fenêtres coupée (session par code d'invitation non approuvée)
 	var from := multiplayer.get_remote_sender_id()
-	if from == 0 or from == multiplayer.get_unique_id():
+	if from == 0 or from == multiplayer.get_unique_id() or not lan.is_registered_peer(from):
 		return
 	if wid < 0:
 		return

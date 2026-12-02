@@ -321,6 +321,10 @@ func _rc_request(wid: Variant) -> void:
 func _on_request(from: int, wid: Variant) -> void:
 	if not (wid is int) or from <= 0 or lan == null or lan.window_share_restricted():
 		return
+	# Un pair jamais inscrit (PIN non validé / auth moteur non faite) ne doit jamais pouvoir demander le contrôle :
+	# tout le reste (pointeur, boutons, touches) exige has_control(), qui ne devient vrai qu'après cette demande.
+	if not lan.is_registered_peer(from):
+		return
 	# Fenêtre partagée, joueur qui n'a pas déjà la main ni de demande en attente. Une boîte de dialogue à la fois :
 	# les demandes suivantes attendent leur tour.
 	if not _is_shared(wid) or has_control(wid, from):

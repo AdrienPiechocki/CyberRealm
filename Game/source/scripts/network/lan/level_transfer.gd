@@ -546,7 +546,9 @@ func _poll_pending_scene_loads() -> void:
 			lan._lan_log("avatar[%d]: decode failed (null scene)" % peer_id)
 			continue
 		lan._lan_log("avatar[%d]: decoded (%d KB)" % [peer_id, lan.players._avatar_blobs.get(peer_id, PackedByteArray()).size() / 1024])
-		if lan.online_restricted() and not LanManager.SessionModule.avatar_scene_safe(loaded):
+		# Contrôle dans TOUS les modes (pas seulement en ligne) : un pair LAN authentifié par PIN n'est pas
+		# plus digne de confiance qu'un pair en ligne — le PIN peut fuiter, être vu, ou son porteur être malveillant.
+		if not LanManager.SessionModule.avatar_scene_safe(loaded):
 			lan._lan_log("avatar[%d]: REFUSÉ (scripts / ressources actives) — avatar par défaut" % peer_id)
 			lan.players._avatar_blobs.erase(peer_id)
 			lan.players._finish_avatar_decode(peer_id)

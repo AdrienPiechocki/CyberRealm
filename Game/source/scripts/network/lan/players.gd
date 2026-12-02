@@ -276,7 +276,9 @@ func _spawn_player(peer_id: int, pname: String, color: Color) -> void:
 			f.store_buffer(_avatar_blobs[peer_id])
 			f.close()
 			var loaded: PackedScene = ResourceLoader.load(tmp, "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
-			if loaded != null and lan.online_restricted() and not LanManager.SessionModule.avatar_scene_safe(loaded):
+			# Contrôle dans TOUS les modes (pas seulement en ligne) : un pair LAN authentifié par PIN n'est pas
+			# plus digne de confiance qu'un pair en ligne — le PIN peut fuiter, être vu, ou son porteur être malveillant.
+			if loaded != null and not LanManager.SessionModule.avatar_scene_safe(loaded):
 				loaded = null       # avatar d'un autre joueur contenant du code : on garde l'avatar par défaut
 			if loaded != null:
 				scene = loaded
@@ -774,6 +776,10 @@ func _avatar_send_blob(from_id: int, blob: PackedByteArray) -> void:
 func _sync_player_transform(pos: Vector3, yaw: float, pitch: float) -> void:
 	var from := multiplayer.get_remote_sender_id()
 	if from == 0:
+		return
+	# Hôte : un pair jamais inscrit (PIN non validé / auth moteur non faite) ne doit pas pouvoir faire enregistrer
+	# une position — peer_position()/peer_within() s'en servent ailleurs pour autoriser des actions (interaction).
+	if lan.is_host and not lan.is_registered_peer(from):
 		return
 	# Avant le test d'avatar : le serveur dédié n'a pas d'avatars mais valide les distances (peer_within).
 	lan.note_peer_position(from, pos)

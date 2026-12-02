@@ -185,6 +185,9 @@ func _remove(owner: int, wid: int, key: String) -> void:
 func _accept(from: int, owner: Variant, wid: Variant) -> bool:
 	if from <= 0 or lan == null or lan.window_share_restricted() or not (owner is int) or not (wid is int):
 		return false
+	# Pair jamais inscrit (PIN/auth moteur non faite) : aucun trait, effacement ni "clear" en son nom.
+	if lan.has_method("is_registered_peer") and not lan.is_registered_peer(from):
+		return false
 	var now := Time.get_ticks_msec()
 	var b: Dictionary = _budget.get(from, {"t": now, "n": 0})
 	if now - int(b["t"]) >= 1000:

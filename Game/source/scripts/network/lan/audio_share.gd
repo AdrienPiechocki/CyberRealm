@@ -42,6 +42,9 @@ func _sync_window_audio(wid: Variant, bytes: Variant) -> void:
 	var from := multiplayer.get_remote_sender_id()
 	if from == 0 or from == multiplayer.get_unique_id() or (bytes as PackedByteArray).size() > MAX_PACKET:
 		return
+	# Pair jamais inscrit (PIN/auth moteur non faite) : aucun octet ne doit atteindre le décodeur OPUS en son nom.
+	if lan.has_method("is_registered_peer") and not lan.is_registered_peer(from):
+		return
 	if lan.compositor == null:
 		return
 	var frames: PackedVector2Array = lan.compositor.audio_decode_window("%d:%d" % [from, wid], bytes)

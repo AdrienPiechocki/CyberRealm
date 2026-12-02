@@ -23,6 +23,8 @@ class FakeLan extends Node:
 	func is_session_active() -> bool: return true
 	func online_restricted() -> bool: return false
 	func window_share_restricted() -> bool: return false
+	# Ce test porte sur la file de demandes/sièges, pas sur l'inscription (PIN/auth) : tout pair est accepté.
+	func is_registered_peer(_p: int) -> bool: return true
 
 class FakeWin3D extends Node:
 	var quads: Dictionary = {}

@@ -175,6 +175,12 @@ func _net_interact(target_path: String, from_peer: int) -> void:
 func _apply_net_interact(sender: int, target_path: String, from_peer: int) -> void:
 	if sender == 0 or sender != from_peer:
 		return
+	# Hôte : un pair jamais inscrit (PIN non validé / auth moteur non faite) ne doit interagir avec rien —
+	# sans ce test un attaquant qui n'envoie jamais le PIN peut déclencher interact() sur n'importe quel objet.
+	if lan != null and is_instance_valid(lan) and bool(lan.get("is_host")) and lan.has_method("is_registered_peer") \
+			and not lan.is_registered_peer(sender):
+		push_warning("Interactor: interaction from unregistered peer %d rejected" % sender)
+		return
 	var now := Time.get_ticks_msec()
 	if now - int(_net_last_msec.get(sender, -NET_RATE_LIMIT_MSEC)) < NET_RATE_LIMIT_MSEC:
 		return

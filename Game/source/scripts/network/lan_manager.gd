@@ -631,6 +631,12 @@ func peer_within(peer: int, pos: Vector3, radius: float) -> bool:
 func in_dedicated_session() -> bool:
 	return dedicated or session_dedicated
 
+## Hôte : le pair a-t-il complété l'inscription (PIN validé en LAN, ou authentification moteur en ligne) ?
+## À utiliser pour toute action réseau qui a un effet sur le monde ou les autres joueurs (interaction, position…) —
+## un pair connecté au niveau ENet mais jamais inscrit ne doit rien pouvoir déclencher.
+func is_registered_peer(peer: int) -> bool:
+	return peer > 0 and _players.has(peer) and not session._pending_auth.has(peer)
+
 ## true en mode online (serveur ou client) : partage de fichiers coupé, avatars sans code.
 func online_restricted() -> bool:
 	return online or session_online or (invite_session() and not invite_trusted)

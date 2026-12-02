@@ -553,6 +553,10 @@ func _apply_contact(sender: int, ip: String, pubkey: String, fingerprint: String
 		host_keys: PackedStringArray = PackedStringArray()) -> void:
 	if sender == 0 or sender == multiplayer.get_unique_id() or ip.is_empty():
 		return
+	# Pair jamais inscrit (PIN/auth moteur non faite) : ni le contact ni la réponse (notre IP + notre clé ssh
+	# publique) ne doivent lui être donnés — et sans entrée dans _contacts, _apply_offer le rejettera aussi.
+	if lan != null and lan.has_method("is_registered_peer") and not lan.is_registered_peer(sender):
+		return
 	_contacts[sender] = {"ip": ip, "pubkey": pubkey, "fp": fingerprint,
 		"host_keys": sanitize_host_keys(host_keys)}
 	# Réponse une seule fois par session : complète le maillage sans boucle.

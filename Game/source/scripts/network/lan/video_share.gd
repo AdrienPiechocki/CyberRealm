@@ -394,8 +394,8 @@ func _sync_video_config(wid: int, codec: String, width: int, height: int) -> voi
 	if lan.window_share_restricted():
 		return      # vue des fenêtres coupée (session par code d'invitation non approuvée)
 	var from := multiplayer.get_remote_sender_id()
-	if from == 0 or from == multiplayer.get_unique_id():
-		return
+	if from == 0 or from == multiplayer.get_unique_id() or not lan.is_registered_peer(from):
+		return      # pair jamais inscrit : pas de décodeur vidéo créé en son nom
 	if (codec != "h264" and codec != "av1") or width <= 0 or height <= 0:
 		return
 	if lan.compositor == null or not lan.compositor.has_method("video_decoder_configure"):
@@ -425,7 +425,7 @@ func _video_need_keyframe(wid: int) -> void:
 	if lan.window_share_restricted():
 		return      # vue des fenêtres coupée (session par code d'invitation non approuvée)
 	var from := multiplayer.get_remote_sender_id()
-	if from == 0 or from == multiplayer.get_unique_id():
+	if from == 0 or from == multiplayer.get_unique_id() or not lan.is_registered_peer(from):
 		return
 	if _video_mode and lan.compositor != null and lan.compositor.has_method("video_share_request_keyframe"):
 		lan.compositor.video_share_request_keyframe(wid)
@@ -437,7 +437,7 @@ func _ack_video_seq(seqs: Dictionary) -> void:
 	if lan.window_share_restricted():
 		return      # vue des fenêtres coupée (session par code d'invitation non approuvée)
 	var from := multiplayer.get_remote_sender_id()
-	if from == 0 or from == multiplayer.get_unique_id():
+	if from == 0 or from == multiplayer.get_unique_id() or not lan.is_registered_peer(from):
 		return
 	var cur: Dictionary = _video_acked.get(from, {})
 	for wid in seqs:
@@ -502,8 +502,8 @@ func _note_video_acked(pid: int, wid: int, seq: int, now: int) -> void:
 # après une keyframe du canal 4) ne doit jamais régresser l'affichage.
 func _receive_video_frame(wid: int, seq: int, index: int, total: int, t_cap: int, bytes: PackedByteArray, keyframe: bool) -> void:
 	var from := multiplayer.get_remote_sender_id()
-	if from == 0 or from == multiplayer.get_unique_id():
-		return
+	if from == 0 or from == multiplayer.get_unique_id() or not lan.is_registered_peer(from):
+		return      # pair jamais inscrit : aucun octet ne doit atteindre le décodeur vidéo natif en son nom
 	if wid < 0 or seq < 0 or total < 1 or bytes.is_empty():
 		return
 	if lan.compositor == null or not lan.compositor.has_method("video_decoder_feed"):
