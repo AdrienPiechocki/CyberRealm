@@ -36,6 +36,13 @@ if [[ ! -x "$GAME" ]]; then
     exit 1
 fi
 
+# Installation paquet (packaging/install.sh) dont wlroots 0.19 a dû être
+# construit depuis les sources (pas de paquet système) : son chemin lib n'est
+# pas dans le loader par défaut. Absent dans une installation développeur
+# classique (wlroots vient alors d'un paquet système ou de l'AUR) : no-op.
+WLROOTS_ENV="$(dirname "$(readlink -f "$GAME")")/../../env.d/wlroots.env"
+[[ -f "$WLROOTS_ENV" ]] && . "$WLROOTS_ENV" && export LD_LIBRARY_PATH
+
 # Le layer Vulkan LSFGVK (Lossless Scaling Frame Generation) est un layer
 # *implicit* : le loader Vulkan le charge dans tout process qui appelle
 # vkCreateInstance. Avec ce binaire il abort sur « free(): invalid size » en

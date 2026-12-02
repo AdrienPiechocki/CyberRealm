@@ -1,0 +1,67 @@
+name: Release
+
+# Builds a pre-built CyberRealm release (game export + GDExtension + custom
+# xdg-desktop-portal-wlr) on a tag push and publishes it to GitHub Releases
+# as a tarball that installs without cloning the repo (packaging/install.sh).
+#
+# Runs on Arch Linux (install.sh's primary tested path: wlroots 0.19 from
+# the AUR, pacman for everything else). The resulting binary is a portable
+# x86_64 ELF, not an Arch package — packaging/install.sh installs the
+# RUNTIME dependencies for Arch, Debian/Ubuntu and Fedora/RHEL alike, so one
+# build here covers all three.
+#
+# First real run of this workflow will likely need iteration (build timings,
+# headless export quirks, GPU-less CI runner) — nothing here has been
+# exercised on actual GitHub infrastructure yet.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: System update + base tools
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm git sudo zstd
+
+      - name: Non-root build user (makepkg refuses root)
+        run: |
+          useradd -m builder
+          echo "builder ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Hand the checkout to the build user
+        run: chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: Build (install.sh — GDExtension, custom portal, export template, game export)
+        run: >
+          sudo -u builder -H env HOME=/home/builder bash -c
+          'cd "$GITHUB_WORKSPACE" &&
+           ./install.sh --yes --no-firewall --no-kwin --no-gnome-ext --no-hyprland'
+        env:
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+
+      - name: Package
+        run: |
+          sudo -u builder -H env HOME=/home/builder bash -c \
+            "cd '$GITHUB_WORKSPACE' && ./package.sh '${{ github.ref_name }}'"
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.tar.zst
+          generate_release_notes: true

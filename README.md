@@ -492,6 +492,28 @@ the first run should be done with an `ssh` session open as a safety net. See
 If you'd rather build manually, `scons target=template_debug platform=linux`
 builds the GDExtension and `godot --headless --path Game/source --export-release Linux Game/build/CyberRealm.x86_64` exports the game.
 
+### Pre-built releases (no cloning)
+
+For installing on another machine without the whole dev toolchain, grab a
+pre-built tarball from the project's **Releases** page instead of cloning:
+
+```bash
+tar --zstd -xf cyberrealm-*-linux-x86_64.tar.zst
+cd cyberrealm-*-linux-x86_64
+./install.sh
+```
+
+It contains the already-exported game, the GDExtension and the custom
+`xdg-desktop-portal-wlr` build — `install.sh` there only installs *runtime*
+dependencies (no `scons`, no Godot editor, no compiling the game) and sets
+up the same `.desktop` launcher and `CyberRealm (KMS)` session entry as
+above. See `packaging/README.md` for details. One thing may still build
+from source on your machine: `wlroots 0.19`, which most distros don't
+package (AUR on Arch, meson/ninja elsewhere).
+
+These releases are built by `package.sh` (from an already-built checkout —
+see `.github/workflows/release.yml`, which runs it in CI on every `v*` tag).
+
 ## Running
 
 Launch the game (from Plasma or any launcher):
