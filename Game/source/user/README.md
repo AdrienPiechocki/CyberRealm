@@ -1,5 +1,20 @@
 # Customization
 
+## Without cloning the repo (release users)
+
+You do **not** need to clone the repository or compile anything. Download the
+**creator kit** (`cyberrealm-creator-kit-*.tar.zst`) from the release page,
+extract it, open it in the stock Godot 4.7.2 editor, and work under
+`res://user/` as described below. Then run `./export_user_pack.sh <name>`:
+it writes `~/.config/cyberrealm/user/<name>.pck`. The installed game mounts
+every `.pck` / `.zip` of that folder (`$XDG_CONFIG_HOME/cyberrealm/user/`) at
+startup, so your levels, avatars, assets and scripts behave exactly as if they
+lived in `res://user/`. A pack can add files but never replace the game's own.
+Remove the pack to go back to the default content.
+
+(Clone users: the same works, or simply keep your files in `Game/source/user/`
+and run `./install.sh`.)
+
 This folder is reserved for **your** assets, **your** level and **your**
 avatar. Everything here is ignored by git and overrides the game's default
 content at startup.

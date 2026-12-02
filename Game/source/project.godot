@@ -17,6 +17,7 @@ run/max_fps=60
 
 [autoload]
 
+UserPacks="*res://scripts/user_packs.gd"
 UITheme="*res://scripts/ui/ui_theme.gd"
 DisplayFit="*res://scripts/display_fit.gd"
 KmsCursor="*res://scripts/kms_cursor.gd"

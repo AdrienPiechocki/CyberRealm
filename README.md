@@ -398,7 +398,7 @@ transfer.
 │   │   ├── avatar.gd             avatar interpolation/transparency
 │   │   ├── level_baker.gd        bakes the level into a self-contained blob
 │   │   └── ...                   windows_3d, focus_mode, layers, pins, menus
-│   └── user/                     YOUR custom level & assets (overrides default)
+│   └── user/                     YOUR custom level & assets (overrides default)  (release users: packs in ~/.config/cyberrealm/user/)
 ├── compositors/
 │   ├── ingame/           GDExtension C++ module — the embedded compositor
 │   │   ├── wlr_compositor.cpp    the Wayland compositor as a Godot Node

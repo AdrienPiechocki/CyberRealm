@@ -61,4 +61,37 @@ log "archiving -> $ARCHIVE"
 tar -C "$DIST_DIR" --zstd -cf "$ARCHIVE" "$NAME"
 rm -rf "$STAGE_DIR"
 
+# Creator kit: the Godot project (tracked sources only, ~20 MB) + the release
+# GDExtension, so a release user can open it in the stock Godot editor, build
+# a level/avatar under user/ and run ./export_user_pack.sh — no clone, no
+# compilation. The game mounts the resulting pack from ~/.config/cyberrealm/user/.
+KIT_NAME="cyberrealm-creator-kit-${VERSION}"
+KIT_STAGE="$DIST_DIR/$KIT_NAME"
+rm -rf "$KIT_STAGE"
+mkdir -p "$KIT_STAGE"
+git archive HEAD Game/source | tar -x -C "$KIT_STAGE" --strip-components=2
+cp -f Game/build/libwaylandgodot.linux.template_release.x86_64.so "$KIT_STAGE/bin/"
+# The editor loads the debug entry too: same library is fine for a creator.
+cp -f Game/build/libwaylandgodot.linux.template_release.x86_64.so \
+    "$KIT_STAGE/bin/libwaylandgodot.linux.template_debug.x86_64.so"
+cat > "$KIT_STAGE/README-CREATOR.md" <<'KIT'
+# CyberRealm creator kit
+
+Make your own 3D world or avatar with the release game — no clone, no build.
+
+1. Install the stock **Godot 4.7.2** editor.
+2. Open this folder as a project (`project.godot`).
+3. Put your assets and scenes under `res://user/` — see `user/README.md`.
+4. Run `./export_user_pack.sh my-world`: it writes
+   `~/.config/cyberrealm/user/my-world.pck`.
+5. Start CyberRealm: the pack is mounted automatically and your level shows
+   up in **pause menu → World**.
+
+Delete the `.pck` from `~/.config/cyberrealm/user/` to remove it.
+KIT
+KIT_ARCHIVE="$DIST_DIR/$KIT_NAME.tar.zst"
+tar -C "$DIST_DIR" --zstd -cf "$KIT_ARCHIVE" "$KIT_NAME"
+rm -rf "$KIT_STAGE"
+log "creator kit -> $KIT_ARCHIVE"
+
 log "done — $(du -h "$ARCHIVE" | cut -f1)  $ARCHIVE"
