@@ -58,6 +58,7 @@ var _pending_pin: Dictionary = {} # window_id -> true : à épingler dès la pre
 var _session: Array = []       # [{pid, cmd, bin, app_id}] : apps ouvertes (dernière écriture / session précédente)
 var _frozen := false           # le jeu quitte : la liste de session n'est plus reconstruite
 var _expected: Dictionary = {} # app_id -> [uid…] : entrées des fenêtres des apps relancées par la reprise de session
+var _rematch: Dictionary = {}  # window_id -> {"uid", "title"} : fenêtres reprenant une place, titre pas encore confirmé
 var _expect_left := 0.0        # secondes restantes pendant lesquelles _expected est valable
 var _dirty := false
 var _save_cd := 0.0
@@ -75,6 +76,7 @@ func _process(delta: float) -> void:
 		_expect_left -= delta
 		if _expect_left <= 0.0:
 			_expected.clear()        # apps relancées qui n'ont pas rouvert toutes leurs fenêtres : tant pis
+			_rematch.clear()
 	_poll_cd -= delta
 	if _poll_cd <= 0.0:
 		_poll_cd = POLL_INTERVAL
@@ -125,12 +127,50 @@ func on_window_created(id: int, _quad: Node) -> void:
 	else:
 		entry = entries[idx]
 		_apply(id, entry)
+		_rematch[id] = {"uid": entry["uid"], "title": String(entry.get("title", ""))}
 	_consumed[entry["uid"]] = true
 	_live[id] = {"key": key, "uid": entry["uid"]}
 	_resolve_launch(id)
 	_mark_dirty()
 
+## Une app qui rouvre plusieurs fenêtres (Firefox) les crée avec un titre générique : l'attribution des places s'est
+## faite au hasard. Quand le vrai titre arrive (onglets restaurés) et correspond à la place d'une AUTRE fenêtre
+## encore non confirmée, les deux fenêtres échangent leur place.
+func on_window_title_changed(id: int, title: String) -> void:
+	if not _rematch.has(id) or not _live.has(id):
+		return
+	var mine: Dictionary = _rematch[id]
+	if String(mine["title"]) == title:
+		_rematch.erase(id)       # déjà à sa place
+		return
+	var app_id := String(win3d.window_app_ids.get(id, ""))
+	for other in _rematch.keys():
+		if other == id or String(win3d.window_app_ids.get(other, "")) != app_id:
+			continue
+		var theirs: Dictionary = _rematch[other]
+		if String(theirs["title"]) != title:
+			continue
+		var key := String(_live[id]["key"])
+		var e_me := _find(key, String(mine["uid"]))
+		var e_other := _find(String(_live[other]["key"]), String(theirs["uid"]))
+		if e_me.is_empty() or e_other.is_empty():
+			return
+		_apply_placement(id, e_other)
+		_apply_placement(other, e_me)
+		_live[id]["uid"] = theirs["uid"]
+		_live[other]["uid"] = mine["uid"]
+		_rematch.erase(id)       # confirmée ; l'autre attend son propre titre
+		_rematch[other] = {"uid": mine["uid"], "title": String(mine["title"])}
+		_mark_dirty()
+		return
+
+func _apply_placement(id: int, entry: Dictionary) -> void:
+	var xform: Variant = array_to_transform(entry.get("transform", []))
+	if xform != null:
+		win3d.apply_saved_layout(id, xform, array_to_vec2(entry.get("size", [])), bool(entry.get("user_sized", false)))
+
 func on_window_unmapped(id: int) -> void:
+	_rematch.erase(id)
 	if _live.has(id):
 		_snapshot(id)
 		if not _frozen:

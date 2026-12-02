@@ -35,6 +35,7 @@
 #include <sys/stat.h>
 #include <sys/prctl.h>
 #include <dirent.h>
+#include <map>
 #include <poll.h>
 #include <linux/dma-buf.h>
 
@@ -2280,6 +2281,94 @@ bool WlrCompositor::wait_apps_exit(const std::vector<pid_t> &pids, int timeout_m
     return !any_alive(pids);
 }
 
+// Vrai si le processus tient un `.parentlock` ouvert : profil Mozilla en cours d'utilisation.
+static bool holds_mozilla_parentlock(pid_t pid) {
+    std::string dir = "/proc/" + std::to_string(pid) + "/fd";
+    DIR *d = opendir(dir.c_str());
+    if (!d) {
+        return false;
+    }
+    bool found = false;
+    while (struct dirent *e = readdir(d)) {
+        char buf[512];
+        ssize_t n = readlink((dir + "/" + e->d_name).c_str(), buf, sizeof(buf) - 1);
+        if (n <= 0) {
+            continue;
+        }
+        buf[n] = 0;
+        std::string t(buf);
+        static const std::string suffix = "/.parentlock";
+        if (t.size() >= suffix.size() && t.compare(t.size() - suffix.size(), suffix.size(), suffix) == 0) {
+            found = true;
+            break;
+        }
+    }
+    closedir(d);
+    return found;
+}
+
+// Demande à l'instance Mozilla `pid` de quitter par sa commande officielle
+// `firefox --quit` (même environnement que l'instance, pour joindre son service
+// distant sur le bus D-Bus du jeu). C'est le « Quitter » du menu : toutes les
+// fenêtres ouvertes restent dans la session enregistrée.
+static bool request_mozilla_quit(pid_t pid) {
+    auto read_nul_list = [](const std::string &path) {
+        std::vector<std::string> out;
+        std::ifstream f(path, std::ios::binary);
+        std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        size_t start = 0;
+        while (start < all.size()) {
+            size_t end = all.find('\0', start);
+            if (end == std::string::npos) {
+                end = all.size();
+            }
+            out.push_back(all.substr(start, end - start));
+            start = end + 1;
+        }
+        return out;
+    };
+    std::string base = "/proc/" + std::to_string(pid);
+    std::vector<std::string> argv = read_nul_list(base + "/cmdline");
+    std::vector<std::string> env = read_nul_list(base + "/environ");
+    if (argv.empty() || argv[0].empty()) {
+        return false;
+    }
+    std::vector<std::string> args = {argv[0]};
+    for (size_t i = 1; i + 1 < argv.size() + 1 && i < argv.size(); ++i) {
+        if (argv[i] == "-P" || argv[i] == "--profile") {
+            args.push_back(argv[i]);
+            if (i + 1 < argv.size()) {
+                args.push_back(argv[++i]);
+            }
+        }
+    }
+    args.push_back("--quit");
+    pid_t child = fork();
+    if (child < 0) {
+        return false;
+    }
+    if (child == 0) {
+        clearenv();
+        for (auto &e : env) {
+            putenv(strdup(e.c_str()));
+        }
+        std::vector<char *> av;
+        for (auto &a : args) {
+            av.push_back(const_cast<char *>(a.c_str()));
+        }
+        av.push_back(nullptr);
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            dup2(devnull, 0);
+            dup2(devnull, 1);
+            dup2(devnull, 2);
+        }
+        execv(av[0], av.data());
+        _exit(127);
+    }
+    return true;
+}
+
 void WlrCompositor::terminate_window_apps(int timeout_ms) {
     // Depuis le destructeur : ne plus servir le protocole (les callbacks
     // émettraient des signaux vers un objet Godot à demi détruit).
@@ -2288,9 +2377,14 @@ void WlrCompositor::terminate_window_apps(int timeout_ms) {
     }
     std::vector<pid_t> apps;
     std::vector<int> ids;
+    std::map<pid_t, int> windows_per_pid;
     pid_t self_pid = getpid();
     for (auto &pair : windows) {
         WindowState &ws = pair.second;
+        pid_t wpid = ws.xwayland ? (pid_t)get_window_pid(pair.first) : ws.pid;
+        if (wpid > 0) {
+            windows_per_pid[wpid]++;
+        }
         ids.push_back(pair.first);
         // X11 : PID réel de l'app (le client Wayland est le satellite, qui
         // doit rester en vie tant que les apps X11 se ferment).
@@ -2312,8 +2406,40 @@ void WlrCompositor::terminate_window_apps(int timeout_ms) {
     //    propose ensuite de restaurer). SIGTERM, lui, fait quitter Firefox
     //    comme après un crash.
     UtilityFunctions::print("waylandgodot: closing ", (int)apps.size(), " app(s) cleanly...");
+    //    Exception : une app Mozilla (Firefox…) à plusieurs fenêtres. Fermées
+    //    une à une (ou tuée par SIGTERM), ses fenêtres passent dans les
+    //    « fenêtres fermées » de sa session : seule la dernière revenait. On
+    //    lui demande donc de quitter d'un coup (`firefox --quit`, comme
+    //    « Quitter » du menu), qui garde toutes ses fenêtres ouvertes.
+    std::vector<pid_t> moz_pids;
     for (int id : ids) {
+        auto it = windows.find(id);
+        if (it == windows.end()) {
+            continue;
+        }
+        WindowState &ws = it->second;
+        pid_t wpid = ws.xwayland ? (pid_t)get_window_pid(id) : ws.pid;
+        if (wpid > 0 && windows_per_pid[wpid] > 1 && holds_mozilla_parentlock(wpid)) {
+            if (std::find(moz_pids.begin(), moz_pids.end(), wpid) == moz_pids.end()) {
+                moz_pids.push_back(wpid);
+            }
+            continue;
+        }
         close_window(id);
+    }
+    for (pid_t pid : moz_pids) {
+        bool sent = request_mozilla_quit(pid);
+        UtilityFunctions::print("waylandgodot: app Mozilla à plusieurs fenêtres (pid ", (int)pid,
+            ") : arrêt par --quit ", sent ? "demandé" : "impossible");
+        if (!sent) {
+            // Repli : fermeture fenêtre par fenêtre comme les autres apps.
+            for (int id : ids) {
+                auto it = windows.find(id);
+                if (it != windows.end() && (it->second.xwayland ? (pid_t)get_window_pid(id) : it->second.pid) == pid) {
+                    close_window(id);
+                }
+            }
+        }
     }
     bool done = wait_apps_exit(apps, timeout_ms / 2);
     // 2. Apps restées ouvertes (dialogue « enregistrer ? », app qui ne quitte

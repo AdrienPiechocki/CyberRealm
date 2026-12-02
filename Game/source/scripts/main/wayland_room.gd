@@ -614,6 +614,7 @@ func _ready() -> void:
 	capture_privacy.keyboard = keyboard
 	capture_privacy.hide_keyboard = pause_menu.is_osk_hidden_from_capture
 	win3d.window_created.connect(window_layouts.on_window_created)
+	compositor.window_title_changed.connect(window_layouts.on_window_title_changed)
 	compositor.window_texture_updated.connect(window_layouts.on_window_texture_updated)
 
 	compositor.window_mapped.connect(_on_window_mapped)
