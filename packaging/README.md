@@ -31,6 +31,15 @@ One thing may still get built from source on your machine: **wlroots
 AUR; elsewhere, from source with meson/ninja. That's wlroots only — not
 CyberRealm itself.
 
+## Your own world or avatar
+
+Download `cyberrealm-creator-kit-*.tar.zst` from the same Releases page, open
+it in the stock Godot 4.7.2 editor, build your level/avatar under `res://user/`,
+then run `./export_user_pack.sh <name>`. The pack lands in
+`~/.config/cyberrealm/user/` and the game mounts it at startup — no cloning, no
+compiling. Details: `user/README.md` in the kit (`Game/source/user/README.md`
+in the repo).
+
 ## Uninstall
 
 ```sh

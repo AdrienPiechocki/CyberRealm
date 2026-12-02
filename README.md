@@ -522,6 +522,15 @@ see `packaging/aur/README.md`). The sources for all three are in
 `packaging/aur/`, `packaging/deb/` and `packaging/rpm/` — see their
 READMEs.
 
+#### Your own world or avatar
+
+Download `cyberrealm-creator-kit-*.tar.zst` from the same Releases page, open
+it in the stock Godot 4.7.2 editor, build your level/avatar under `res://user/`,
+then run `./export_user_pack.sh <name>`. The pack lands in
+`~/.config/cyberrealm/user/` and the game mounts it at startup — no cloning, no
+compiling. Details: `user/README.md` in the kit (`Game/source/user/README.md`
+in the repo).
+
 ## Running
 
 Launch the game (from Plasma or any launcher):

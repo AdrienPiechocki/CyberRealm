@@ -12,6 +12,13 @@ startup, so your levels, avatars, assets and scripts behave exactly as if they
 lived in `res://user/`. A pack can add files but never replace the game's own.
 Remove the pack to go back to the default content.
 
+**Workflow in short**: edit in the editor → `./export_user_pack.sh <name>` →
+restart the game (packs are read at startup only). Re-running the script with
+the same name replaces the pack. Keep your sources in the creator kit folder
+(the pack only contains the exported result): back it up like any project.
+Use one pack per world/avatar if you want to enable them separately — just
+move a `.pck` out of the folder to disable it.
+
 (Clone users: the same works, or simply keep your files in `Game/source/user/`
 and run `./install.sh`.)
 
@@ -22,8 +29,8 @@ content at startup.
 ## Creating your level
 
 1. Put your assets (`.glb`, `.fbx`, `.png`, …) into `res://user/assets/`.
-2. Open the project in the Godot 4.7 editor: assets are imported
-   automatically.
+2. Open the project (creator kit or clone) in the Godot 4.7.2 editor: assets
+   are imported automatically.
 3. Create your scene in its own folder, `res://user/Levels/<Name>/`:
    - either copy `res://scenes/level.tscn` to
      `res://user/Levels/<Name>/level.tscn` and edit it (move the walls, add
@@ -390,7 +397,8 @@ Pick **Default** in the pause menu's **World** page.
 
 ## Back to the default avatar
 
-Delete (or rename) `res://user/avatar.tscn`. The game then uses the default
+Delete (or rename) `res://user/avatar.tscn` and re-export the pack (or remove
+the pack from `~/.config/cyberrealm/user/`). The game then uses the default
 capsule + helmet (`res://scenes/avatar.tscn`).
 
 ## Sending files to another player (drag & drop)
