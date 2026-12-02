@@ -922,6 +922,10 @@ func _process(delta: float) -> void:
 			_prog_hide_at_msec = 0
 	# Poll stick/d-pad pour navigation UI continue dans le modal.
 	if _modal_root != null and _modal_root.visible:
+		# Imposée à chaque image tant que le modal est ouvert et sans réponse : la souris doit rester libre quoi que
+		# fasse par ailleurs le reste du jeu (fermeture du clavier virtuel, du menu fenêtre… qui recapturent sinon).
+		if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		var action := ""
 		if Input.is_joy_button_pressed(0, JOY_BUTTON_DPAD_UP):
 			action = "ui_up"
@@ -1010,11 +1014,18 @@ func _build_ui() -> void:
 	_modal_root.visible = false
 	layer.add_child(_modal_root)
 
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal_root.add_child(dim)
+
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_modal_root.add_child(center)
 
 	var panel := PanelContainer.new()
+	panel.set_meta("ui_class", "pm-dialog")
 	center.add_child(panel)
 
 	var margin := MarginContainer.new()
@@ -1023,20 +1034,25 @@ func _build_ui() -> void:
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 14)
+	vbox.custom_minimum_size = Vector2(460, 0)
 	margin.add_child(vbox)
 
 	_modal_title = Label.new()
 	_modal_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_modal_title.set_meta("ui_class", "title")
+	_modal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(_modal_title)
 
 	_modal_files = Label.new()
 	_modal_files.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_modal_files.set_meta("ui_class", "hint")
 	_modal_files.add_theme_font_size_override("font_size", 13)
 	vbox.add_child(_modal_files)
 
 	_modal_fp = Label.new()
 	_modal_fp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_modal_fp.set_meta("ui_class", "hint")
 	_modal_fp.add_theme_font_size_override("font_size", 12)
 	vbox.add_child(_modal_fp)
 
@@ -1045,7 +1061,9 @@ func _build_ui() -> void:
 	grid.add_theme_constant_override("h_separation", 12)
 	vbox.add_child(grid)
 
-	grid.add_child(_make_form_label("Your username (SSH)"))
+	var user_label := _make_form_label("Your username (SSH)")
+	user_label.set_meta("ui_class", "hint")
+	grid.add_child(user_label)
 	_user_edit = LineEdit.new()
 	_user_edit.custom_minimum_size = Vector2(220, 0)
 	_user_edit.text = OS.get_environment("USER")
@@ -1059,13 +1077,23 @@ func _build_ui() -> void:
 
 	var refuse := Button.new()
 	refuse.text = "Decline"
+	refuse.custom_minimum_size = Vector2(0, 42)
+	refuse.set_meta("ui_class", "action-button")
 	refuse.pressed.connect(func() -> void: _refuse_offer())
 	buttons.add_child(refuse)
 
 	var accept := Button.new()
 	accept.text = "Accept"
+	accept.custom_minimum_size = Vector2(0, 42)
+	accept.set_meta("ui_class", "warning-button")    # installe une clé SSH d'un autre joueur : l'action conséquente
 	accept.pressed.connect(func() -> void: _accept_offer())
 	buttons.add_child(accept)
+
+	_modal_root.theme = UITheme.theme
+	UITheme.apply_css(_modal_root)
+	UITheme.stylesheet_reloaded.connect(func() -> void:
+		_modal_root.theme = UITheme.theme
+		UITheme.apply_css(_modal_root))
 
 	# Panneau de progression non-modal (bas de l'écran), partagé par les deux
 	# rôles (expéditeur / destinataire).
