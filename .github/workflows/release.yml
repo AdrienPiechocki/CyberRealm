@@ -3,11 +3,12 @@ name: Release
 # Builds a pre-built CyberRealm release (game export + GDExtension + custom
 # xdg-desktop-portal-wlr) on a tag push and publishes it to GitHub Releases:
 # a generic tarball that installs without cloning the repo
-# (packaging/install.sh), plus a .deb and a .rpm built from that same
-# tarball (packaging/deb/, packaging/rpm/). The AUR package
-# (packaging/aur/) is NOT published here — the AUR is a separate git
-# remote, not a GitHub release asset; bump its pkgver and push it by hand
-# (see packaging/aur/README.md).
+# (packaging/install.sh), a .deb and a .rpm built from that same tarball
+# (packaging/deb/, packaging/rpm/), and a small PKGBUILD bundle
+# (packaging/aur/bundle.sh) for people who want a real Arch package without
+# cloning the repo either. This project isn't published to the actual
+# AUR (a separate git remote, not a GitHub release asset) — that stays a
+# manual, by-hand push (see packaging/aur/README.md).
 #
 # The "build" job runs on Arch Linux (install.sh's primary tested path:
 # wlroots 0.19 from the AUR, pacman for everything else) and produces the
@@ -66,6 +67,12 @@ jobs:
           sudo -u builder -H env HOME=/home/builder bash -c \
             "cd '$GITHUB_WORKSPACE' && ./package.sh '${{ github.ref_name }}'"
 
+      - name: Bundle the PKGBUILD (packaging/aur/)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          sudo -u builder -H env HOME=/home/builder bash -c \
+            "cd '$GITHUB_WORKSPACE' && ./packaging/aur/bundle.sh '$VERSION'"
+
       - name: Upload tarball as a build artifact (for build-deb/build-rpm)
         uses: actions/upload-artifact@v4
         with:
@@ -76,7 +83,9 @@ jobs:
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.tar.zst
+          files: |
+            dist/*.tar.zst
+            dist/*-PKGBUILD.tar.gz
           generate_release_notes: true
 
   build-deb:

@@ -7,6 +7,17 @@ Does not compile CyberRealm — only downloads the already-built release.
 
 ## Build & install
 
+Without cloning the repo: every GitHub release also carries a
+`cyberrealm-bin-<version>-PKGBUILD.tar.gz` bundle (PKGBUILD + the files it
+needs, `pkgver` already set, `.SRCINFO` already generated) — download it
+from the release page, extract it, and:
+
+```bash
+makepkg -si
+```
+
+Or, from a clone of this repo:
+
 ```bash
 cd packaging/aur
 makepkg -si
@@ -33,8 +44,16 @@ the package itself.
 
 ## Releasing a new version
 
+The downloadable bundle above is produced automatically by CI
+(`bundle.sh`, called from `.github/workflows/release.yml`) on every `v*`
+tag — `pkgver` and `.SRCINFO` are already right there, nothing to do.
+
+This project isn't published to the actual AUR (aur.archlinux.org) — that
+would need a separate, manual push to its own git remote:
+
 1. Bump `pkgver` in `PKGBUILD` to match the new tag (without the leading
    `v`).
 2. `updpkgsums` (downloads the release tarball to compute its checksum —
    wait for the GitHub Actions release build to finish first).
 3. `makepkg --printsrcinfo > .SRCINFO`.
+4. Push to `ssh://aur@aur.archlinux.org/cyberrealm-bin.git`.

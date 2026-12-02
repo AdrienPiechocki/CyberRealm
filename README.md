@@ -515,9 +515,12 @@ These releases are built by `package.sh` (from an already-built checkout —
 see `.github/workflows/release.yml`, which runs it in CI on every `v*` tag).
 
 The same pre-built release is also installable through your distro's own
-package manager: `packaging/aur/PKGBUILD` (`pacman`/AUR), `packaging/deb/`
-(`.deb`, Debian/Ubuntu) and `packaging/rpm/` (`.rpm`, Fedora/RHEL) each
-build a native package from it — see their READMEs.
+package manager: every GitHub release also carries a `.deb`
+(Debian/Ubuntu), a `.rpm` (Fedora/RHEL) and a `cyberrealm-bin-*-PKGBUILD`
+bundle (Arch, built with `makepkg -si` — not published to the actual AUR,
+see `packaging/aur/README.md`). The sources for all three are in
+`packaging/aur/`, `packaging/deb/` and `packaging/rpm/` — see their
+READMEs.
 
 ## Running
 
