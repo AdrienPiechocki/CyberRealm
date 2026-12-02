@@ -19,6 +19,7 @@ var pause_menu: Node = null
 var can_enter_focus := Callable()
 
 var _released_wid := -1          # fenêtre dont le joueur a repris les raccourcis (jusqu'au prochain focus)
+var _notified_wid := -1          # fenêtre pour laquelle le bandeau a déjà été montré (jusqu'à la sortie du focus)
 var _fullscreen_ids: Dictionary = {}  # wid -> true : fenêtres annoncées « fullscreen » à la barre
 var _toast: Label = null
 # Une app qui démarre (reprise de session, lancement) demande souvent sa propre mise en avant juste après
@@ -73,11 +74,15 @@ func _sync_shortcuts_inhibit_window() -> void:
 	var cand := inhibit_candidate(allowed, focus.is_active(), focus.is_remote(), focus.get_focus_window_id())
 	var r := inhibit_window(cand, _released_wid)
 	_released_wid = int(r[1])
+	if cand != _notified_wid:
+		_notified_wid = -1   # sortie / changement de fenêtre : le prochain blocage sera de nouveau annoncé
 	compositor.set_shortcuts_inhibit_window(int(r[0]))
 
 func _on_shortcuts_inhibit_changed(window_id: int, active: bool) -> void:
-	if not active:
+	# Un viewer de VM (grab/ungrab à chaque clic) recrée son inhibiteur en boucle : un seul bandeau par focus.
+	if not active or window_id == _notified_wid:
 		return
+	_notified_wid = window_id
 	var key := _action_text("release_shortcuts")
 	var title := String(win3d.window_titles.get(window_id, "This window"))
 	_show_toast("%s captures your shortcuts — %s to take them back" % [title, key])
