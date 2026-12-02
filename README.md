@@ -398,7 +398,7 @@ transfer.
 │   │   ├── avatar.gd             avatar interpolation/transparency
 │   │   ├── level_baker.gd        bakes the level into a self-contained blob
 │   │   └── ...                   windows_3d, focus_mode, layers, pins, menus
-│   └── user/                     YOUR custom level & assets (overrides default)  (release users: packs in ~/.config/cyberrealm/user/)
+│   └── user/                     YOUR custom level & assets (overrides default)  (release users: packs in ~/.config/cyberrealm/user/, built with the creator kit)
 ├── compositors/
 │   ├── ingame/           GDExtension C++ module — the embedded compositor
 │   │   ├── wlr_compositor.cpp    the Wayland compositor as a Godot Node
@@ -424,9 +424,35 @@ transfer.
 └── SConstruct            GDExtension build script
 ```
 
-## Requirements
+## Installation
 
-- Arch Linux (the install script uses `pacman`)
+**Easiest: a pre-built release.** Every `v*` tag publishes a release on the
+[GitHub Releases page](https://github.com/AdrienPiechocki/CyberRealm/releases)
+(latest: see the page) — no clone, no Godot editor, no compiler for the game
+itself:
+
+| Asset | For |
+|---|---|
+| `cyberrealm-*-linux-x86_64.tar.zst` | any distro: extract, run `./install.sh` |
+| `cyberrealm_*_amd64.deb` | Debian / Ubuntu (`sudo apt install ./cyberrealm_*_amd64.deb`) |
+| `cyberrealm-*.x86_64.rpm` | Fedora / RHEL (`sudo dnf install ./cyberrealm-*.x86_64.rpm`) |
+| `cyberrealm-bin-*-PKGBUILD.tar.gz` | Arch Linux (`tar xf` then `makepkg -si`) |
+| `cyberrealm-creator-kit-*.tar.zst` | making your own level / avatar (see below) |
+
+```bash
+tar --zstd -xf cyberrealm-*-linux-x86_64.tar.zst
+cd cyberrealm-*-linux-x86_64
+./install.sh
+```
+
+Details, options and uninstall: [`packaging/README.md`](packaging/README.md).
+Prefer to build everything yourself (development, patched Godot template,
+GNOME build…)? See [Build from source](#build-from-source).
+
+## Requirements (building from source)
+
+- Arch Linux (the source `install.sh` uses `pacman`; pre-built releases also
+  cover Debian/Ubuntu and Fedora)
 - Godot 4.7 (headless-capable build, used to export the game)
 - `wlroots 0.19`, `wayland`, `wayland-protocols`, `pixman`, `libdrm`,
   `libinput`, `xwayland-satellite`, `vulkan-headers`, `vulkan-icd-loader`,
@@ -442,10 +468,10 @@ transfer.
   to *receive* files (`systemctl enable --now sshd`)
 - A running Wayland session (e.g. KDE/Plasma or GNOME) to launch the game from
 
-## Build & install
+## Build from source
 
 ```bash
-git clone https://github.com/you/CyberRealm.git
+git clone https://github.com/AdrienPiechocki/CyberRealm.git
 cd CyberRealm
 ./install.sh
 ```
@@ -494,33 +520,18 @@ builds the GDExtension and `godot --headless --path Game/source --export-release
 
 ### Pre-built releases (no cloning)
 
-For installing on another machine without the whole dev toolchain, grab a
-pre-built tarball from the project's **Releases** page instead of cloning:
+See [Installation](#installation) above. The tarball contains the
+already-exported game, the GDExtension and the custom `xdg-desktop-portal-wlr`
+build; its `install.sh` only installs *runtime* dependencies and sets up the
+same `.desktop` launcher and `CyberRealm (KMS)` session entry as the source
+install. One thing may still build from source on your machine: `wlroots 0.19`,
+which most distros don't package (AUR on Arch, meson/ninja elsewhere).
 
-```bash
-tar --zstd -xf cyberrealm-*-linux-x86_64.tar.zst
-cd cyberrealm-*-linux-x86_64
-./install.sh
-```
-
-It contains the already-exported game, the GDExtension and the custom
-`xdg-desktop-portal-wlr` build — `install.sh` there only installs *runtime*
-dependencies (no `scons`, no Godot editor, no compiling the game) and sets
-up the same `.desktop` launcher and `CyberRealm (KMS)` session entry as
-above. See `packaging/README.md` for details. One thing may still build
-from source on your machine: `wlroots 0.19`, which most distros don't
-package (AUR on Arch, meson/ninja elsewhere).
-
-These releases are built by `package.sh` (from an already-built checkout —
-see `.github/workflows/release.yml`, which runs it in CI on every `v*` tag).
-
-The same pre-built release is also installable through your distro's own
-package manager: every GitHub release also carries a `.deb`
-(Debian/Ubuntu), a `.rpm` (Fedora/RHEL) and a `cyberrealm-bin-*-PKGBUILD`
-bundle (Arch, built with `makepkg -si` — not published to the actual AUR,
-see `packaging/aur/README.md`). The sources for all three are in
-`packaging/aur/`, `packaging/deb/` and `packaging/rpm/` — see their
-READMEs.
+Releases are built by `package.sh` in CI (`.github/workflows/release.yml`, on
+every `v*` tag); the `.deb`, `.rpm` and PKGBUILD bundle are produced from that
+same tarball. Their sources are in `packaging/deb/`, `packaging/rpm/` and
+`packaging/aur/` (not published to the actual AUR, see
+`packaging/aur/README.md`).
 
 #### Your own world or avatar
 
@@ -752,8 +763,9 @@ choice is fed back to the portal and OBS starts streaming the game view.
   (some games) still have no audio.
 - Custom maps shipped over LAN embed meshes/materials/textures but **not**
   scripts (see `Game/source/user/README.md`).
-- No release binary is committed — `build/` is gitignored and produced by
-  `install.sh`.
+- No binary is committed — `build/` is gitignored; get a build from the
+  [Releases page](https://github.com/AdrienPiechocki/CyberRealm/releases) or
+  produce it with `install.sh`.
 
 ## Troubleshooting
 
