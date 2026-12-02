@@ -4,7 +4,7 @@ Section: games
 Priority: optional
 Architecture: amd64
 Maintainer: Adrien Piechocki
-Depends: wayland-protocols, libwayland-client0, libwayland-server0, libpixman-1-0, libdrm2, xwayland, libinput10, libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal-wlr, ffmpeg, libavcodec-extra, libva2, libx11-6, libxkbcommon0, libpipewire-0.3-0, libopus0, libgbm1, libegl1, libdbus-1-3, openssh-client, rsync, python3-gi, gir1.2-glib-2.0, seatd, libseat1, git, meson, ninja-build, pkg-config, build-essential, libwayland-dev, libpixman-1-dev, libdrm-dev, libinput-dev, libvulkan-dev, libavcodec-dev, libavutil-dev, libswscale-dev, libva-dev, libxkbcommon-dev, libpipewire-0.3-dev, libspa-0.2-dev, libopus-dev, libgbm-dev, libegl-dev, libdbus-1-dev
+Depends: wayland-protocols, libwayland-client0, libwayland-server0, libpixman-1-0, libdrm2, xwayland, libinput10, libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal-wlr, ffmpeg, libavcodec-extra, libva2, libx11-6, libxkbcommon0, libpipewire-0.3-0, libopus0, libgbm1, libegl1, libdbus-1-3, openssh-client, rsync, python3-gi, gir1.2-glib-2.0, seatd, libseat1, ca-certificates, git, meson, ninja-build, pkg-config, build-essential, libwayland-dev, libpixman-1-dev, libdrm-dev, libinput-dev, libvulkan-dev, libavcodec-dev, libavutil-dev, libswscale-dev, libva-dev, libxkbcommon-dev, libpipewire-0.3-dev, libspa-0.2-dev, libopus-dev, libgbm-dev, libegl-dev, libdbus-1-dev
 Homepage: https://github.com/AdrienPiechocki/CyberRealm
 Description: CyberRealm — a 3D environment desktop / Wayland compositor game
  Pre-built release: installs the already-exported game, its GDExtension

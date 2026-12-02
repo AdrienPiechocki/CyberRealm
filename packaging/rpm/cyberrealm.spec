@@ -1,13 +1,28 @@
 # Binary package: installs the pre-built release tarball that
 # .github/workflows/release.yml publishes (same artifact as the generic
 # tarball install and the .deb/AUR packages — see ../README.md). Does not
-# compile CyberRealm; only wlroots 0.19 is built from source (Fedora/RHEL
-# don't package it), via the shared ../common/ensure-wlroots.sh.
+# compile CyberRealm; only wlroots 0.19 is built from source (most RPM-based
+# distros don't package it), via the shared ../common/ensure-wlroots.sh.
+# (Some newer Fedora releases do ship wlroots0.19-devel — tried pulling
+# that in preferentially via a boolean Requires, but rpm's solver doesn't
+# reliably prefer it over the source-build tools below, nor order it before
+# this package's own %post either way, so it isn't worth the complexity:
+# simpler to always build from source, which works regardless.)
 #
 # Build: rpmbuild -bb cyberrealm.spec
 # (needs %{_sourcedir}/cyberrealm-v%{version}-linux-x86_64.tar.zst and
 #  %{_sourcedir}/ensure-wlroots.sh and
 #  %{_sourcedir}/cyberrealm-install-integrations — see ../README.md)
+
+%global debug_package %{nil}
+# rpm auto-detects "Requires: libwlroots-0.19.so()(64bit)" by scanning the
+# shipped binaries' ELF needed-libs — turning it into a HARD dependency that
+# would make this package uninstallable on any RPM distro without a repo
+# package providing that soname, bypassing ensure-wlroots.sh's source-build
+# fallback entirely. Exclude it from auto-Requires so wlroots availability
+# stays controlled by %post below (ldconfig/pkg-config check, build from
+# source if neither finds it).
+%global __requires_exclude ^libwlroots-0\\.19\\.so.*$
 
 Name:           cyberrealm
 Version:        0.0.1
@@ -22,15 +37,15 @@ BuildArch:      x86_64
 # meson/ninja/gcc-c++/etc. are only needed the first time ensure-wlroots.sh
 # builds wlroots 0.19 from source (Fedora doesn't package it) — this
 # package itself does not compile CyberRealm.
-Requires:       wayland-devel, pixman, libdrm, xwayland-run, libinput
+Requires:       wayland-devel, wayland-protocols-devel, pixman, libdrm, xwayland-run, libinput
 Requires:       vulkan-loader, mesa-vulkan-drivers, ffmpeg-free, libva
 Requires:       libX11, libxkbcommon, pipewire, opus
 Requires:       mesa-libgbm, mesa-libEGL, dbus-libs, python3-gobject
 Requires:       openssh-clients, rsync, seatd, libseat
-Requires:       git, meson, ninja-build, pkgconf-pkg-config, gcc-c++, make
+Requires:       ca-certificates, git, meson, ninja-build, pkgconf-pkg-config, gcc-c++, make
 Requires:       vulkan-headers, pixman-devel, libdrm-devel, libinput-devel
 Requires:       libavcodec-free-devel, libavutil-free-devel, libswscale-free-devel
-Requires:       libva-devel, libxkbcommon-devel, pipewire-devel, libspa-devel
+Requires:       libva-devel, libxkbcommon-devel, pipewire-devel
 Requires:       opus-devel, mesa-libgbm-devel, mesa-libEGL-devel, dbus-devel
 
 %description
@@ -54,7 +69,8 @@ install -d %{buildroot}/usr/lib/cyberrealm/Game/build
 install -Dm755 "$PAYLOAD/Game/build/CyberRealm.x86_64" %{buildroot}/usr/lib/cyberrealm/Game/build/CyberRealm.x86_64
 install -Dm644 "$PAYLOAD/Game/build/CyberRealm.pck" %{buildroot}/usr/lib/cyberrealm/Game/build/CyberRealm.pck
 install -Dm755 "$PAYLOAD"/Game/build/libwaylandgodot.*.so %{buildroot}/usr/lib/cyberrealm/Game/build/
-cp -r "$PAYLOAD/build/portal" %{buildroot}/usr/lib/cyberrealm/build
+install -d %{buildroot}/usr/lib/cyberrealm/build
+cp -r "$PAYLOAD/build/portal" %{buildroot}/usr/lib/cyberrealm/build/portal
 install -Dm755 %{SOURCE1} %{buildroot}/usr/lib/cyberrealm/ensure-wlroots.sh
 
 install -Dm755 "$PAYLOAD/compositors/cyberrealm-run" %{buildroot}/usr/bin/cyberrealm-run

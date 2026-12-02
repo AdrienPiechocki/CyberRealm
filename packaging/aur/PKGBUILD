@@ -40,7 +40,8 @@ package() {
     install -Dm755 "Game/build/CyberRealm.x86_64" "$pkgdir/usr/lib/cyberrealm/Game/build/CyberRealm.x86_64"
     install -Dm644 "Game/build/CyberRealm.pck" "$pkgdir/usr/lib/cyberrealm/Game/build/CyberRealm.pck"
     install -Dm755 Game/build/libwaylandgodot.*.so "$pkgdir/usr/lib/cyberrealm/Game/build/"
-    cp -r build/portal "$pkgdir/usr/lib/cyberrealm/build"
+    install -d "$pkgdir/usr/lib/cyberrealm/build"
+    cp -r build/portal "$pkgdir/usr/lib/cyberrealm/build/portal"
 
     # CLI launchers.
     install -Dm755 compositors/cyberrealm-run "$pkgdir/usr/bin/cyberrealm-run"
