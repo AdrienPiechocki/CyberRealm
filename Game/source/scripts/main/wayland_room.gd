@@ -666,11 +666,10 @@ func _ready() -> void:
 	# de TOUS les flux natifs du processus, vidéo comprise → partage d'écran (portal-wlr, OBS, Discord) cassé.
 	for k in GAME_APP_ENV:
 		compositor.set_app_env(k, GAME_APP_ENV[k])
-	# Thème des apps (icônes, schéma, accent) : config privée à la session du jeu,
-	# jamais écrite dans ~/.config (partagé avec KDE et les autres sessions).
-	_private_config = AppThemeScript.prepare_private_config()
-	if _private_config != "":
-		compositor.set_app_env("XDG_CONFIG_HOME", _private_config)
+	# Les apps gardent le vrai XDG_CONFIG_HOME (~/.config). Plus de dossier privé
+	# dans $XDG_RUNTIME_DIR : il masquait la config réelle (Firefox, Konsole, fish)
+	# dès qu'il était reconstruit à partir d'un autre dossier. Conséquence :
+	# _private_config reste "" et le thème des apps (_apply_app_theme) n'est pas appliqué.
 	# Variables de l'utilisateur (menu pause) : par-dessus celles du jeu.
 	_on_app_env_changed(pause_menu.get_app_env())
 	# Purge un éventuel handshake de capture périmé : si le jeu ou portal-wlr
