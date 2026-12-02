@@ -953,6 +953,7 @@ func _ready() -> void:
 	window_audio.set_script(preload("res://scripts/main/window_audio.gd"))
 	add_child(window_audio)
 	window_audio.setup(compositor, win3d, focus, pins, lan, pause_menu)
+	window_audio.screens = secondary_screens
 	compositor.window_unmapped.connect(window_audio.on_window_unmapped)
 	# Champ de texte actif dans une fenêtre (text_input_v3) : clavier virtuel selon l'option.
 	text_input_osk = Node.new()
@@ -2594,20 +2595,20 @@ func _on_app_env_changed(vars: Dictionary) -> void:
 			continue
 		if GAME_APP_ENV.has(k):
 			compositor.set_app_env(k, GAME_APP_ENV[k])
-		else:
 		elif k == "XDG_CONFIG_HOME" and _private_config != "":
 			compositor.set_app_env(k, _private_config)
+		else:
 			compositor.unset_app_env(k)
 	var expanded := {}
 	for k in vars:
 		expanded[k] = SystemConfig.expand_env(String(vars[k]))
 		compositor.set_app_env(k, expanded[k])
 	_user_app_env = vars.duplicate()
-	var f := FileAccess.open(SystemConfig.launch_env_path(), FileAccess.WRITE)
 	var launch_vars := {}
 	if _private_config != "":
 		launch_vars["XDG_CONFIG_HOME"] = _private_config
 	launch_vars.merge(expanded, true)
+	var f := FileAccess.open(SystemConfig.launch_env_path(), FileAccess.WRITE)
 	if f != null:
 		f.store_string(SystemConfig.launch_env_text(launch_vars))
 

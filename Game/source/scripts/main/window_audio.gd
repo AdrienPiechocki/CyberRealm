@@ -9,7 +9,7 @@ extends Node
 ##    sortie sont rejouées, et seulement leurs flux qui y vont : une app (ou un flux d'une app : la voix de Vesktop
 ##    vers la sortie choisie dans Discord) qui joue encore directement n'est jamais entendue deux fois. Son d'une app sans
 ##    fenêtre : celui de la fenêtre de son ancêtre (un `paplay` lancé dans un terminal sort du terminal), sinon en 2D.
-##    Fenêtre en mode focus : 2D à plein volume ; cachée : 2D atténuée ; épinglée (PiP) : 2D.
+##    Fenêtre en mode focus : 2D à plein volume ; cachée : 2D atténuée ; épinglée (PiP, locale ou distante) ou envoyée sur un écran secondaire : 2D à plein volume (son global tant qu'elle est épinglée).
 ## En multijoueur, le son des fenêtres partagées est envoyé fenêtre par fenêtre (scripts/network/lan/audio_share.gd).
 ## Chez les autres, il suit leur propre option : depuis le quad distant en mode spatialisé, en 2D sinon.
 
@@ -50,6 +50,7 @@ var compositor: Object = null
 var win3d: Node = null
 var focus: Node = null
 var pins: Node = null
+var screens: Node = null                 # secondary_screens : is_on_screen(wid)
 var lan: Node = null
 var settings: Node = null                # pause_menu : get_window_audio_mode()
 
@@ -256,12 +257,16 @@ func _play_local(pid: int, wid: int, frames: PackedVector2Array) -> void:
 		return
 	if focus.is_active() and not focus.is_remote() and int(focus.get_focus_window_id()) == wid:
 		_push("l:%d" % wid, null, "2d", 0.0, frames)
+	elif pins.is_pinned(wid) or _on_screen(wid):
+		# Épinglée ou envoyée sur un écran secondaire : son global (2D, plein volume) même si son quad est caché ou loin.
+		_push("l:%d" % wid, null, "2d", 0.0, frames)
 	elif not quad.visible:
 		_push("l:%d" % wid, null, "2d", HIDDEN_DB, frames)
-	elif pins.is_pinned(wid):
-		_push("l:%d" % wid, null, "2d", 0.0, frames)
 	else:
 		_push("l:%d" % wid, quad, "3d", 0.0, frames)
+
+func _on_screen(wid: int) -> bool:
+	return screens != null and screens.is_on_screen(wid)
 
 func _on_remote_audio(from_id: int, wid: int, frames: PackedVector2Array) -> void:
 	var quad = null
@@ -270,7 +275,8 @@ func _on_remote_audio(from_id: int, wid: int, frames: PackedVector2Array) -> voi
 	var key := "r:%d:%d" % [from_id, wid]
 	var in_remote_focus: bool = focus.is_active() and focus.is_remote() \
 			and int(focus.get_remote_peer()) == from_id and int(focus.get_remote_wid()) == wid
-	if _spatial and quad != null and is_instance_valid(quad) and not in_remote_focus:
+	var pinned: bool = pins != null and pins.has_method("is_pinned_remote") and pins.is_pinned_remote(from_id, wid)
+	if _spatial and quad != null and is_instance_valid(quad) and not in_remote_focus and not pinned:
 		_push(key, quad, "3d", 0.0, frames)
 	else:
 		_push(key, null, "2d", 0.0, frames)

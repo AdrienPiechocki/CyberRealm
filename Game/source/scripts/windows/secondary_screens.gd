@@ -581,6 +581,13 @@ func get_window_slots(id: int) -> Array:
 				out.append([scr["name"], i])
 	return out
 
+## La fenêtre est-elle affichée sur un écran secondaire en ce moment ?
+func is_on_screen(id: int) -> bool:
+	for scr in _screens:
+		if (scr["ids"] as Array).has(id):
+			return true
+	return false
+
 ## Infos d'une fenêtre ouverte ({id, app_id, title}), {} si inconnue.
 func get_window_info(id: int) -> Dictionary:
 	return _open[id].duplicate() if _open.has(id) else {}
