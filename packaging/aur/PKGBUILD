@@ -108,6 +108,8 @@ EOF
     cp -r compositors/kwin "$pkgdir/usr/share/cyberrealm/compositors/kwin"
     cp -r compositors/gnome "$pkgdir/usr/share/cyberrealm/compositors/gnome"
     cp -r compositors/hyprland "$pkgdir/usr/share/cyberrealm/compositors/hyprland"
+    install -d "$pkgdir/usr/lib/cyberrealm/compositors"
+    cp -r compositors/desktop-bridge "$pkgdir/usr/lib/cyberrealm/compositors/desktop-bridge"
 
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

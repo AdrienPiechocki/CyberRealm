@@ -13,6 +13,10 @@ var _bridge_attached := false
 ## attach_bridge() au démarrage (le niveau du lancement est créé AVANT lui).
 func connect_bridge() -> void:
 	add_to_group(GROUP)
+	# Le baker LAN (level_baker.gd) ne copie pas les enfants créés à l'exécution : chaque machine reconstruit les
+	# siens dans _ready() avec SES données. Sinon le client recevrait les textes figés de l'hôte (« unavailable »
+	# sur un serveur dédié, sans pont) superposés aux siens.
+	set_meta("lan_skip_children", true)
 	var b := bridge()
 	if b != null:
 		attach_bridge(b)

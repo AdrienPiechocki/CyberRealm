@@ -300,6 +300,9 @@ cp -f "$SCRIPT_DIR/Game/build/CyberRealm.pck" "$PREFIX/Game/build/"
 cp -f "$SCRIPT_DIR/Game/build"/libwaylandgodot.*.so "$PREFIX/Game/build/"
 rm -rf "$PREFIX/build/portal"
 cp -r "$SCRIPT_DIR/build/portal" "$PREFIX/build/portal"
+rm -rf "$PREFIX/compositors/desktop-bridge"
+mkdir -p "$PREFIX/compositors"
+cp -r "$SCRIPT_DIR/compositors/desktop-bridge" "$PREFIX/compositors/desktop-bridge"
 GAME="$PREFIX/Game/build/CyberRealm.x86_64"
 
 # --- App launch wrapper inside the game -------------------------------------

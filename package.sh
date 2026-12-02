@@ -48,6 +48,7 @@ cp -f compositors/cyberrealm-run compositors/cyberrealm-launch compositors/cyber
 cp -r compositors/kwin "$STAGE_DIR/compositors/kwin"
 cp -r compositors/gnome "$STAGE_DIR/compositors/gnome"
 cp -r compositors/hyprland "$STAGE_DIR/compositors/hyprland"
+cp -r compositors/desktop-bridge "$STAGE_DIR/compositors/desktop-bridge"
 chmod +x "$STAGE_DIR"/compositors/cyberrealm-run "$STAGE_DIR"/compositors/cyberrealm-launch "$STAGE_DIR"/compositors/cyberrealm-exec
 
 install -m755 packaging/install.sh "$STAGE_DIR/install.sh"

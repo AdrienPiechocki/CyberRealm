@@ -100,6 +100,8 @@ install -d "$PKG/usr/share/cyberrealm/compositors"
 cp -r "$PAYLOAD/compositors/kwin" "$PKG/usr/share/cyberrealm/compositors/kwin"
 cp -r "$PAYLOAD/compositors/gnome" "$PKG/usr/share/cyberrealm/compositors/gnome"
 cp -r "$PAYLOAD/compositors/hyprland" "$PKG/usr/share/cyberrealm/compositors/hyprland"
+mkdir -p "$PKG/usr/lib/cyberrealm/compositors"
+cp -r "$PAYLOAD/compositors/desktop-bridge" "$PKG/usr/lib/cyberrealm/compositors/desktop-bridge"
 
 install -Dm644 "$PAYLOAD/LICENSE" "$PKG/usr/share/doc/cyberrealm/copyright"
 

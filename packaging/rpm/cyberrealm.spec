@@ -130,6 +130,8 @@ install -d %{buildroot}/usr/share/cyberrealm/compositors
 cp -r "$PAYLOAD/compositors/kwin" %{buildroot}/usr/share/cyberrealm/compositors/kwin
 cp -r "$PAYLOAD/compositors/gnome" %{buildroot}/usr/share/cyberrealm/compositors/gnome
 cp -r "$PAYLOAD/compositors/hyprland" %{buildroot}/usr/share/cyberrealm/compositors/hyprland
+install -d %{buildroot}/usr/lib/cyberrealm/compositors
+cp -r "$PAYLOAD/compositors/desktop-bridge" %{buildroot}/usr/lib/cyberrealm/compositors/desktop-bridge
 
 install -Dm644 "$PAYLOAD/LICENSE" %{buildroot}/usr/share/licenses/%{name}/LICENSE
 
