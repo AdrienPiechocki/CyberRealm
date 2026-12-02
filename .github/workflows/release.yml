@@ -55,12 +55,9 @@ jobs:
         run: chown -R builder:builder "$GITHUB_WORKSPACE"
 
       - name: Build (install.sh — GDExtension, custom portal, export template, game export)
-        run: >
-          sudo -u builder -H env HOME=/home/builder bash -c
-          'cd "$GITHUB_WORKSPACE" &&
-           ./install.sh --yes --no-firewall --no-kwin --no-gnome-ext --no-hyprland'
-        env:
-          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: |
+          sudo -u builder -H env HOME=/home/builder bash -c \
+            "cd '$GITHUB_WORKSPACE' && ./install.sh --yes --no-firewall --no-kwin --no-gnome-ext --no-hyprland"
 
       - name: Package
         run: |
