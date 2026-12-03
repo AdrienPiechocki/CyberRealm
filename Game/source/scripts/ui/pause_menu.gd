@@ -715,6 +715,11 @@ func get_voice_volume() -> float:
 func get_voice_mic_gain_db() -> float:
 	return clampf(float(_settings.get("voice_mic_gain_db", 0.0)), 0.0, 40.0)
 
+## Gain automatique du micro (activé par défaut) : la voix est ramenée à un niveau normal quel que soit le volume
+## système, le gain manuel est alors ignoré (VoiceChat::set_auto_gain).
+func is_voice_auto_gain() -> bool:
+	return bool(_settings.get("voice_auto_gain", true))
+
 ## Micro du chat vocal : nom du nœud PipeWire ("" = source par défaut). Voir scripts/main/mic_sources.gd.
 func get_voice_mic() -> String:
 	return String(_settings.get("voice_mic", ""))

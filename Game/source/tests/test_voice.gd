@@ -281,6 +281,42 @@ func test_mic_gain_amplifies_before_encoding():
 	comp.free()
 	return r
 
+## Gain automatique : une voix très faible est amenée vers -18 dBFS, le bruit de fond n'est pas annoncé amplifié,
+## une voix forte fait redescendre le gain.
+func test_auto_gain_levels_quiet_voice():
+	if not ClassDB.class_exists("WlrCompositor"):
+		return true
+	var comp: Object = ClassDB.instantiate("WlrCompositor")
+	if not comp.has_method("voice_set_auto_gain"):
+		comp.free()
+		return "extension sans voice_set_auto_gain (recompiler)"
+	comp.voice_set_auto_gain(true)
+	var play := func(amplitude: float, seconds: int) -> Array:
+		var rms: Array = []
+		for s in seconds:
+			var buf := _sine(48000)                       # amplitude 0,3
+			for i in buf.size():
+				buf[i] *= amplitude / 0.3
+			comp.voice_feed_samples(buf)
+			for f in comp.voice_poll_raw():
+				rms.append(float(f["rms"]))
+		return rms
+	play.call(0.0002, 1)                                  # bruit de fond
+	var quiet: Array = play.call(0.008, 4)                # voix à -45 dBFS
+	var quiet_gain: float = comp.voice_get_applied_gain_db()
+	var noise: Array = play.call(0.0002, 1)
+	var loud: Array = play.call(0.5, 2)
+	var loud_gain: float = comp.voice_get_applied_gain_db()
+	comp.free()
+	var r: Variant = Runner.assert_approx(quiet[-1], 0.125, 0.02, "voix faible amenée à -18 dBFS")
+	if r is String: return r
+	r = Runner.assert_true(quiet_gain > 24.0 and quiet_gain < 30.0, "gain attendu vers +27 dB (%.1f)" % quiet_gain)
+	if r is String: return r
+	r = Runner.assert_true(noise[-1] < 0.001, "bruit de fond annoncé sans le gain (%f)" % noise[-1])
+	if r is String: return r
+	r = Runner.assert_true(loud_gain < 1.0 and loud[-1] < 0.4, "voix forte : gain redescendu (%.1f dB)" % loud_gain)
+	return r
+
 func test_manager_passes_gain_to_compositor():
 	var vm := _manager()
 	vm.settings.gain = 12.0

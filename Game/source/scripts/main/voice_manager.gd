@@ -149,6 +149,7 @@ func _dbg_print(mode: String) -> void:
 	_dbg_rx.clear()
 
 var _gain_db := -1.0
+var _auto_gain := -1       # -1 : pas encore transmis
 ## Gain du micro (menu) transmis au compositeur quand il change : appliqué avant l'encodage, il compte aussi pour
 ## l'activation vocale et l'indicateur de niveau (rms des trames après gain).
 func _apply_gain() -> void:
@@ -156,6 +157,16 @@ func _apply_gain() -> void:
 	if db != _gain_db and compositor.has_method("voice_set_gain_db"):
 		compositor.voice_set_gain_db(db)
 		_gain_db = db
+	var auto := int(settings.is_voice_auto_gain()) if settings.has_method("is_voice_auto_gain") else 0
+	if auto != _auto_gain and compositor.has_method("voice_set_auto_gain"):
+		compositor.voice_set_auto_gain(auto == 1)
+		_auto_gain = auto
+
+## Gain actuellement appliqué au micro (dB), pour le menu.
+func applied_gain_db() -> float:
+	if compositor != null and compositor.has_method("voice_get_applied_gain_db"):
+		return float(compositor.voice_get_applied_gain_db())
+	return 0.0
 
 ## Cible du micro (MicSources.voice_target), recalculée quand les réglages changent et au plus toutes les 5 s (la
 ## liste des sources vient de pw-dump : jamais à chaque frame).

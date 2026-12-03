@@ -589,6 +589,12 @@ func _add_mic_device_row() -> ProgressBar:
 	row.add_child(dev)
 	menu.container.add_child(row)
 
+	var auto_check := CheckBox.new()
+	auto_check.text = "Automatic mic gain"
+	auto_check.tooltip_text = "Brings YOUR voice to a normal level whatever the system volume of the microphone."
+	auto_check.button_pressed = menu.is_voice_auto_gain()
+	menu.container.add_child(auto_check)
+
 	var gain_row := HBoxContainer.new()
 	gain_row.add_child(menu._make_row_label("My mic gain"))
 	var gain := HSlider.new()
@@ -610,6 +616,28 @@ func _add_mic_device_row() -> ProgressBar:
 		menu._save_settings()
 		gain_label.text = "+%d dB" % roundi(v)
 	)
+	# Gain automatique : le curseur manuel est inactif, le libellé montre le gain appliqué en direct.
+	var show_gain := func():
+		var auto: bool = menu.is_voice_auto_gain()
+		gain.editable = not auto
+		gain.modulate.a = 0.4 if auto else 1.0
+		if not auto:
+			gain_label.text = "+%d dB" % roundi(gain.value)
+		elif menu.voice_manager != null:
+			gain_label.text = "auto +%d dB" % roundi(menu.voice_manager.applied_gain_db())
+		else:
+			gain_label.text = "auto"
+	auto_check.toggled.connect(func(on: bool):
+		menu._settings["voice_auto_gain"] = on
+		menu._save_settings()
+		show_gain.call()
+	)
+	var gain_timer := Timer.new()
+	gain_timer.wait_time = 0.25
+	gain_timer.autostart = true
+	gain_timer.timeout.connect(show_gain)
+	gain_row.add_child(gain_timer)
+	show_gain.call()
 	menu.container.add_child(gain_row)
 
 	var level_row := HBoxContainer.new()

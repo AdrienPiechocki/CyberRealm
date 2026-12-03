@@ -225,17 +225,71 @@ bool VoiceChat::take_frame(float *frame, double &rms) {
 		ring_count -= FRAME;
 	}
 	double sum = 0.0;
+	float peak = 0.0f;
 	const float r = 0.995f;      // pôle du passe-haut : ~38 Hz à 48 kHz
 	for (int i = 0; i < FRAME; i++) {
 		float x = frame[i];
 		float y = x - dc_x1 + r * dc_y1;
 		dc_x1 = x;
 		dc_y1 = y;
-		frame[i] = gain != 1.0f ? soft_clip(y * gain) : y;
+		frame[i] = y;
+		sum += (double)y * y;
+		peak = std::fmax(peak, std::fabs(y));
+	}
+	const float raw = (float)std::sqrt(sum / FRAME);
+	float from = gain, to = gain;
+	bool speech = true;
+	if (auto_gain) {
+		from = agc_gain;
+		speech = update_auto_gain(raw, peak);
+		to = agc_gain;
+	}
+	sum = 0.0;
+	for (int i = 0; i < FRAME; i++) {
+		// Rampe d'un gain à l'autre sur la trame (pas de marche audible).
+		float g = from + (to - from) * (float)(i + 1) / FRAME;
+		if (g != 1.0f) {
+			frame[i] = soft_clip(frame[i] * g);
+		}
 		sum += (double)frame[i] * frame[i];
 	}
-	rms = std::sqrt(sum / FRAME);
+	rms = speech ? std::sqrt(sum / FRAME) : (double)raw;
 	return true;
+}
+
+bool VoiceChat::update_auto_gain(float raw, float peak) {
+	if (raw < 1e-6f) {
+		return false; // silence numérique : ni bruit de fond ni parole
+	}
+	// Bruit de fond : suit vite vers le bas, remonte lentement (~2,6 dB/s).
+	if (agc_noise < 0.0f) {
+		agc_noise = std::fmin(raw, 0.01f);
+	} else if (raw < agc_noise) {
+		agc_noise += (raw - agc_noise) * 0.3f;
+	} else {
+		agc_noise = std::fmin(agc_noise * 1.006f, raw);
+	}
+	const bool speech = raw > std::fmax(agc_noise * 4.0f, AGC_MIN_SPEECH_RMS);
+	const float max_gain = std::pow(10.0f, MAX_GAIN_DB / 20.0f);
+	if (speech) {
+		// Niveau de la parole : monte vite, redescend lentement (les fins de mots ne gonflent pas le gain).
+		agc_level = agc_level <= 0.0f ? raw : agc_level + (raw - agc_level) * (raw > agc_level ? 0.3f : 0.01f);
+		const float want = std::fmin(std::fmax(AGC_TARGET_RMS / agc_level, 1.0f), max_gain);
+		if (want < agc_gain) {
+			agc_gain += (want - agc_gain) * 0.3f;
+		} else {
+			agc_gain = std::fmin(agc_gain * 1.025f, want); // ~ +11 dB/s
+		}
+	}
+	// Éclat de voix : pas d'écrêtage prolongé.
+	if (peak * agc_gain > 1.4f) {
+		agc_gain = std::fmax(1.4f / peak, 1.0f);
+	}
+	return speech;
+}
+
+float VoiceChat::get_applied_gain_db() const {
+	return auto_gain ? 20.0f * std::log10(agc_gain) : gain_db;
 }
 
 Array VoiceChat::poll() {
