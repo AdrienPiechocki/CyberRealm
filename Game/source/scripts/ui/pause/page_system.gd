@@ -20,6 +20,7 @@ var open_windows: Callable
 var _outputs: Array = []
 # Variable en cours d'édition (nom), "" = ajout.
 var _editing_env := ""
+var _editing_kms := false # la variable éditée vient de kms.env
 var _screens_scroll: ScrollContainer = null # défilement de la page Display (écrans secondaires)
 var _keep_scroll := -1
 var _editor_selection: Dictionary = {} # écran -> case sélectionnée dans l'éditeur de disposition
@@ -546,7 +547,7 @@ func _show_env_vars() -> void:
 	menu._current_view = "env_vars"
 
 	menu.container.add_child(menu._make_title("ENVIRONMENT VARIABLES"))
-	menu.container.add_child(_hint("Added to the environment of the apps launched in the game\n($VAR and ${VAR} are expanded). Running apps keep their environment."))
+	menu.container.add_child(_hint("Added to the environment of the apps launched in the game\n($VAR and ${VAR} are expanded). Running apps keep their environment.\nEntries marked kms.env come from ~/.config/cyberrealm/kms.env: changes apply at the next KMS session."))
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -558,18 +559,27 @@ func _show_env_vars() -> void:
 	menu.container.add_child(scroll)
 
 	var vars := get_env_vars()
-	if vars.is_empty():
+	var kms := SystemConfig.kms_env_vars(SystemConfig.read_kms_env())
+	if vars.is_empty() and kms.is_empty():
 		var empty_label := Label.new()
 		empty_label.text = "(no variables)"
 		empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty_label.add_theme_font_size_override("font_size", 13)
 		empty_label.add_theme_color_override("font_color", Color(0.5, 0.52, 0.58))
 		list.add_child(empty_label)
+	var entries: Array = []
 	for name in vars:
+		entries.append({"name": name, "text": "%s=%s" % [name, vars[name]], "kms": false})
+	for name in kms:
+		var tag: String = "kms.env" if kms[name]["exported"] else "kms.env, not exported"
+		entries.append({"name": name, "text": "%s=%s   (%s)" % [name, kms[name]["value"], tag], "kms": true})
+	for entry in entries:
+		var name: String = entry["name"]
+		var from_kms: bool = entry["kms"]
 		var row := HBoxContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var label := Label.new()
-		label.text = "%s=%s" % [name, vars[name]]
+		label.text = entry["text"]
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.add_theme_font_size_override("font_size", 14)
@@ -580,12 +590,13 @@ func _show_env_vars() -> void:
 		edit_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		edit_btn.pressed.connect(func():
 			_editing_env = name
+			_editing_kms = from_kms
 			_show_env_vars())
 		row.add_child(edit_btn)
 		var remove_btn := menu._make_btn("Remove", "remove-button")
 		remove_btn.custom_minimum_size = Vector2(100, 36)
 		remove_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		remove_btn.pressed.connect(_remove_env.bind(name))
+		remove_btn.pressed.connect((_remove_kms_env if from_kms else _remove_env).bind(name))
 		row.add_child(remove_btn)
 		list.add_child(row)
 
@@ -598,7 +609,10 @@ func _show_env_vars() -> void:
 	name_le.size_flags_horizontal = Control.SIZE_FILL
 	var value_le := menu._make_line_edit()
 	value_le.placeholder_text = "value"
-	if _editing_env != "" and vars.has(_editing_env):
+	if _editing_env != "" and _editing_kms and kms.has(_editing_env):
+		name_le.text = _editing_env
+		value_le.text = kms[_editing_env]["value"]
+	elif _editing_env != "" and not _editing_kms and vars.has(_editing_env):
 		name_le.text = _editing_env
 		value_le.text = vars[_editing_env]
 	add_row.add_child(name_le)
@@ -639,6 +653,8 @@ func _store_env_vars(vars: Dictionary) -> void:
 func _save_env(name: String, value: String) -> String:
 	if not SystemConfig.is_valid_env_name(name):
 		return "Invalid name: letters, digits and _ only, not starting with a digit."
+	if _editing_env != "" and _editing_kms:
+		return _save_kms_env(name, value)
 	var vars := get_env_vars()
 	if _editing_env != "" and _editing_env != name:
 		# Renommage : l'ancienne variable disparaît, la nouvelle prend sa place.
@@ -656,10 +672,35 @@ func _save_env(name: String, value: String) -> String:
 	_show_env_vars()
 	return ""
 
+# Réécrit dans kms.env la variable en cours d'édition (renommage compris).
+func _save_kms_env(name: String, value: String) -> String:
+	if name == SystemConfig.KMS_OUTPUT_KEY or name == SystemConfig.KMS_MODE_KEY:
+		return "This variable is set from the Display page."
+	var text := SystemConfig.read_kms_env()
+	var kms := SystemConfig.kms_env_vars(text)
+	if name != _editing_env and kms.has(name):
+		return "%s is already set in kms.env." % name
+	var literal: bool = kms.get(_editing_env, {}).get("literal", false)
+	var line := SystemConfig.kms_env_line(name, value, literal)
+	var err := SystemConfig.save_kms_env_text(SystemConfig.replace_kms_var(text, _editing_env, line))
+	if err != OK:
+		return "Could not write kms.env (%s)." % error_string(err)
+	_editing_env = ""
+	_show_env_vars()
+	return ""
+
+func _remove_kms_env(name: String) -> void:
+	var err := SystemConfig.save_kms_env_text(SystemConfig.replace_kms_var(SystemConfig.read_kms_env(), name, ""))
+	if err != OK:
+		push_error("page_system: écriture de %s impossible (%s)" % [SystemConfig.kms_env_path(), error_string(err)])
+	if _editing_env == name and _editing_kms:
+		_editing_env = ""
+	_show_env_vars()
+
 func _remove_env(name: String) -> void:
 	var vars := get_env_vars()
 	vars.erase(name)
-	if _editing_env == name:
+	if _editing_env == name and not _editing_kms:
 		_editing_env = ""
 	_store_env_vars(vars)
 	_show_env_vars()
