@@ -602,14 +602,14 @@ who joins later receives the persistent ones. Limits: 2000 points per stroke, 20
 strokes per window, 40 messages/s per player. Not available in online sessions.
 
 **Taking control of a shared window.** Aim at a shared window of another player and
-press `SUPER+R` (or *REQUEST CONTROL* in the radial menu). Its owner gets a dialog
+press `SUPER+X` (or *REQUEST CONTROL* in the radial menu). Its owner gets a dialog
 saying that you will be able to click and type in that window — in a terminal, that is
 full access to their session — and accepts or declines (declined automatically after
 15 s; *Decline* has the focus). Once granted, the window opens in focus view and your
 mouse and keys go to it; the game's own shortcuts (`SUPER+F` to leave…) stay yours.
 One guest per window. The owner sees your pointer as a dot of your color and takes
-control back with `SUPER+R` / *TAKE BACK CONTROL* while aiming at it, by stopping the
-share (`SUPER+S`) or closing the window; leaving the session ends it too; `SUPER+R`
+control back with `SUPER+X` / *TAKE BACK CONTROL* while aiming at it, by stopping the
+share (`SUPER+S`) or closing the window; leaving the session ends it too; `SUPER+X`
 again on your side gives it back. On the owner's side, the inputs go straight to the
 compositor (never through the game's keybinds), Ctrl+Alt+F1…F12 is filtered, and they
 are capped (120 pointer moves/s, 120 button/key events/s). Owner and guest share one
