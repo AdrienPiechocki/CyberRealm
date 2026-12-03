@@ -59,36 +59,66 @@ WLROOTS_ENV="$(dirname "$(readlink -f "$GAME")")/../../env.d/wlroots.env"
 # l'éditeur official ; /usr/bin/godot (build Arch) charge le layer sans crash.
 export DISABLE_LSFGVK=1
 
-# Volume de sortie : persistance gérée par le jeu.
+# Volume de sortie : persistance gérée par le jeu, UNE valeur par sortie.
 # Au boot, alsa-restore remet le mixer matériel à l'état de asound.state (valeur
 # périmée, jamais re-sauvegardée à l'extinction), et WirePlumber ne réapplique
-# pas son propre volume : le slider du shell retombe toujours à la même valeur
-# d'une session à l'autre. On sauvegarde donc le volume du sink par défaut à la
-# sortie du jeu et on le réapplique à son lancement (sans droits root, sans
-# toucher à la config système). Sans wpctl, rien n'est fait.
-VOL_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/cyberrealm/sink-volume"
+# pas son propre volume. Pendant le jeu, on suit donc la sortie par défaut :
+#   - quand une sortie apparaît (au lancement, ou un casque Bluetooth connecté
+#     après), son volume mémorisé est réappliqué ;
+#   - ensuite, son volume est mémorisé à mesure qu'il change (pas seulement à la
+#     sortie du jeu : un plantage ou une extinction ne le perd pas).
+# Sans droits root ni modification de la config système. Sans wpctl, rien.
+VOL_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/cyberrealm/volumes"
+VOL_POLL="${CYBERREALM_VOLUME_POLL:-2}"     # secondes entre deux relevés
+VOL_SETTLE="${CYBERREALM_VOLUME_SETTLE:-3}" # une sortie qui apparaît règle d'abord son propre volume
 
-restore_volume() {
-    command -v wpctl >/dev/null 2>&1 || return 0
-    [[ -r "$VOL_FILE" ]] || return 0
+default_sink() { # « <id> <node.name> » de la sortie par défaut
+    wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null |
+        awk 'NR==1 { id=$2; sub(",", "", id) }
+             / node\.name = / { name=$NF; gsub("\"", "", name) }
+             END { if (id != "" && name != "") print id, name }'
+}
+
+sink_volume() { # volume de la sortie d'identifiant $1
+    wpctl get-volume "$1" 2>/dev/null | sed -n 's/^Volume: \([0-9.]*\).*/\1/p'
+}
+
+save_volume() { # sortie d'identifiant $1, nommée $2
     local v
-    v="$(<"$VOL_FILE")"
-    [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] || return 0
-    wpctl set-volume @DEFAULT_AUDIO_SINK@ "$v" 2>/dev/null || true
+    v="$(sink_volume "$1")"
+    [[ -n "$v" && "$2" != */* ]] || return 0
+    [[ -r "$VOL_DIR/$2" && "$(<"$VOL_DIR/$2")" == "$v" ]] && return 0
+    mkdir -p "$VOL_DIR" && printf '%s\n' "$v" >"$VOL_DIR/$2"
 }
 
-save_volume() {
-    command -v wpctl >/dev/null 2>&1 || return 0
-    local out v
-    out="$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null)" || return 0
-    v="$(sed -n 's/^Volume: \([0-9.]*\).*/\1/p' <<<"$out")"
-    [[ -n "$v" ]] || return 0
-    mkdir -p "$(dirname "$VOL_FILE")"
-    printf '%s\n' "$v" >"$VOL_FILE"
+watch_volume() {
+    set +e
+    local -A seen=()
+    local id name v
+    while :; do
+        read -r id name <<<"$(default_sink)"
+        if [[ -n "$id" ]]; then
+            if [[ "${seen[$name]:-}" == "$id" ]]; then
+                save_volume "$id" "$name"
+            else
+                # Nouvelle sortie (ou reconnectée : nouvel identifiant).
+                sleep "$VOL_SETTLE"
+                v=""
+                [[ -r "$VOL_DIR/$name" ]] && v="$(<"$VOL_DIR/$name")"
+                [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && wpctl set-volume "$id" "$v" 2>/dev/null
+                seen[$name]="$id"
+            fi
+        fi
+        sleep "$VOL_POLL"
+    done
 }
 
-restore_volume
-trap save_volume EXIT
+VOL_PID=""
+if command -v wpctl >/dev/null 2>&1; then
+    watch_volume </dev/null >/dev/null 2>&1 &
+    VOL_PID=$!
+fi
+trap '[[ -z "$VOL_PID" ]] || kill "$VOL_PID" 2>/dev/null || true' EXIT
 
 # Sans systemd utilisateur (session non-systemd), on lance directement : le
 # nettoyage interne shutdown_apps() reste la seule protection.
