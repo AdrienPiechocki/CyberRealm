@@ -229,6 +229,9 @@ var _shared_window_shader_no_depth: Shader = null
 var _shared_window_shader_translucent: Shader = null
 
 var focused_window_id := -1 # fenêtre qui reçoit le clavier après un clic, -1 = aucune
+## Le jeu quitte (posé AVANT shutdown_apps()) : plus de transition ni d'instantané à la fermeture des fenêtres.
+## La copie GPU de l'instantané serait soumise après la destruction de l'image source (SIGSEGV dans le pilote).
+var quitting := false
 
 var resizing_edge := "" # "left", "right", "top", "bottom", etc.
 var is_resizing := false
@@ -783,7 +786,7 @@ func on_window_unmapped(id: int) -> void:
 	# un instantané AVANT d'oublier l'état.
 	var snapshot_rid := RID()
 	var snapshot: Texture2D = null
-	if WindowShaders.get_shader("close") != null and quads.has(id):
+	if _wants_close_transition() and quads.has(id):
 		var snap := _snapshot_texture(window_textures.get(id))
 		snapshot = snap[0]
 		snapshot_rid = snap[1]
@@ -796,8 +799,7 @@ func on_window_unmapped(id: int) -> void:
 			if occ != null:
 				occ.queue_free()
 				await get_tree().physics_frame
-			if is_instance_valid(quad) and quad.visible \
-					and WindowShaders.get_shader("close") != null:
+			if is_instance_valid(quad) and quad.visible and _wants_close_transition():
 				# Transition de fermeture : le quad survit le temps de l'effet,
 				# mais n'est plus ni une fenêtre, ni cliquable, ni enregistré.
 				quads.erase(id)
@@ -818,6 +820,9 @@ func on_window_unmapped(id: int) -> void:
 				rd.free_rid(snapshot_rid)
 		quads.erase(id)
 	windows_state_changed.emit()
+
+func _wants_close_transition() -> bool:
+	return not quitting and WindowShaders.get_shader("close") != null
 
 # Copie GPU de la texture d'une fenêtre, indépendante du cycle de vie de la
 # fenêtre. Renvoie [Texture2D ou null, RID de la copie (à libérer) ou RID()].

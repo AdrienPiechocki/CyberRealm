@@ -399,6 +399,8 @@ func _cmd_keyboard_layout(args: String) -> Dictionary:
 		return {"ok": true, "output": cl}
 
 func _cmd_quit() -> Dictionary:
+	if win3d != null:
+		win3d.set("quitting", true)
 	compositor.shutdown_apps()
 	get_tree().quit()
 	return {"ok": true, "output": "quit"}

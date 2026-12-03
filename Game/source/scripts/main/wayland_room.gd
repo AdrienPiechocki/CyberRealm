@@ -2643,6 +2643,7 @@ func _on_quit_requested() -> void:
 	# xwayland-satellite et le bus D-Bus privé.
 	# Avant : retenir les apps ouvertes (reprise de session au prochain démarrage).
 	window_layouts.freeze_session()
+	win3d.quitting = true
 	compositor.shutdown_apps()
 	# L'agent polkit du jeu vient d'être tué par shutdown_apps() : relancer
 	# l'agent KDE hôte (dans le sens inverse, sa ré-inscription échouerait
@@ -2654,6 +2655,7 @@ func _notification(what: int) -> void:
 	# Fermeture de la fenêtre hors menu pause : même shutdown propre.
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		window_layouts.freeze_session()
+		win3d.quitting = true
 		compositor.shutdown_apps()
 		_restore_host_polkit_agent()
 
