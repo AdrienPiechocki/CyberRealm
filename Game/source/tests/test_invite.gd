@@ -50,6 +50,24 @@ func test_invite_sessions_restricted_unless_trusted():
 	lan.free()
 	return r
 
+func test_file_share_on_online_server_needs_server_rule():
+	var lan: Node = LANManager.new()
+	var r: Variant = Runner.assert_true(lan.file_share_allowed(), "LAN classique : partage actif")
+	if r is String: lan.free(); return r
+	lan.session_online = true
+	r = Runner.assert_true(not lan.file_share_allowed(), "serveur online sans l'option : coupé")
+	if r is String: lan.free(); return r
+	lan.session_allow_file_share = true
+	r = Runner.assert_true(lan.file_share_allowed(), "serveur online avec --allow-file-share : actif")
+	if r is String: lan.free(); return r
+	r = Runner.assert_true(lan.online_restricted(), "les autres restrictions online restent")
+	if r is String: lan.free(); return r
+	lan.session_online = false
+	lan.session._invite_cert = PEM
+	r = Runner.assert_true(not lan.file_share_allowed(), "invitation non approuvée : coupé malgré la règle")
+	lan.free()
+	return r
+
 func test_online_server_shares_windows_but_not_files():
 	var lan: Node = LANManager.new()
 	lan.session_online = true

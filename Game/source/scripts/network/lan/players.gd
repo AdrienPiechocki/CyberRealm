@@ -195,7 +195,7 @@ func _session_info(is_dedicated: bool) -> void:
 
 # Règles de la session (lan_manager.gd, allow_fly…) : à l'arrivée, puis à chaque changement.
 func session_rules() -> Dictionary:
-	return {"allow_fly": lan.allow_fly}
+	return {"allow_fly": lan.allow_fly, "allow_file_share": lan.allow_file_share}
 
 func broadcast_session_rules() -> void:
 	_session_rules.rpc(session_rules())
@@ -205,6 +205,7 @@ func _session_rules(rules: Dictionary) -> void:
 	if lan.is_host or multiplayer.get_remote_sender_id() != 1:
 		return
 	lan.session_allow_fly = bool(rules.get("allow_fly", true))
+	lan.session_allow_file_share = bool(rules.get("allow_file_share", false))   # serveur plus ancien : coupé
 	lan.session_rules_changed.emit()
 
 # Roster complet envoyé par l'hôte dès la registration du client : peuplé

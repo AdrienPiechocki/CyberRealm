@@ -98,7 +98,7 @@ What online mode changes:
 | Discovery (UDP 9999) | on | **off** — only answers « who serves `<domain>`? » from private (LAN) addresses |
 | Custom avatars | scripts travel and run | **no code accepted**: an avatar carrying scripts/scripted resources/sub-scenes is replaced by the default one; the server decodes no avatar |
 | Window sharing (layout, shared content, cursor, window audio, annotations, remote control) | on | on (players hold the server password) |
-| File sharing | on | **off** (RPCs ignored) |
+| File sharing | on | **off** by default ([`--allow-file-share`](#file-sharing-online)) |
 | Level download | integrity by TCP only | **SHA-256 announced over the authenticated channel and checked** before the level is used |
 | Messages | — | shape/size-checked, 120 msg/s per peer |
 | systemd | — | sandboxed (no new privileges, read-only system, private /tmp, minimal capabilities) |
@@ -121,6 +121,18 @@ meshes) handle data from other players' avatars.
 The server relays players' voice (20 ms OPUS frames, checked for size, rate and sender), in LAN and online mode. To
 turn it off: `sudo ./server/install-server.sh update --no-voice` (`--voice` turns it back on; by hand: `--no-voice`).
 The server never decodes nor records audio.
+
+## File sharing (online)
+
+Drag & drop file sending is off on an `--online` server. To allow it:
+`sudo ./server/install-server.sh update --allow-file-share` (`--no-file-share` turns it off again; by hand:
+`--allow-file-share`). It is always on without `--online`.
+
+Know what this opens: anyone with the server password can offer a transfer, and accepting one temporarily adds the
+sender's SSH key to the receiver's `authorized_keys`. That line forbids forwarding and terminals but does not limit the
+key to `rsync`, so **the sender could run commands on the receiver's machine** while it is installed: allow this only
+if you trust every player. Local IP addresses are exchanged between players, and files travel directly over SSH, not
+through the server: both machines must reach each other (same LAN or VPN).
 
 ## Fly mode
 

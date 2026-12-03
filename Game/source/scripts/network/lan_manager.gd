@@ -55,9 +55,12 @@ var session_dedicated := false
 ## Règles de la session, fixées par l'hôte (joueur hôte : menu Multiplayer ; serveur
 ## dédié : --no-fly) et transmises aux clients (players.gd, _session_rules).
 ## allow_fly : mode vol (Super+Ctrl+F) autorisé, pour tous les joueurs (hôte compris).
+## allow_file_share : partage de fichiers autorisé sur un serveur ONLINE (--allow-file-share, coupé par défaut).
 signal session_rules_changed
 var allow_fly := true          # hôte : règle qu'il impose
 var session_allow_fly := true  # client : règle reçue de l'hôte
+var allow_file_share := false          # serveur online : règle qu'il impose
+var session_allow_file_share := false  # client : règle reçue du serveur
 var forced_pin := ""                 # PIN imposé (sinon tiré au sort)
 var max_players := MAX_PLAYERS
 # Chiffrement DTLS de la session (toggle pause_menu). Exposé en var publique.
@@ -533,8 +536,9 @@ func _disconnect_session(keep_context := false) -> void:
 		multiplayer.server_disconnected.disconnect(session._on_server_disconnected)
 	session_dedicated = false
 	session_online = false
-	if not session_allow_fly:
+	if not session_allow_fly or session_allow_file_share:
 		session_allow_fly = true
+		session_allow_file_share = false
 		session_rules_changed.emit()
 	session._auth_sent = false
 	session._teardown_engine_auth()
@@ -637,9 +641,20 @@ func in_dedicated_session() -> bool:
 func is_registered_peer(peer: int) -> bool:
 	return peer > 0 and _players.has(peer) and not session._pending_auth.has(peer)
 
-## true en mode online (serveur ou client) : partage de fichiers coupé, avatars sans code.
+## true en mode online (serveur ou client) : avatars sans code, partage de fichiers soumis à file_share_allowed().
 func online_restricted() -> bool:
 	return online or session_online or (invite_session() and not invite_trusted)
+
+## Partage de fichiers entre joueurs : toujours en LAN ; sur un serveur online seulement s'il l'autorise
+## (--allow-file-share) ; jamais dans une session par code d'invitation non approuvée.
+func file_share_allowed() -> bool:
+	if invite_session() and not invite_trusted:
+		return false
+	if online:
+		return allow_file_share
+	if session_online:
+		return session_allow_file_share
+	return true
 
 ## true quand le partage de fenêtres entre joueurs est coupé (disposition, contenu partagé, curseur, son des fenêtres,
 ## annotations, prise de contrôle) : seulement dans une session par code d'invitation non approuvée. Sur un serveur

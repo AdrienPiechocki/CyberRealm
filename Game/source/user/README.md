@@ -427,6 +427,9 @@ Flow:
    (`-az --partial --timeout=30`, resumable after transient failures),
    then the key is removed.
 
+On a dedicated server in online mode (joined by name), sending is disabled
+unless the server was started with `--allow-file-share`.
+
 Requirements:
 
 - **Every machine**: `openssh` (provides `ssh`/`ssh-keygen`) + `rsync`
@@ -441,8 +444,9 @@ Security properties:
   (`~/.local/share/godot/app_userdata/CyberRealm/ssh/`), never reused
   elsewhere.
 - The installed line is restricted (`no-port-forwarding,no-agent-forwarding,
-  no-X11-forwarding,no-pty`): it only allows depositing files via rsync,
-  not a shell.
+  no-X11-forwarding,no-pty`), but not limited to rsync: while it is installed
+  the sender could run commands on your machine, so only accept from people you
+  trust.
 - Data travels encrypted by ssh; the game's `known_hosts` lives isolated in
   its user folder (trust on first use).
 - Only one transfer at a time; new requests are refused automatically while

@@ -8,6 +8,7 @@ extends Node
 ##          -- [res://user/Levels/<Nom>/level.tscn] [level.crblob]
 ##   2. Sur le serveur :          godot --headless --path Game/source scenes/dedicated_server.tscn \\
 ##          -- --blob=level.crblob [--pin=1234] [--name=Serveur] [--max-players=8] [--no-dtls] [--no-voice] [--no-fly]
+##             [--allow-file-share]  (mode online : autorise l'envoi de fichiers entre joueurs)
 ##             [--state=fichier]  (état du monde, défaut : <blob>.state ; --state= vide : pas de persistance)
 ##   Online (Internet) : ... -- --online --tls-cert=fullchain.pem --tls-key=privkey.pem  (mot de passe >= 12 caractères,
 ##   de préférence via CYBERREALM_PASSWORD) — voir docs/dedicated-server.md.
@@ -63,6 +64,8 @@ func _ready() -> void:
 	lan.voice.disabled = args.has("no-voice")
 	# Mode vol des joueurs (Super+Ctrl+F) : autorisé par défaut ; --no-fly l'interdit.
 	lan.allow_fly = not args.has("no-fly")
+	# Envoi de fichiers entre joueurs sur un serveur online : coupé sauf --allow-file-share (toujours actif en LAN).
+	lan.allow_file_share = args.has("allow-file-share")
 	# Mot de passe admin : de préférence par l'environnement (un argument de ligne de commande est visible dans `ps`).
 	lan.admin_password = String(args.get("admin-password", OS.get_environment("CYBERREALM_ADMIN_PASSWORD")))
 	var level := _instantiate_level(blob)

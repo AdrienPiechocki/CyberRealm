@@ -107,6 +107,9 @@ func setup(p_player: CharacterBody3D, p_lan: Node, p_compositor: WlrCompositor) 
 	_build_ui()
 	if lan != null and lan.has_signal("players_changed"):
 		lan.players_changed.connect(_on_roster_changed)
+	# La règle du serveur arrive après le roster : les contacts s'annoncent alors.
+	if lan != null and lan.has_signal("session_rules_changed"):
+		lan.session_rules_changed.connect(func(): _on_roster_changed(lan.get_players_roster()))
 	# Clé générée DÈS le setup : l'annonce des contacts (roster change) part
 	# souvent avant le premier drop et doit transporter une clé réelle.
 	if not ensure_local_keypair():
@@ -353,6 +356,12 @@ func _sweep_stale_keys() -> void:
 		push_warning("FileShare: expired authorized_keys lines cleaned up")
 
 
+# ── Règle de session ─────────────────────────────────────────────────────────
+
+func _sharing_allowed() -> bool:
+	return lan == null or not lan.has_method("file_share_allowed") or lan.file_share_allowed()
+
+
 # ── Survol / cible du drop ────────────────────────────────────────────────────
 
 ## Appelé chaque frame depuis wayland_room._process avec le rayon caméra
@@ -360,7 +369,7 @@ func _sweep_stale_keys() -> void:
 func update_drag(ray_origin: Vector3, ray_dir: Vector3) -> void:
 	var dragging := compositor != null and compositor.is_drag_active()
 	var target := 0
-	if dragging and lan != null and lan.is_session_active():
+	if dragging and lan != null and lan.is_session_active() and _sharing_allowed():
 		target = _resolve_avatar_peer(ray_origin, ray_dir)
 	_hover_peer = target
 	if _debug and (dragging != _dbg_dragging or target != _dbg_hover):
@@ -372,7 +381,9 @@ func update_drag(ray_origin: Vector3, ray_dir: Vector3) -> void:
 		_diag_targeting(ray_origin, ray_dir)
 	if _hud_label != null:
 		_hud_label.visible = session_drag
-		if target != 0:
+		if session_drag and not _sharing_allowed():
+			_hud_label.text = "File sharing is disabled in this session"
+		elif target != 0:
 			_hud_label.text = "Release to send to %s" % _peer_name(target)
 		elif session_drag:
 			_hud_label.text = "Aim at a player to send them the files"
@@ -493,6 +504,9 @@ func on_files_dropped(paths: PackedStringArray) -> void:
 	if files.is_empty():
 		_flash_status("Drop ignored: no readable file")
 		return
+	if lan != null and lan.is_session_active() and not _sharing_allowed():
+		_flash_status("File sharing is disabled in this session")
+		return
 	if lan == null or not lan.is_session_active() or _hover_peer == 0 \
 			or not ensure_local_keypair():
 		_flash_status("Drop ignored: no player targeted or session inactive")
@@ -522,6 +536,8 @@ func _on_roster_changed(roster: Array) -> void:
 		_replied_to.clear()
 		_sweep_stale_keys()
 		return
+	if not _sharing_allowed():
+		return # ni IP ni clé publique annoncées quand le partage est coupé
 	var me := multiplayer.get_unique_id()
 	var present := {}
 	for e in roster:
@@ -544,8 +560,8 @@ func _on_roster_changed(roster: Array) -> void:
 @rpc("any_peer", "call_remote", "reliable", CHANNEL)
 func _announce_contact(ip: String, pubkey: String, fingerprint: String,
 		host_keys: PackedStringArray) -> void:
-	if lan != null and lan.has_method("online_restricted") and lan.online_restricted():
-		return      # partage de fichiers coupé en session en ligne
+	if not _sharing_allowed():
+		return      # partage de fichiers coupé dans cette session
 	_apply_contact(multiplayer.get_remote_sender_id(), ip, pubkey, fingerprint, host_keys)
 
 
@@ -576,8 +592,8 @@ func _local_ip() -> String:
 
 @rpc("any_peer", "call_remote", "reliable", CHANNEL)
 func _offer_files(offer_id: int, names: PackedStringArray, total_bytes: int) -> void:
-	if lan != null and lan.has_method("online_restricted") and lan.online_restricted():
-		return      # partage de fichiers coupé en session en ligne
+	if not _sharing_allowed():
+		return      # partage de fichiers coupé dans cette session
 	_apply_offer(multiplayer.get_remote_sender_id(), offer_id, names, total_bytes)
 
 
@@ -607,8 +623,8 @@ func _apply_offer(sender: int, offer_id: int, names: PackedStringArray, total_by
 @rpc("any_peer", "call_remote", "reliable", CHANNEL)
 func _offer_answer(offer_id: int, accepted: bool, username: String,
 		dest_dir: String = "") -> void:
-	if lan != null and lan.has_method("online_restricted") and lan.online_restricted():
-		return      # partage de fichiers coupé en session en ligne
+	if not _sharing_allowed():
+		return      # partage de fichiers coupé dans cette session
 	_apply_answer(multiplayer.get_remote_sender_id(), offer_id, accepted,
 		username, dest_dir)
 
@@ -812,8 +828,8 @@ static func _err_hint(err_tail: String) -> String:
 
 @rpc("any_peer", "call_remote", "unreliable", CHANNEL)
 func _transfer_progress(offer_id: int, pct: int) -> void:
-	if lan != null and lan.has_method("online_restricted") and lan.online_restricted():
-		return      # partage de fichiers coupé en session en ligne
+	if not _sharing_allowed():
+		return      # partage de fichiers coupé dans cette session
 	_apply_progress(multiplayer.get_remote_sender_id(), offer_id, pct)
 
 
@@ -828,8 +844,8 @@ func _apply_progress(sender: int, offer_id: int, pct: int) -> void:
 
 @rpc("any_peer", "call_remote", "reliable", CHANNEL)
 func _transfer_done(offer_id: int, ok: bool, message: String) -> void:
-	if lan != null and lan.has_method("online_restricted") and lan.online_restricted():
-		return      # partage de fichiers coupé en session en ligne
+	if not _sharing_allowed():
+		return      # partage de fichiers coupé dans cette session
 	_apply_done(multiplayer.get_remote_sender_id(), offer_id, ok, message)
 
 
