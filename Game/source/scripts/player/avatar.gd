@@ -567,6 +567,7 @@ var _tree: AnimationTree = null
 var _tree_playback: AnimationNodeStateMachinePlayback = null
 var _loco_vel := Vector2.ZERO       # vitesse locale lissée (x droite, y avant)
 var _loco_top := 1.0                # plus grande vitesse naturelle de la carte (au-delà : accélération de lecture)
+var _loco_walk := 1.0               # vitesse naturelle de la marche avant
 
 func _build_tree() -> void:
 	var space := AnimationNodeBlendSpace2D.new()
@@ -609,6 +610,7 @@ func _build_tree() -> void:
 		if not has_dir and anim_walk != &"" and _anim_player.has_animation(anim_walk):
 			_add_loco_point(space, anim_walk, dir * walk_v)
 	_loco_top = top
+	_loco_walk = walk_v
 	space.min_space = Vector2(-top * 1.5, -top * 1.5)
 	space.max_space = Vector2(top * 1.5, top * 1.5)
 	space.snap = Vector2(0.01, 0.01)
@@ -769,6 +771,7 @@ func play_emote(id: String, emoji: String, looping: bool) -> void:
 	_emote_started = false
 	_emote_time = 0.0
 	_emote_len = _anim_player.get_animation(anim).length
+	_anchor_restart = true            # caméra fixe : replacée sur la tête à chaque déclenchement
 	if _use_tree and is_inside_tree():
 		if _tree == null:
 			_build_tree()
@@ -992,8 +995,9 @@ func get_eye_height_local() -> float:
 
 var _head_tracking := false
 ## Suivi de la tête animée par la caméra 1ère personne (choisi par wayland_room selon les options) :
-## FULL = head bobbing complet ; FIXED = la caméra est placée sur la tête au démarrage puis ne bouge plus avec elle
-## (full body awareness sans head bobbing) ; OFF = position d'origine de la caméra.
+## FULL = head bobbing complet ; FIXED = la caméra est placée sur la tête au démarrage puis replacée une fois à chaque
+## changement d'animation (marche, course, direction, saut, emote), sans la suivre ensuite (full body awareness sans
+## head bobbing) ; OFF = position d'origine de la caméra.
 enum HeadFollow { OFF, FIXED, FULL }
 var head_follow_mode := HeadFollow.FULL
 ## FIXED : durée immobile au sol avant de retenir la position de la tête (l'animation d'idle a pris sa pose).
@@ -1002,6 +1006,15 @@ const HEAD_ANCHOR_STILL_SPEED := 0.1
 var _head_anchor := Vector3.ZERO    # écart retenu (repère du joueur), valable si _head_anchored
 var _head_anchored := false
 var _head_still_time := 0.0
+## FIXED : vitesse de glissement de la caméra vers sa nouvelle place (1/s).
+const HEAD_ANCHOR_GLIDE := 12.0
+var _anchor_key: StringName = &""   # animation pour laquelle la caméra est placée, &"" = à l'arrêt
+var _anchor_restart := false        # même animation redéclenchée (emote)
+var _anchor_time := 0.0             # s mesurées depuis le début de l'animation (jusqu'à HEAD_ANCHOR_SETTLE)
+var _anchor_sum := Vector3.ZERO
+var _anchor_target := Vector3.ZERO
+var _anchor_cam := Vector3.ZERO     # écart appliqué, valable si _anchor_cam_valid
+var _anchor_cam_valid := false
 
 ## Full body awareness : la caméra du joueur suit la tête de l'avatar PENDANT les animations (rebond de la marche,
 ## inclinaison de l'idle, accroupissement…) : on lui transmet l'écart entre la position animée de l'os de la tête et
@@ -1028,24 +1041,73 @@ func _track_head_camera(delta := 0.0) -> void:
 	var offset := (player as Node3D).to_local(animated) - (player as Node3D).to_local(rest)
 	if head_follow_mode == HeadFollow.FIXED:
 		offset = _anchored_head_offset(player, offset, delta)
+	else:
+		_anchor_cam_valid = false
 	player.set_head_follow(offset)
 
 
-## Position de la tête retenue une fois pour cet avatar. Tant qu'elle ne l'est pas (apparition, déplacement,
-## saut, emote), la caméra reste sur la tête.
+## Caméra fixe. À l'arrêt : position retenue une fois pour cet avatar, à l'apparition (tant qu'elle ne l'est pas, la
+## caméra reste sur la tête, jusqu'à HEAD_ANCHOR_SETTLE immobile au sol). Au début de chaque autre animation : la
+## tête est mesurée pendant HEAD_ANCHOR_SETTLE, la caméra glisse vers sa position moyenne (le rebond du pas
+## s'annule) puis n'en bouge plus.
 func _anchored_head_offset(player: Node, offset: Vector3, delta: float) -> Vector3:
-	if _head_anchored:
-		return _head_anchor
-	var velocity: Variant = player.get("velocity")
-	var moving: bool = velocity is Vector3 and (velocity as Vector3).length() > HEAD_ANCHOR_STILL_SPEED
-	if moving or _emote_anim != &"":
+	var key := _emote_anim if _emote_anim != &"" else _movement_anim()
+	if key != _anchor_key or _anchor_restart:
+		_anchor_key = key
+		_anchor_restart = false
+		_anchor_time = 0.0
+		_anchor_sum = Vector3.ZERO
+		_anchor_target = offset
+	if key != &"":
 		_head_still_time = 0.0
-		return offset
-	_head_still_time += delta
-	if _head_still_time >= HEAD_ANCHOR_SETTLE:
-		_head_anchor = offset
-		_head_anchored = true
-	return offset
+		if _anchor_time < HEAD_ANCHOR_SETTLE and delta > 0.0:
+			_anchor_time += delta
+			_anchor_sum += offset * delta
+			_anchor_target = _anchor_sum / _anchor_time
+	elif _head_anchored:
+		_anchor_target = _head_anchor
+	else:
+		var velocity: Variant = player.get("velocity")
+		if velocity is Vector3 and (velocity as Vector3).length() > HEAD_ANCHOR_STILL_SPEED:
+			_head_still_time = 0.0
+		else:
+			_head_still_time += delta
+		if _head_still_time >= HEAD_ANCHOR_SETTLE:
+			_head_anchor = offset
+			_head_anchored = true
+		_anchor_target = offset
+		_anchor_cam_valid = false
+	if _anchor_cam_valid:
+		_anchor_cam = _anchor_cam.lerp(_anchor_target, 1.0 - exp(-HEAD_ANCHOR_GLIDE * delta))
+	else:
+		_anchor_cam = _anchor_target
+		_anchor_cam_valid = true
+	return _anchor_cam
+
+
+## Animation de déplacement en cours (saut, marche ou course dans une direction), &"" à l'arrêt. Avec le mélange
+## directionnel, c'est l'animation dominante ; les seuils ont une marge pour ne pas osciller entre deux.
+func _movement_anim() -> StringName:
+	if not _is_grounded and anim_jump != &"":
+		return anim_jump
+	if not _use_tree:
+		return &"" if _current_anim == anim_idle else _current_anim
+	var was_moving := _anchor_key != &"" and _anchor_key != anim_jump
+	var speed := _loco_vel.length()
+	if speed < (0.25 if was_moving else 0.5):
+		return &""
+	var running := anim_run != &"" and speed > (_loco_walk + _loco_top) * 0.5
+	var sideways := [anim_walk_left, anim_walk_right, anim_run_left, anim_run_right].has(_anchor_key) and _anchor_key != &""
+	var forward := anim_run if running else anim_walk
+	var nm := forward
+	if absf(_loco_vel.x) * (1.25 if sideways else 0.8) > absf(_loco_vel.y):
+		if _loco_vel.x < 0.0:
+			nm = anim_run_left if running else anim_walk_left
+		else:
+			nm = anim_run_right if running else anim_walk_right
+	elif _loco_vel.y < 0.0:
+		nm = anim_run_back if running else anim_walk_back
+	return nm if nm != &"" else forward
 
 
 func _exit_tree() -> void:

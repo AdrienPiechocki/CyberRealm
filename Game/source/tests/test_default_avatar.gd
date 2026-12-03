@@ -152,6 +152,54 @@ func test_head_follow_fixed_keeps_start_position():
 		return "mode coupé : écart non remis à zéro (%s)" % off
 	return true
 
+## Sans head bobbing : la caméra est replacée sur la tête une fois à chaque début d'animation (déplacement, emote),
+## ne la suit plus ensuite, et reprend la position de départ à l'arrêt.
+func test_head_follow_fixed_reanchors_on_each_animation():
+	var p := FakePlayer.new()
+	add_child(p)
+	var av := _body_avatar(p)
+	var ap: AnimationPlayer = av.get("_anim_player")
+	av.set("head_follow_mode", 1)
+	av.set("_is_grounded", true)
+	av.set("_loco_vel", Vector2.ZERO)
+	av.set("_current_anim", av.get("anim_idle"))
+	av.call("_track_head_camera", 0.6)
+	var start := p.follow
+	var walk := func() -> void:
+		av.set("_loco_vel", Vector2(0, 1.5))
+		av.set("_current_anim", av.get("anim_walk"))
+	var stop := func() -> void:
+		av.set("_loco_vel", Vector2.ZERO)
+		av.set("_current_anim", av.get("anim_idle"))
+	var steps: Array = []     # [position placée, position après que la tête a bougé]
+	for trigger in [[walk, 0.8], [func() -> void: av.call("play_emote", "dance", "x", true), 0.05],
+			[func() -> void: av.call("play_emote", "dance", "x", true), 0.55]]:
+		(trigger[0] as Callable).call()
+		ap.seek(trigger[1], true)
+		for f in 40:
+			av.call("_track_head_camera", 0.05)
+		var placed := p.follow
+		ap.seek(float(trigger[1]) + 0.4, true)
+		for f in 20:
+			av.call("_track_head_camera", 0.05)
+		steps.append([placed, p.follow])
+	av.set("_emote_anim", &"")
+	stop.call()
+	for f in 40:
+		av.call("_track_head_camera", 0.05)
+	var after := p.follow
+	p.free()
+	var previous := start
+	for s in steps:
+		if (s[0] as Vector3).distance_to(s[1]) > 0.0005:
+			return "caméra fixe pendant l'animation (%s)" % [steps]
+		if (s[0] as Vector3).distance_to(previous) < 0.002:
+			return "caméra non replacée au début de l'animation (départ %s, %s)" % [start, steps]
+		previous = s[0]
+	if after.distance_to(start) > 0.0005:
+		return "à l'arrêt : retour à la position de départ (%s, attendu %s)" % [after, start]
+	return true
+
 ## Emotes : chaque emote du catalogue a son animation sur l'avatar par défaut (dont la bibliothèque « emotes »).
 func test_emote_animations_mapped():
 	var av := _spawn()
