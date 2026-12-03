@@ -292,7 +292,7 @@ func _physics_process(delta: float) -> void:
 		_calculate_relative_velocity(_prev_pos, delta)
 		_prev_pos = _ref_position()
 		_update_ground_gap()
-		_track_head_camera()
+		_track_head_camera(delta)
 		return
 	if not _has_received_first_transform:
 		return
@@ -960,15 +960,21 @@ func get_eye_height_local() -> float:
 
 var _head_tracking := false
 ## Suivi de la tête animée par la caméra 1ère personne (choisi par wayland_room selon les options) :
-## FULL = head bobbing complet ; HORIZONTAL = la caméra reste au-dessus de la tête (X/Z) sans le rebond vertical
-## (full body awareness sans head bobbing) ; OFF = caméra fixe.
-enum HeadFollow { OFF, HORIZONTAL, FULL }
+## FULL = head bobbing complet ; FIXED = la caméra est placée sur la tête au démarrage puis ne bouge plus avec elle
+## (full body awareness sans head bobbing) ; OFF = position d'origine de la caméra.
+enum HeadFollow { OFF, FIXED, FULL }
 var head_follow_mode := HeadFollow.FULL
+## FIXED : durée immobile au sol avant de retenir la position de la tête (l'animation d'idle a pris sa pose).
+const HEAD_ANCHOR_SETTLE := 0.5
+const HEAD_ANCHOR_STILL_SPEED := 0.1
+var _head_anchor := Vector3.ZERO    # écart retenu (repère du joueur), valable si _head_anchored
+var _head_anchored := false
+var _head_still_time := 0.0
 
 ## Full body awareness : la caméra du joueur suit la tête de l'avatar PENDANT les animations (rebond de la marche,
 ## inclinaison de l'idle, accroupissement…) : on lui transmet l'écart entre la position animée de l'os de la tête et
 ## sa position de repos (celle qui fixe la hauteur d'yeux, cf. get_eye_height_local), dans le repère du joueur.
-func _track_head_camera() -> void:
+func _track_head_camera(delta := 0.0) -> void:
 	# Pas de condition sur _suppressed : sans full body awareness, le corps est caché mais toujours animé, et le
 	# head bobbing peut rester actif.
 	var active := head_follow_mode != HeadFollow.OFF and _fp and _fp_supported and _head_hider != null
@@ -988,9 +994,26 @@ func _track_head_camera() -> void:
 	var rest := sk.global_transform * sk.get_bone_global_rest(i).origin
 	_head_tracking = true
 	var offset := (player as Node3D).to_local(animated) - (player as Node3D).to_local(rest)
-	if head_follow_mode == HeadFollow.HORIZONTAL:
-		offset.y = 0.0
+	if head_follow_mode == HeadFollow.FIXED:
+		offset = _anchored_head_offset(player, offset, delta)
 	player.set_head_follow(offset)
+
+
+## Position de la tête retenue une fois pour cet avatar. Tant qu'elle ne l'est pas (apparition, déplacement,
+## saut, emote), la caméra reste sur la tête.
+func _anchored_head_offset(player: Node, offset: Vector3, delta: float) -> Vector3:
+	if _head_anchored:
+		return _head_anchor
+	var velocity: Variant = player.get("velocity")
+	var moving: bool = velocity is Vector3 and (velocity as Vector3).length() > HEAD_ANCHOR_STILL_SPEED
+	if moving or _emote_anim != &"":
+		_head_still_time = 0.0
+		return offset
+	_head_still_time += delta
+	if _head_still_time >= HEAD_ANCHOR_SETTLE:
+		_head_anchor = offset
+		_head_anchored = true
+	return offset
 
 
 func _exit_tree() -> void:

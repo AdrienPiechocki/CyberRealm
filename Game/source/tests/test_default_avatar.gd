@@ -82,6 +82,7 @@ func test_prewarm_does_not_touch_level_world():
 
 class FakePlayer extends Node3D:
 	var follow := Vector3(9, 9, 9)
+	var velocity := Vector3.ZERO
 	func set_head_follow(o: Vector3) -> void:
 		follow = o
 
@@ -113,25 +114,40 @@ func test_head_bob_full_even_when_body_hidden():
 	p.free()
 	return res
 
-## Full body awareness sans head bobbing : seule la composante horizontale (X/Z) est suivie.
-func test_head_follow_horizontal_drops_y():
+## Full body awareness sans head bobbing : la caméra prend la position de la tête une fois immobile, puis ne la
+## suit plus, y compris après un passage par le mode coupé.
+func test_head_follow_fixed_keeps_start_position():
 	var p := FakePlayer.new()
 	add_child(p)
 	var av := _body_avatar(p)
-	av.set("head_follow_mode", 2)
-	av.call("_track_head_camera")
-	var full := p.follow
+	var ap: AnimationPlayer = av.get("_anim_player")
 	av.set("head_follow_mode", 1)
-	av.call("_track_head_camera")
-	var horiz := p.follow
+	p.velocity = Vector3(2, 0, 0)
+	av.call("_track_head_camera", 1.0)
+	var moving_anchored: bool = av.get("_head_anchored")
+	p.velocity = Vector3.ZERO
+	av.call("_track_head_camera", 0.3)
+	av.call("_track_head_camera", 0.3)
+	var start := p.follow
+	ap.seek(0.8, true)
+	av.call("_track_head_camera", 0.3)
+	var later := p.follow
+	av.set("head_follow_mode", 2)
+	av.call("_track_head_camera", 0.3)
+	var full := p.follow
 	av.set("head_follow_mode", 0)
-	av.call("_track_head_camera")
+	av.call("_track_head_camera", 0.3)
 	var off := p.follow
+	av.set("head_follow_mode", 1)
+	av.call("_track_head_camera", 0.3)
+	var back := p.follow
 	p.free()
-	if horiz.y != 0.0:
-		return "mode horizontal : Y doit rester à 0 (%s)" % horiz
-	if not horiz.is_equal_approx(Vector3(full.x, 0.0, full.z)):
-		return "mode horizontal : X/Z doivent suivre la tête (full=%s horiz=%s)" % [full, horiz]
+	if moving_anchored:
+		return "la position ne doit pas être retenue pendant un déplacement"
+	if start == Vector3.ZERO or full.is_equal_approx(start):
+		return "pose de test sans effet (start=%s full=%s)" % [start, full]
+	if later != start or back != start:
+		return "caméra fixe : elle ne doit plus suivre la tête (start=%s later=%s back=%s)" % [start, later, back]
 	if off != Vector3.ZERO:
 		return "mode coupé : écart non remis à zéro (%s)" % off
 	return true

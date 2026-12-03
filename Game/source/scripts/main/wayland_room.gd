@@ -1954,10 +1954,10 @@ func _refresh_body_view() -> void:
 	var fp: bool = not player.tps_active
 	var enabled: bool = pause_menu.is_fullbody_enabled()
 	var supported: bool = _body_avatar.set_first_person(fp)
-	# Suivi de la tête : complet avec le head bobbing (corps visible ou non), horizontal seulement si le corps est
-	# visible sans head bobbing, aucun sinon (et jamais en vue libre).
+	# Suivi de la tête : complet avec le head bobbing (corps visible ou non), position fixe prise sur la tête au
+	# démarrage si le corps est visible sans head bobbing, aucun sinon (et jamais en vue libre).
 	var bob: bool = pause_menu.is_head_bob_enabled()
-	var follow := 0     # avatar.gd HeadFollow : 0 OFF, 1 HORIZONTAL, 2 FULL
+	var follow := 0     # avatar.gd HeadFollow : 0 OFF, 1 FIXED, 2 FULL
 	if not player.freecam_active:
 		follow = 2 if bob else (1 if enabled else 0)
 	_body_avatar.set("head_follow_mode", follow)
