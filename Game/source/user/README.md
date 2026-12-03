@@ -432,7 +432,8 @@ unless the server was started with `--allow-file-share`.
 
 Requirements:
 
-- **Every machine**: `openssh` (provides `ssh`/`ssh-keygen`) + `rsync`
+- **Every machine**: `openssh` (provides `ssh`/`ssh-keygen`) + `rsync` (with its
+  `rrsync` script, needed to receive)
   (`pacman -S openssh rsync`).
 - **Receiver**: ssh server enabled (`systemctl enable --now sshd`) with key
   authentication allowed (on by default).
@@ -443,10 +444,13 @@ Security properties:
 - Authentication uses an ed25519 keypair dedicated to the game
   (`~/.local/share/godot/app_userdata/CyberRealm/ssh/`), never reused
   elsewhere.
-- The installed line is restricted (`no-port-forwarding,no-agent-forwarding,
-  no-X11-forwarding,no-pty`), but not limited to rsync: while it is installed
-  the sender could run commands on your machine, so only accept from people you
-  trust.
+- The installed line is confined: `restrict` (no forwarding, no terminal) and a
+  forced `rrsync -wo -no-del -munge <Downloads>` command. While it is installed
+  the sender can only write into that folder: no shell, no reading, no
+  deletion. The received public key is filtered to a single `type base64` line,
+  and the fingerprint shown is computed on your machine.
+- A download folder set to your home directory (or above it) is refused;
+  `~/Downloads` is used instead.
 - Data travels encrypted by ssh; the game's `known_hosts` lives isolated in
   its user folder (trust on first use).
 - Only one transfer at a time; new requests are refused automatically while

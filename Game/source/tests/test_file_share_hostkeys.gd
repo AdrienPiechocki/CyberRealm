@@ -66,9 +66,9 @@ func test_known_hosts_content_is_accepted_by_ssh_keygen() -> Variant:
 
 func test_strict_policy_in_rsync_argv() -> Variant:
 	var strict := FileShare.build_rsync_argv(PackedStringArray(["/tmp/a"]), "u", "/k", "10.0.0.2",
-		"/d", "/p", "/e", "/kh", true)
+		"/p", "/e", "/kh", true)
 	var tofu := FileShare.build_rsync_argv(PackedStringArray(["/tmp/a"]), "u", "/k", "10.0.0.2",
-		"/d", "/p", "/e", "/kh")
+		"/p", "/e", "/kh")
 	var s_opts := "\n".join(strict)
 	var t_opts := "\n".join(tofu)
 	if not s_opts.contains("StrictHostKeyChecking=yes") or s_opts.contains("accept-new"):

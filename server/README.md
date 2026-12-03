@@ -129,9 +129,8 @@ Drag & drop file sending is off on an `--online` server. To allow it:
 `--allow-file-share`). It is always on without `--online`.
 
 Know what this opens: anyone with the server password can offer a transfer, and accepting one temporarily adds the
-sender's SSH key to the receiver's `authorized_keys`. That line forbids forwarding and terminals but does not limit the
-key to `rsync`, so **the sender could run commands on the receiver's machine** while it is installed: allow this only
-if you trust every player. Local IP addresses are exchanged between players, and files travel directly over SSH, not
+sender's SSH key to the receiver's `authorized_keys`, confined by `rrsync` to writing into the receiver's Downloads
+folder (files with the same name are overwritten). Local IP addresses are exchanged between players, and files travel directly over SSH, not
 through the server: both machines must reach each other (same LAN or VPN).
 
 ## Fly mode

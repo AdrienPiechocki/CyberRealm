@@ -661,7 +661,8 @@ them to their Downloads folder (XDG, as configured in their desktop
 environment) over rsync-over-ssh — **no password
 is ever typed or transmitted**: the receiver accepts the request with one
 click, which temporarily authorizes the sender's throwaway SSH key for that
-single transfer (restricted line, auto-removed afterwards). Every machine
+single transfer (only writing into that folder, via `rrsync`; auto-removed
+afterwards). Every machine
 needs `openssh` + `rsync`; receivers additionally need `sshd` running and
 port 22 reachable on the LAN (both handled/checked by `install.sh`). The
 receiver also announces its `sshd` **host public keys**

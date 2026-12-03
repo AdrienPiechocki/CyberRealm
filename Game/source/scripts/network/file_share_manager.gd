@@ -5,26 +5,36 @@ extends Node3D
 ## joueur affiche une invite ; relâcher dessus envoie une offre RPC. Le pair
 ## voit un prompt modal et valide d'un simple clic : sa machine installe
 ## ALORS la clé publique ssh de l'expéditeur dans ~/.ssh/authorized_keys
-## (ligne restreinte, taguée), ce qui permet à l'expéditeur de pousser les
-## fichiers par rsync-over-ssh vers leur dossier Téléchargements (XDG). La
+## (ligne taguée, limitée par rrsync à l'écriture dans le dossier de
+## réception), ce qui permet à l'expéditeur de pousser les fichiers par
+## rsync-over-ssh vers leur dossier Téléchargements (XDG). La
 ## ligne est retirée dès la fin du transfert (et un balayage supprime les
 ## lignes orphelines).
 ##
 ## Aucun secret ne transite sur le réseau : pas de mot de passe partagé,
 ## l'authentification est une clé publique éphémère, et les données voyagent
 ## chiffrées par ssh. Prérequis documentés dans user/README.md :
-## - chaque machine : openssh (ssh-keygen/ssh) + rsync ;
+## - chaque machine : openssh (ssh-keygen/ssh) + rsync (rrsync compris) ;
 ## - destinataire : serveur ssh actif avec authentification par clé.
 
 ## Dossier de réception : celui des paramètres du bureau (XDG/KDE — p.ex.
-## ~/Téléchargements sur un système en français), sinon ~/Downloads. Le chemin
-## absolu est renvoyé dans la réponse d'acceptation car il est localisé chez
-## le destinataire : l'expéditeur ne peut pas le deviner.
+## ~/Téléchargements sur un système en français), sinon ~/Downloads. L'expéditeur
+## n'a pas à le connaître : sa clé y est enfermée (cf. ak_line).
 func downloads_dir() -> String:
+	var home := OS.get_environment("HOME")
 	var d := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
-	if d.is_empty():
-		d = OS.get_environment("HOME").path_join("Downloads")
+	if d.is_empty() or not receive_dir_ok(d, home):
+		d = home.path_join("Downloads")
 	return d
+
+## Un dossier de réception ne doit pas contenir le HOME (ni l'être) : y écrire
+## suffirait à remplacer ~/.ssh/authorized_keys ou la configuration du shell.
+static func receive_dir_ok(dir: String, home: String) -> bool:
+	if not dir.is_absolute_path():
+		return false
+	var d := dir.simplify_path().trim_suffix("/") + "/"
+	var h := home.simplify_path().trim_suffix("/") + "/"
+	return not h.begins_with(d) and not d.begins_with(h + ".ssh/")
 
 ## Taille d'un fichier localement lisible, 0 sinon.
 static func readable_file_size(path: String) -> int:
@@ -43,6 +53,10 @@ const MAX_LIST_LINES := 12
 const DROP_REACH := 8.0
 const DROP_CONE_RAD := deg_to_rad(12.0) # tolérance de visée du drop
 const AK_TAG_PREFIX := "cr_" # préfixe des tags de lignes authorized_keys
+## Destination vue par l'expéditeur : la racine imposée par rrsync. Sert aussi
+## de marque dans la réponse d'acceptation : un destinataire d'une ancienne
+## version (clé non enfermée) répond un chemin absolu, et on ne lui envoie rien.
+const REMOTE_DEST := "."
 const KEY_STALE_MSEC := 15 * 60 * 1000 # balayage des clés oubliées
 
 var player: CharacterBody3D = null
@@ -251,12 +265,45 @@ static func known_hosts_content(host: String, keys: PackedStringArray) -> String
 
 # ── authorized_keys du destinataire ──────────────────────────────────────────
 
-## Ligne inscrite pour un transfert : exécution réduite au strict nécessaire
-## (pas de forwarding, pas de tty — rsync n'en a pas besoin) + tag de purge.
-## `tag` inclut déjà le préfixe (ex. "cr_172451").
-static func ak_line(pub_line: String, tag: String) -> String:
-	const OPTS := "no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty"
-	return "%s %s #%s" % [OPTS, pub_line.strip_edges(), tag]
+## Ligne de clé publique ssh reçue du réseau, réduite à "type base64" ("" si
+## invalide). Rien d'autre ne doit atteindre authorized_keys : un saut de ligne
+## y ajouterait une seconde clé, sans restriction ni tag de purge.
+static func sanitize_public_key(line: String) -> String:
+	var clean := sanitize_host_keys(PackedStringArray([line]))
+	return "" if clean.is_empty() else clean[0]
+
+
+## Chemin recopiable entre apostrophes dans l'option command= (exécutée par le
+## shell de connexion, quel qu'il soit) : ni guillemet, ni apostrophe, ni
+## antislash, ni caractère de contrôle.
+static func quotable_path(path: String) -> bool:
+	if not path.is_absolute_path():
+		return false
+	for i in path.length():
+		var c := path.unicode_at(i)
+		if c < 32 or c == 127 or c == 34 or c == 39 or c == 92:
+			return false
+	return true
+
+
+## Ligne inscrite pour un transfert : `restrict` (ni redirection ni tty) et
+## commande imposée — rrsync, écriture seule dans `dir`, sans suppression, liens
+## symboliques neutralisés — + tag de purge (`tag` inclut déjà le préfixe, ex.
+## "cr_172451"). "" si un des éléments n'est pas sûr.
+static func ak_line(pub_line: String, tag: String, rrsync: String, dir: String) -> String:
+	var key := sanitize_public_key(pub_line)
+	if key.is_empty() or not quotable_path(rrsync) or not quotable_path(dir):
+		return ""
+	return "restrict,command=\"'%s' -wo -no-del -munge '%s'\" %s #%s" % [rrsync, dir, key, tag]
+
+
+## Chemin du script rrsync (fourni par rsync), "" s'il est absent.
+static func find_rrsync() -> String:
+	var out := []
+	if OS.execute("sh", ["-c", "command -v rrsync"], out) != 0 or out.is_empty():
+		return ""
+	var path := String(out[0]).strip_edges()
+	return path if path.is_absolute_path() else ""
 
 
 static func ak_file() -> String:
@@ -275,14 +322,15 @@ static func tag_of(line: String) -> String:
 	return t if t.begins_with(AK_TAG_PREFIX) else ""
 
 
-## Installe la ligne du transfert (réécriture complète : une seule ligne
+## Installe la ligne du transfert, enfermée dans `dir` (réécriture complète : une seule ligne
 ## cyberrealm active à la fois, les lignes étrangères sont préservées).
 ## Crée ~/.ssh (700) et le fichier (600) si absents. Renvoie le tag posé,
 ## "" si échec.
-func install_peer_key(pub_line: String) -> String:
-	if pub_line.strip_edges().is_empty():
-		return ""
+func install_peer_key(pub_line: String, rrsync: String, dir: String) -> String:
 	var tag := "%s%d" % [AK_TAG_PREFIX, Time.get_ticks_msec()]
+	var entry := ak_line(pub_line, tag, rrsync, dir)
+	if entry.is_empty():
+		return ""
 	var ssh_dir := OS.get_environment("HOME").path_join(".ssh")
 	DirAccess.make_dir_recursive_absolute(ssh_dir)
 	OS.execute("chmod", ["700", ssh_dir])
@@ -296,7 +344,7 @@ func install_peer_key(pub_line: String) -> String:
 		f.close()
 	while not kept.is_empty() and kept[kept.size() - 1].strip_edges().is_empty():
 		kept.pop_back()
-	kept.append(ak_line(pub_line, tag))
+	kept.append(entry)
 	var g := FileAccess.open(path, FileAccess.WRITE)
 	if g == null:
 		return ""
@@ -565,7 +613,7 @@ func _announce_contact(ip: String, pubkey: String, fingerprint: String,
 	_apply_contact(multiplayer.get_remote_sender_id(), ip, pubkey, fingerprint, host_keys)
 
 
-func _apply_contact(sender: int, ip: String, pubkey: String, fingerprint: String,
+func _apply_contact(sender: int, ip: String, pubkey: String, _fingerprint: String,
 		host_keys: PackedStringArray = PackedStringArray()) -> void:
 	if sender == 0 or sender == multiplayer.get_unique_id() or ip.is_empty():
 		return
@@ -573,7 +621,9 @@ func _apply_contact(sender: int, ip: String, pubkey: String, fingerprint: String
 	# publique) ne doivent lui être donnés — et sans entrée dans _contacts, _apply_offer le rejettera aussi.
 	if lan != null and lan.has_method("is_registered_peer") and not lan.is_registered_peer(sender):
 		return
-	_contacts[sender] = {"ip": ip, "pubkey": pubkey, "fp": fingerprint,
+	# Clé filtrée, et empreinte calculée ICI : celle annoncée (_fingerprint) ne prouve rien.
+	var key := sanitize_public_key(pubkey)
+	_contacts[sender] = {"ip": ip, "pubkey": key, "fp": key_fingerprint(key),
 		"host_keys": sanitize_host_keys(host_keys)}
 	# Réponse une seule fois par session : complète le maillage sans boucle.
 	if not _replied_to.has(sender):
@@ -631,7 +681,7 @@ func _offer_answer(offer_id: int, accepted: bool, username: String,
 
 ## Côté expéditeur : réponse du destinataire. `username` est le login ssh chez
 ## lui ; la clé publique locale a déjà été installée dans son authorized_keys.
-## `dest_dir` est son dossier de réception absolu (localisé chez LUI).
+## `dest_dir` doit valoir REMOTE_DEST.
 func _apply_answer(sender: int, offer_id: int, accepted: bool,
 		username: String, dest_dir := "") -> void:
 	if not _pending_offers.has(offer_id):
@@ -647,13 +697,14 @@ func _apply_answer(sender: int, offer_id: int, accepted: bool,
 		return
 	username = _clean_credential(username)
 	dest_dir = _clean_credential(dest_dir)
-	if username.is_empty() or not dest_dir.is_absolute_path():
-		_show_progress("Invalid reply — transfer cancelled", 100, "Error")
+	if username.is_empty() or dest_dir != REMOTE_DEST:
+		var why := "Invalid reply" if username.is_empty() else "Receiver's game is out of date"
+		_show_progress(why + " — transfer cancelled", 100, "Error")
 		_prog_done_msec = Time.get_ticks_msec()
 		_busy_until_msec = Time.get_ticks_msec() + 1500
-		_transfer_done.rpc_id(sender, offer_id, false, "Invalid credentials on sender side")
+		_transfer_done.rpc_id(sender, offer_id, false, why + " (reported by sender)")
 		return
-	_start_rsync(offer_id, offer, sender, username, dest_dir)
+	_start_rsync(offer_id, offer, sender, username)
 
 
 ## Caractères de contrôle interdits (le login part en argv d'un process local).
@@ -675,7 +726,7 @@ static func _clean_credential(s: String) -> String:
 ## Le shell ne voit JAMAIS les données : tout passe en argv après le script
 ## (exec "$@"), seuls les chemins temporaires locaux sont interpolés.
 static func build_rsync_argv(files: PackedStringArray, username: String,
-		key_path: String, host: String, dest_dir: String,
+		key_path: String, host: String,
 		prog_path: String, err_path: String, known_hosts_path: String,
 		strict_host_keys: bool = false) -> PackedStringArray:
 	var script := 'exec "$@" >"%s" 2>"%s"' % [prog_path, err_path]
@@ -688,7 +739,7 @@ static func build_rsync_argv(files: PackedStringArray, username: String,
 		"--"])
 	for f in files:
 		argv.append(f)
-	argv.append("%s@%s:%s/" % [username, host, dest_dir])
+	argv.append("%s@%s:%s/" % [username, host, REMOTE_DEST])
 	return argv
 
 
@@ -700,7 +751,7 @@ static func missing_binaries() -> String:
 
 
 func _start_rsync(offer_id: int, offer: Dictionary, peer: int,
-		username: String, dest_dir: String) -> void:
+		username: String) -> void:
 	var missing := missing_binaries()
 	if not missing.is_empty():
 		_show_progress("Missing tool: %s (see README)" % missing, 100, "Error")
@@ -728,7 +779,7 @@ func _start_rsync(offer_id: int, offer: Dictionary, peer: int,
 	if pinned.is_empty():
 		push_warning("FileShare: no host key announced by %s — falling back to trust-on-first-use" % host)
 	var argv := build_rsync_argv(offer["files"], username, _key_path,
-		host, dest_dir, prog_path, err_path, kh_path, not pinned.is_empty())
+		host, prog_path, err_path, kh_path, not pinned.is_empty())
 	var pid := OS.create_process(argv[0], argv.slice(1))
 	if pid <= 0:
 		_show_progress("Failed to start rsync", 100, "Error")
@@ -881,22 +932,27 @@ func _accept_offer() -> void:
 		_incoming_msec = Time.get_ticks_msec()
 		return
 	var contact: Dictionary = _contacts[int(offer["peer"])]
-	var tag := install_peer_key(String(contact["pubkey"]))
+	var rrsync := find_rrsync()
+	if rrsync.is_empty():
+		_flash_status("rrsync not found (rsync package) — cannot receive")
+		_incoming_msec = Time.get_ticks_msec()
+		return
+	# Dossier de réception choisi par le DESTINATAIRE (paramètres bureau),
+	# créé à l'avance : la clé de l'expéditeur y sera enfermée.
+	var dest := downloads_dir()
+	DirAccess.make_dir_recursive_absolute(dest)
+	var tag := install_peer_key(String(contact["pubkey"]), rrsync, dest)
 	if tag.is_empty():
 		_flash_status("Could not write ~/.ssh/authorized_keys")
 		_incoming_msec = Time.get_ticks_msec()
 		return
 	_incoming = {}
 	var oid := int(offer["id"])
-	# Dossier de réception choisi par le DESTINATAIRE (paramètres bureau) :
-	# créé à l'avance pour rsync, et transmis à l'expéditeur dans la réponse.
-	var dest := downloads_dir()
-	DirAccess.make_dir_recursive_absolute(dest)
 	_close_modal()
 	_active_transfer = {"role": "recv", "peer": int(offer["peer"]), "id": oid,
 		"tag": tag, "dir": dest}
 	_show_progress("Receiving from %s…" % _peer_name(int(offer["peer"])), 0, "")
-	_offer_answer.rpc_id(int(offer["peer"]), oid, true, username, dest)
+	_offer_answer.rpc_id(int(offer["peer"]), oid, true, username, REMOTE_DEST)
 
 
 func _refuse_offer(notify := true) -> void:
