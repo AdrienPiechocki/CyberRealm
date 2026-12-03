@@ -10,6 +10,7 @@ extends Node
 ##
 ## Créé par wayland_room.gd ; process() est appelé à chaque frame, avant tout retour anticipé de son _process.
 
+const WindowLayouts := preload("res://scripts/main/window_layouts.gd")
 var compositor: Object = null
 var win3d: Node = null
 var focus: Node = null
@@ -140,7 +141,7 @@ func _on_toplevel_request(id: int, action: String, value: bool) -> void:
 			elif _in_focus(id):
 				focus.exit_focus()
 		"close":
-			compositor.close_window(id)
+			WindowLayouts.request_close(compositor, id)
 
 ## La fenêtre vient-elle d'apparaître (délai XRAY_MAP_GRACE_MSEC) ?
 func just_mapped(id: int) -> bool:

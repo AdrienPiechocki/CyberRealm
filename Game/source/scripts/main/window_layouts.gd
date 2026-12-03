@@ -42,6 +42,16 @@ const TERMINALS := {
 	"st": ["", "-e"],
 }
 
+## Fenêtres dont le JOUEUR a demandé la fermeture (request_close), en attente de leur disparition.
+static var _user_closing: Dictionary = {}
+
+## Fermeture demandée par le joueur : la session sera enregistrée dès que la fenêtre disparaît, sans le délai
+## SAVE_DEBOUNCE (un redémarrage juste après la faisait revenir). Les autres disparitions gardent ce délai : à
+## l'extinction, le système tue les apps avant le jeu et la liste ne doit pas se vider.
+static func request_close(p_compositor: Object, id: int) -> void:
+	_user_closing[id] = true
+	p_compositor.close_window(id)
+
 var compositor: Object = null
 var win3d: Node = null
 var focus: Node = null
@@ -56,6 +66,7 @@ var _consumed: Dictionary = {} # uid -> true : entrées déjà attribuées penda
 var _live: Dictionary = {}     # window_id -> {"key": clé de niveau, "uid": uid de l'entrée}
 var _pending_pin: Dictionary = {} # window_id -> true : à épingler dès la première image
 var _session: Array = []       # [{pid, cmd, bin, app_id}] : apps ouvertes (dernière écriture / session précédente)
+var _logged_session := "" # dernière liste de session écrite dans le journal
 var _frozen := false           # le jeu quitte : la liste de session n'est plus reconstruite
 var _expected: Dictionary = {} # app_id -> [uid…] : entrées des fenêtres des apps relancées par la reprise de session
 var _rematch: Dictionary = {}  # window_id -> {"uid", "title"} : fenêtres reprenant une place, titre pas encore confirmé
@@ -170,12 +181,18 @@ func _apply_placement(id: int, entry: Dictionary) -> void:
 		win3d.apply_saved_layout(id, xform, array_to_vec2(entry.get("size", [])), bool(entry.get("user_sized", false)))
 
 func on_window_unmapped(id: int) -> void:
+	var by_user := _user_closing.erase(id)
 	_rematch.erase(id)
 	if _live.has(id):
+		# printerr : écrit sur disque immédiatement, même si le jeu est tué juste après (extinction).
+		printerr("window_layouts: fenêtre %d (%s) disparue%s" % [id, String(win3d.window_app_ids.get(id, "?")),
+			", fermeture demandée" if by_user else ""])
 		_snapshot(id)
 		if not _frozen:
 			_live.erase(id)
 			_mark_dirty()
+			if by_user:
+				save_now()
 	_pending_pin.erase(id)
 
 func on_window_texture_updated(id: int, texture: Texture2D, _w: int, _h: int) -> void:
@@ -365,6 +382,10 @@ func save_now() -> void:
 		push_warning("window_layouts: impossible d'écrire %s" % save_path)
 		return
 	f.store_string(JSON.stringify({"version": 2, "levels": out, "session": _session}, "\t"))
+	var apps := ", ".join(_session.map(func(e): return String(e.get("app_id", "?"))))
+	if apps != _logged_session:
+		_logged_session = apps
+		printerr("window_layouts: session enregistrée : [%s]" % apps)
 
 func _load() -> void:
 	_data = {}

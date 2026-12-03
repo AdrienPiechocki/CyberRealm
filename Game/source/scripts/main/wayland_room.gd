@@ -20,6 +20,7 @@ extends Node3D
 @onready var keyboard: VirtualKeyboard = player.get_node("KeyboardLayer/VirtualKeyboard")
 @onready var tutorial = player.get_node("TutorialLayer/Tutorial")
 
+const WindowLayouts := preload("res://scripts/main/window_layouts.gd")
 var win3d: Node3D
 var focus: Node3D
 var layers: Node3D
@@ -1466,7 +1467,7 @@ func _process(delta: float) -> void:
 		# Kill : seulement pour une fenêtre LOCALE en focus. Le focus d'une
 		# fenêtre distante est vue seule : pas de fermeture possible.
 		if not inhibited and not focus.is_remote() and Input.is_action_just_pressed("kill_window", true):
-			compositor.close_window(focus.get_focus_window_id())
+			WindowLayouts.request_close(compositor, focus.get_focus_window_id())
 			_action_message("Closing the window")
 			return
 		# Partage de la fenêtre focalisée (locale seulement : une fenêtre distante n'est pas la nôtre).
@@ -1591,7 +1592,7 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("kill_window", true) and not interact_mode_active:
 		var target := _raycast_window_target(_aim_pos())
 		if target.has("local"):
-			compositor.close_window(target["local"])
+			WindowLayouts.request_close(compositor, target["local"])
 			_action_message("Closing the window")
 			return
 
@@ -2118,7 +2119,7 @@ func _on_window_menu_send_to_screen(wid: int) -> void:
 	_open_screen_picker(wid)
 
 func _on_window_menu_quit(wid: int) -> void:
-	compositor.close_window(wid)
+	WindowLayouts.request_close(compositor, wid)
 	_action_message("Closing the window")
 
 func _on_window_menu_closed() -> void:
@@ -2306,7 +2307,7 @@ func _on_radial_action(action: String) -> void:
 		"kill":
 			var target := _raycast_window_target(_aim_pos())
 			if target.has("local"):
-				compositor.close_window(target["local"])
+				WindowLayouts.request_close(compositor, target["local"])
 		"pin":
 			var target := _raycast_window_target(_aim_pos())
 			if target.has("local"):
@@ -2333,7 +2334,7 @@ func _on_radial_action(action: String) -> void:
 		"kill_focused":
 			keyboard.hide_menu()
 			if focus.is_active() and not focus.is_remote():
-				compositor.close_window(focus.get_focus_window_id())
+				WindowLayouts.request_close(compositor, focus.get_focus_window_id())
 		"keyboard":
 			keyboard.toggle_menu()
 		"binds":

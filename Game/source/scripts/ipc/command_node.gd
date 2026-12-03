@@ -24,6 +24,7 @@ extends Node
 ##   mem [n]                 Mémoire GPU : textures/buffers + n plus grosses textures
 ##   quit                    Quitter le jeu
 
+const WindowLayouts := preload("res://scripts/main/window_layouts.gd")
 var compositor: WlrCompositor
 var win3d: Node
 var focus: Node3D
@@ -317,7 +318,7 @@ func _cmd_close(args: String) -> Dictionary:
 	var wid := args.to_int()
 	if wid == 0 and args != "0":
 		return {"ok": false, "error": "invalid window id: " + args}
-	compositor.close_window(wid)
+	WindowLayouts.request_close(compositor, wid)
 	return {"ok": true, "output": wid}
 
 func _cmd_focus(args: String) -> Dictionary:

@@ -18,6 +18,8 @@ class FakeCompositor extends Node:
 	func get_window_pid(id: int) -> int: return int(pids.get(id, -1))
 	func get_process_info(pid: int) -> Dictionary: return procs.get(pid, {})
 	func launch_app(cmd: String) -> void: launched.append(cmd)
+	var closed: Array = []
+	func close_window(id: int) -> void: closed.append(id)
 	var jobs: Dictionary = {}          # pid du terminal -> [jobs]
 	func get_terminal_jobs(pid: int) -> Array: return jobs.get(pid, [])
 
@@ -436,3 +438,28 @@ func test_firefox_resume_once_pref():
 		"ligne existante remplacée par true, à la fin")
 	if r is String: return r
 	return Runner.assert_eq(Layouts.prefs_with_resume_once(""), 'user_pref("browser.sessionstore.resume_session_once", true);\n', "prefs.js vide")
+
+## Fermeture demandée par le joueur : la session est écrite dès la disparition de la fenêtre ; une disparition
+## non demandée (app tuée à l'extinction) attend le délai habituel.
+func test_user_close_is_saved_at_once():
+	var l := _session()
+	var c: FakeCompositor = l.compositor
+	c.pids = {1: 100, 2: 200}
+	c.procs = {100: {"argv": ["a"], "exe": "/usr/bin/a"}, 200: {"argv": ["b"], "exe": "/usr/bin/b"}}
+	_map(l, 1, "a", "A")
+	_map(l, 2, "b", "B")
+	l.save_now()
+	var count := func() -> int: return JSON.parse_string(FileAccess.get_file_as_string(SAVE))["session"].size()
+	var before: int = count.call()
+	l.on_window_unmapped(1)
+	var unrequested: int = count.call()
+	Layouts.request_close(c, 2)
+	l.on_window_unmapped(2)
+	var requested: int = count.call()
+	var closed := c.closed.duplicate()
+	_cleanup()
+	var r: Variant = Runner.assert_eq([before, unrequested], [2, 2], "disparition non demandée : différée")
+	if r is String: return r
+	r = Runner.assert_eq(closed, [2], "fermeture transmise au compositeur")
+	if r is String: return r
+	return Runner.assert_eq(requested, 0, "fermeture demandée : enregistrée aussitôt")

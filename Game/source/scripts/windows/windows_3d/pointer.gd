@@ -5,6 +5,7 @@ extends Node
 ## Module de Windows3D (nœud enfant « Pointer »), créé par la façade : l'état partagé vit dans la façade
 ## (`w3d`), l'état propre au module vit ici.
 
+const WindowLayouts := preload("res://scripts/main/window_layouts.gd")
 const Windows3D := preload("res://scripts/windows/windows_3d.gd")
 var w3d: Windows3D = null
 
@@ -330,7 +331,7 @@ func _handle_titlebar_button(body: StaticBody3D) -> void:
 			var is_fs: bool = w3d.fullscreen_windows.get(wid, false)
 			toggle_window_fullscreen(wid, not is_fs)
 		"close":
-			w3d.compositor.close_window(wid)
+			WindowLayouts.request_close(w3d.compositor, wid)
 
 func toggle_window_fullscreen(id: int, fullscreen: bool) -> void:
 	w3d.fullscreen_windows[id] = fullscreen

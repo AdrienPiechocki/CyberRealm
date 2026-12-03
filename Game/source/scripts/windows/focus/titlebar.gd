@@ -4,6 +4,7 @@ extends Node
 ## Module de FocusMode (nœud enfant « Titlebar »), créé par la façade : l'état partagé vit dans la façade
 ## (`fm`), l'état propre au module vit ici.
 
+const WindowLayouts := preload("res://scripts/main/window_layouts.gd")
 const FocusMode := preload("res://scripts/windows/focus_mode.gd")
 var fm: FocusMode = null
 
@@ -258,7 +259,7 @@ func _button_at(pos: Vector2) -> Dictionary:
 func _press_button(id: int, action: String) -> void:
 	match action:
 		"close":
-			fm.compositor.close_window(id)
+			WindowLayouts.request_close(fm.compositor, id)
 		"maximize":
 			fm.promote_to_focus(id)
 		"minimize":
