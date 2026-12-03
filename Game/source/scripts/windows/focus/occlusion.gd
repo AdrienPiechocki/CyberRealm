@@ -38,6 +38,7 @@ var _occluder_ref_valid := false
 # « disparaît » à travers la transparence. On échantillonne le canal alpha de
 # l'image CPU de la fenêtre (copie déjà faite par la capture — pas de readback
 # GPU), à cadence limitée et seulement si la version de texture a changé.
+const Alpha := preload("res://scripts/windows/windows_3d/alpha.gd")
 const ALPHA_CHECK_INTERVAL := 0.25 # s entre deux tentatives d'analyse
 const ALPHA_PROBE_TIMEOUT := 2.0 # s avant abandon si aucune image exploitable
 const ALPHA_OPAQUE_MIN := 242 # alpha >= 242/255 considéré opaque
@@ -178,6 +179,10 @@ func _update_occluder_for_alpha(delta: float) -> void:
 	if img == null or img.is_empty():
 		if _alpha_probe_deadline <= 0.0:
 			print("[focus-alpha] no CPU image available — occluder maintained")
+			_finish_alpha_probe()
+		return
+	if Alpha.image_verdict(img) < 0: # fenêtre pas encore peinte : réessayer
+		if _alpha_probe_deadline <= 0.0:
 			_finish_alpha_probe()
 		return
 	img.convert(Image.FORMAT_RGBA8)

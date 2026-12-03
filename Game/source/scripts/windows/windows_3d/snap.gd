@@ -682,6 +682,8 @@ func _erase_window_state(id: int) -> void:
 	w3d.window_server_side.erase(id)
 	w3d._texture_versions.erase(id)
 	w3d._alpha_probes.erase(id)
+	if w3d.alpha != null:
+		w3d.alpha.forget(id)
 	w3d.focus_frozen.erase(id)
 	w3d._alpha_decided.erase(id)
 	w3d._alpha_translucent.erase(id)
