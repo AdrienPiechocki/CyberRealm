@@ -83,6 +83,12 @@ var _target_pitch := 0.0
 var _has_received_first_transform := false
 
 const FADE_DISTANCE := 2.0
+## Avatars en fondu : groupe lu par windows_3d/sorting.gd, qui règle leur priorité de dessin.
+const FADED_GROUP := "faded_avatar"
+## Priorité minimale d'un avatar en fondu : au-dessus d'une fenêtre sans tri (contenu 0, décor 1 et 2).
+const FADE_PRIORITY_MIN := 3
+var _fade_priority := FADE_PRIORITY_MIN
+var _faded := false
 
 var _mesh_mats: Array[StandardMaterial3D] = []
 var _label: Label3D = null
@@ -883,6 +889,32 @@ func _update_transparency() -> void:
 	for mat in _mesh_mats:
 		if mat != null and is_instance_valid(mat):
 			mat.albedo_color.a = alpha
+	var faded := alpha < 0.99    # sous ce seuil, la pré-passe n'écrit plus la profondeur
+	if faded != _faded:
+		_faded = faded
+		if faded:
+			add_to_group(FADED_GROUP)
+		else:
+			remove_from_group(FADED_GROUP)
+		_apply_fade_priority()
+
+
+## Un avatar en fondu n'écrit pas la profondeur : une fenêtre située derrière lui mais dessinée après le
+## recouvrirait. Sa priorité de dessin le place donc après elle.
+func set_fade_priority(priority: int) -> void:
+	priority = maxi(priority, FADE_PRIORITY_MIN)
+	if priority != _fade_priority:
+		_fade_priority = priority
+		_apply_fade_priority()
+
+
+func _apply_fade_priority() -> void:
+	for mat in _mesh_mats:
+		if mat == null or not is_instance_valid(mat):
+			continue
+		if not mat.has_meta(&"_prio0"):
+			mat.set_meta(&"_prio0", mat.render_priority)
+		mat.render_priority = mini(int(mat.get_meta(&"_prio0")) + (_fade_priority if _faded else 0), 126)
 
 
 func start_prewarm() -> void:

@@ -5,6 +5,7 @@ extends Node
 ## (`w3d`), l'état propre au module vit ici.
 
 const Windows3D := preload("res://scripts/windows/windows_3d.gd")
+const Avatar := preload("res://scripts/player/avatar.gd")
 var w3d: Windows3D = null
 
 # Ordre de dessin des fenêtres. Godot trie les transparents par la distance du
@@ -56,6 +57,27 @@ func _update_window_sorting() -> void:
 	for i in order.size():
 		var base := mini(i * WINDOW_PRIORITY_SPAN, WINDOW_PRIORITY_MAX)
 		_apply_sort_key(order[i][1], cp, order[i][0], base)
+	_sort_faded_avatars(order, cp)
+
+## Chaque avatar en fondu est dessiné juste après la dernière fenêtre située derrière lui (dernier emplacement
+## de sa plage de priorités) ; les fenêtres suivantes dans l'ordre restent dessinées après lui.
+func _sort_faded_avatars(order: Array, cp: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	for av in get_tree().get_nodes_in_group(Avatar.FADED_GROUP):
+		if av is Node3D and av.has_method("set_fade_priority"):
+			var p: Vector3 = (av as Node3D).global_position + Vector3.UP
+			av.set_fade_priority(faded_priority(order, cp, p))
+
+static func faded_priority(order: Array, cp: Vector3, point: Vector3) -> int:
+	var priority := 0
+	for i in order.size():
+		var q: MeshInstance3D = order[i][1]
+		var n := q.global_basis.z.normalized()
+		var side := 1.0 if (cp - q.global_position).dot(n) >= 0.0 else -1.0
+		if (point - q.global_position).dot(n) * side > SORT_PLANE_EPS:    # avatar devant cette fenêtre
+			priority = mini(i * WINDOW_PRIORITY_SPAN, WINDOW_PRIORITY_MAX) + WINDOW_PRIORITY_SPAN - 1
+	return priority
 
 # Ordre de dessin FOND → AVANT de fenêtres éventuellement inclinées. La distance
 # au plan ne suffit pas : pour deux plans non parallèles elle dépend de la
