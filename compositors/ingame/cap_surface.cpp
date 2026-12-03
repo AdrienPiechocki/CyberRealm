@@ -193,6 +193,7 @@ bool WlrCompositor::capture_surface(wlr_surface *surface, Ref<Texture2D> &tex, i
     // plein écran), puis Vulkan zero-copy (GPU→GPU, pas de CPU readback).
     if (gpu_pipeline_active && dmabuf_available &&
         capture_surface_zero_copy(surface, tex, out_w, out_h, cache)) {
+        cache.bytes.clear(); // périmée : aucune copie CPU sur ce chemin
         if (!printed_path) {
             UtilityFunctions::print("waylandgodot: [diag] capture -> zero_copy (gpu=", gpu_pipeline_active,
                 " dmabuf=", dmabuf_available, ")");
@@ -992,6 +993,11 @@ bool WlrCompositor::capture_surface_vulkan(wlr_surface *surface, Ref<Texture2D> 
     // 1920×1080 : sans demande LAN, on la saute entièrement.
     if (cpu_capture_requested && cache.data && cache.stride > 0) {
         synchronous_cpu_readback(cache, w, h);
+    } else {
+        // La copie précédente ne correspond plus à l'image : gardée, get_window_cpu_image la rendrait telle
+        // quelle tant que le client ne committe pas (sonde d'alpha d'une fenêtre immobile). Vidée, elle est
+        // relue à la demande.
+        cache.bytes.clear();
     }
     clock_gettime(CLOCK_MONOTONIC, &t_c1);
 
