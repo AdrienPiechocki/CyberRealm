@@ -10,7 +10,10 @@ extends Node
 const VAD_HANGOVER_MSEC := 300   # l'activation vocale reste ouverte après la dernière trame forte (fins de mots)
 const SPEAKING_MSEC := 300       # sans trame depuis ce délai : l'interlocuteur ne parle plus
 const BUFFER_SEC := 0.25
-const MAX_DISTANCE := 25.0
+# Portée de la voix spatialisée (m, réglable) : distance de coupure. La distance de référence (volume nominal) suit
+# dans la même proportion, sinon allonger la portée ne changerait presque rien à ce qu'on entend.
+const DEFAULT_RANGE := 25.0
+const DEFAULT_UNIT_SIZE := 3.0
 const MicSources := preload("res://scripts/main/mic_sources.gd")
 const BUS := "Voice"
 
@@ -224,8 +227,6 @@ func _playback_for(peer: int) -> AudioStreamGeneratorPlayback:
 		if want_spatial:
 			var p3 := AudioStreamPlayer3D.new()
 			p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-			p3.unit_size = 3.0
-			p3.max_distance = MAX_DISTANCE
 			p3.position = (av as Node).call("voice_anchor") if (av as Node).has_method("voice_anchor") else Vector3(0, 1.6, 0)
 			p3.stream = gen
 			p3.bus = BUS
@@ -241,6 +242,12 @@ func _playback_for(peer: int) -> AudioStreamGeneratorPlayback:
 		e = {"player": player, "playback": player.call("get_stream_playback"), "spatial": want_spatial}
 		_players[peer] = e
 	_apply_volume(peer)
+	if want_spatial:
+		# À chaque trame : le curseur de portée agit sur les lecteurs déjà ouverts.
+		var range_m := float(settings.get_voice_range())
+		var p := e["player"] as AudioStreamPlayer3D
+		p.max_distance = range_m
+		p.unit_size = DEFAULT_UNIT_SIZE * range_m / DEFAULT_RANGE
 	return e["playback"] as AudioStreamGeneratorPlayback
 
 func _apply_volume(peer: int) -> void:

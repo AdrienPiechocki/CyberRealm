@@ -633,6 +633,10 @@ func get_pins_position() -> String:
 # ne se préchargent pas l'un l'autre, et un test vérifie qu'elles concordent).
 const PIN_SIZE_DIVISOR_MIN := 2.0
 const PIN_SIZE_DIVISOR_MAX := 4.0
+const SOUND_RANGE_MIN := 5.0      # bornes des curseurs de portée du son spatialisé (m)
+const SOUND_RANGE_MAX := 100.0
+const VoiceManager := preload("res://scripts/main/voice_manager.gd")
+const WindowAudio := preload("res://scripts/main/window_audio.gd")
 
 func get_pins_size_divisor() -> float:
 	var d = _settings.get("pins_size_divisor", 3.0)
@@ -697,6 +701,10 @@ func get_voice_vad_threshold() -> float:
 func is_voice_spatial() -> bool:
 	return bool(_settings.get("voice_spatial", true))
 
+## Portée (m) de la voix spatialisée : au-delà, on n'entend plus l'interlocuteur (voice_manager.gd).
+func get_voice_range() -> float:
+	return clampf(float(_settings.get("voice_range", VoiceManager.DEFAULT_RANGE)), SOUND_RANGE_MIN, SOUND_RANGE_MAX)
+
 func is_voice_echo_cancel() -> bool:
 	return bool(_settings.get("voice_echo_cancel", false))
 
@@ -716,6 +724,10 @@ func get_voice_mic() -> String:
 func get_window_audio_mode() -> String:
 	var m := String(_settings.get("window_audio", "normal"))
 	return m if m in ["normal", "spatial"] else "normal"
+
+## Portée (m) du son spatialisé des fenêtres, locales comme distantes (window_audio.gd).
+func get_window_audio_range() -> float:
+	return clampf(float(_settings.get("window_audio_range", WindowAudio.DEFAULT_RANGE)), SOUND_RANGE_MIN, SOUND_RANGE_MAX)
 
 # Clavier virtuel sur un champ de texte (GENERAL, text_input_osk.gd) : "pad" (défaut) ou "never".
 func get_osk_on_text_input() -> String:
@@ -1109,3 +1121,6 @@ func _apply_aa(mode: String) -> void:
 
 func _make_row_label(text: String) -> Label:
 	return page_general._make_row_label(text)
+
+func _make_range_row(text: String, key: String, value: float, tooltip: String) -> HBoxContainer:
+	return page_general._make_range_row(text, key, value, tooltip)

@@ -40,7 +40,10 @@ const CATCHUP_MAX_SPEEDUP := 0.05
 const CATCHUP_HARD_MSEC := 250.0     # au-delà (cible + ceci) : paquets jetés quel que soit leur contenu
 const SILENCE_RMS := 0.005           # ≈ -46 dBFS
 const DIAG_MSEC := 2000
-const MAX_DISTANCE := 30.0
+# Portée du son spatialisé (m, réglable) : distance de coupure. La distance de référence (volume nominal) suit dans
+# la même proportion, sinon allonger la portée ne changerait presque rien à ce qu'on entend.
+const DEFAULT_RANGE := 30.0
+const DEFAULT_UNIT_SIZE := 4.0
 const HIDDEN_DB := -6.0
 const ANCESTOR_DEPTH := 8
 const REFRESH_SEC := 0.5
@@ -297,8 +300,6 @@ func _push(key: String, quad: Node3D, mode: String, db: float, frames: PackedVec
 		if mode == "3d":
 			var p3 := AudioStreamPlayer3D.new()
 			p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-			p3.unit_size = 4.0
-			p3.max_distance = MAX_DISTANCE
 			player = p3
 		else:
 			player = AudioStreamPlayer.new()
@@ -317,6 +318,9 @@ func _push(key: String, quad: Node3D, mode: String, db: float, frames: PackedVec
 		if pbc != null:
 			e["skips"] = pbc.get_skips()
 	e["player"].set("volume_db", db)
+	if mode == "3d":
+		# À chaque paquet : le curseur de portée agit sur les lecteurs déjà ouverts.
+		apply_range(e["player"], float(settings.get_window_audio_range()))
 	var pb := e["playback"] as AudioStreamGeneratorPlayback
 	if pb == null:
 		return
@@ -334,6 +338,10 @@ func _push(key: String, quad: Node3D, mode: String, db: float, frames: PackedVec
 	_diag()
 	if not frames.is_empty() and pb.can_push_buffer(frames.size()):
 		pb.push_buffer(frames)
+
+static func apply_range(player: AudioStreamPlayer3D, range_m: float) -> void:
+	player.max_distance = range_m
+	player.unit_size = DEFAULT_UNIT_SIZE * range_m / DEFAULT_RANGE
 
 ## Retard (msec) entre l'arrivée du son de la fenêtre `wid` de `from` et sa sortie : échantillons en attente dans le
 ## générateur + latence de la sortie audio. 0 si cette fenêtre ne joue pas de son en ce moment.

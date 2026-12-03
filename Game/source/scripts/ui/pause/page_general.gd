@@ -185,9 +185,14 @@ func _show_general() -> void:
 	audio_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	audio_row.add_child(audio_opt)
 	menu.container.add_child(audio_row)
+	var range_row: HBoxContainer = menu._make_range_row("Window sound range", "window_audio_range",
+			menu.get_window_audio_range(), "Distance beyond which a window can no longer be heard.")
+	range_row.visible = menu.get_window_audio_mode() == "spatial"
+	menu.container.add_child(range_row)
 	audio_opt.item_selected.connect(func(i: int):
 		menu._settings["window_audio"] = audio_modes[i]
 		menu._save_settings()
+		range_row.visible = audio_modes[i] == "spatial"
 	)
 
 	# Clavier virtuel sur un champ de texte (lu par text_input_osk.gd).
@@ -725,6 +730,31 @@ func _add_appearance_rows() -> void:
 		menu._save_settings()
 		menu.color_scheme_changed.emit(v)
 	)
+
+## Ligne « libellé / curseur / valeur » d'une portée de son spatialisé (m), enregistrée à chaque changement.
+func _make_range_row(text: String, key: String, value: float, tooltip: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_child(_make_row_label(text))
+	var slider := HSlider.new()
+	slider.min_value = PauseMenu.SOUND_RANGE_MIN
+	slider.max_value = PauseMenu.SOUND_RANGE_MAX
+	slider.step = 1.0
+	slider.value = value
+	slider.tooltip_text = tooltip
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(slider)
+	var val := Label.new()
+	val.custom_minimum_size = Vector2(64, 0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.add_theme_font_size_override("font_size", 12)
+	val.text = "%d m" % roundi(slider.value)
+	row.add_child(val)
+	slider.value_changed.connect(func(v: float):
+		menu._settings[key] = v
+		menu._save_settings()
+		val.text = "%d m" % roundi(v)
+	)
+	return row
 
 func _make_row_label(text: String) -> Label:
 	var lbl := Label.new()

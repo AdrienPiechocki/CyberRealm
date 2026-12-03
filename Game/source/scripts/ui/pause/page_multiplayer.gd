@@ -535,6 +535,12 @@ func _add_voice_settings() -> void:
 			refresh_echo_warn.call()
 		)
 		menu.container.add_child(cb)
+		if key == "voice_spatial":
+			var range_row: HBoxContainer = menu._make_range_row("Voice range", "voice_range", menu.get_voice_range(),
+					"Distance beyond which a player can no longer be heard.")
+			range_row.visible = cb.button_pressed
+			menu.container.add_child(range_row)
+			cb.toggled.connect(func(on: bool): range_row.visible = on)
 	menu.container.add_child(echo_warn)
 	refresh_echo_warn.call()
 

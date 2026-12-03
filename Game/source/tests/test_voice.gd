@@ -138,6 +138,8 @@ class FakeSettings extends Node:
 	func get_voice_mode() -> String: return mode
 	func get_voice_vad_threshold() -> float: return 0.05
 	func is_voice_spatial() -> bool: return spatial
+	var range_m := 25.0
+	func get_voice_range() -> float: return range_m
 	func is_voice_echo_cancel() -> bool: return echo
 	func get_voice_volume() -> float: return 1.0
 
@@ -221,8 +223,12 @@ func test_received_voice_plays_from_avatar_or_2d_and_mute():
 	var p: Node = vm._players[5]["player"]
 	var r: Variant = Runner.assert_true(p is AudioStreamPlayer3D and p.get_parent() == av, "voix spatialisée : lecteur 3D sur l'avatar")
 	if r is String: av.free(); _free_manager(vm); return r
-	vm.settings.spatial = false
+	vm.settings.range_m = 50.0
 	vm.lan.voice.voice_packet.emit(5, 2, PackedByteArray([1]))
+	r = Runner.assert_true(is_equal_approx(p.max_distance, 50.0) and is_equal_approx(p.unit_size, 6.0), "nouvelle portée appliquée au lecteur ouvert")
+	if r is String: av.free(); _free_manager(vm); return r
+	vm.settings.spatial = false
+	vm.lan.voice.voice_packet.emit(5, 3, PackedByteArray([1]))
 	p = vm._players[5]["player"]
 	r = Runner.assert_true(p is AudioStreamPlayer and not p is AudioStreamPlayer3D, "option coupée : lecteur 2D")
 	if r is String: av.free(); _free_manager(vm); return r

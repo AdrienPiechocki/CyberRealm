@@ -108,6 +108,8 @@ class FakeLan extends Node:
 class FakeSettings extends Node:
 	var mode := "spatial"
 	func get_window_audio_mode() -> String: return mode
+	var range_m := 30.0
+	func get_window_audio_range() -> float: return range_m
 
 var _nodes: Array = []
 
@@ -243,6 +245,24 @@ func test_remote_window_audio_plays_from_remote_quad():
 	wa.lan.audio_share.window_audio_received.emit(6, 1, _frames())   # quad inconnu
 	r = Runner.assert_true(not wa._players["r:6:1"]["player"] is AudioStreamPlayer3D, "quad inconnu : 2D")
 	rq.free()
+	_cleanup()
+	return r
+
+func test_range_applies_to_open_players():
+	var wa := _make()
+	wa.compositor.pids = {1: 100}
+	wa.compositor.routed = [100]
+	_tick(wa)
+	wa.compositor.pcm = {100: _frames()}
+	_tick(wa)
+	var p: AudioStreamPlayer3D = wa._players["l:1"]["player"]
+	var r: Variant = Runner.assert_true(is_equal_approx(p.max_distance, 30.0) and is_equal_approx(p.unit_size, 4.0), "portée par défaut")
+	if r is String: _cleanup(); return r
+	wa.settings.range_m = 60.0
+	wa.compositor.pcm = {100: _frames()}
+	_tick(wa)
+	r = Runner.assert_true(wa._players["l:1"]["player"] == p and is_equal_approx(p.max_distance, 60.0)
+			and is_equal_approx(p.unit_size, 8.0), "nouvelle portée appliquée au lecteur ouvert")
 	_cleanup()
 	return r
 
