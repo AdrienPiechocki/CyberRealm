@@ -18,6 +18,8 @@ var fx: Node = null
 var pause_menu: Node = null
 ## Callable() -> bool : le jeu peut-il ouvrir le mode focus maintenant (pas en vue libre, pas de menu…) ?
 var can_enter_focus := Callable()
+## Callable(id) -> bool : la fenêtre est-elle affichée sur un écran secondaire ?
+var is_on_secondary_screen := Callable()
 
 var _released_wid := -1          # fenêtre dont le joueur a repris les raccourcis (jusqu'au prochain focus)
 var _notified_wid := -1          # fenêtre pour laquelle le bandeau a déjà été montré (jusqu'à la sortie du focus)
@@ -119,6 +121,10 @@ func _on_toplevel_request(id: int, action: String, value: bool) -> void:
 				win3d.toggle_hide(id)
 			# En mode focus le monde 3D est masqué : amener la fenêtre dans le focus.
 			if focus.is_active() and not focus.is_remote():
+				# Déjà visible sur un écran secondaire (Vesktop demande son activation au clic) : ni pile, ni
+				# vol du clavier à la fenêtre en focus — un clic là-bas le lui donne déjà (secondary_pointer.gd).
+				if not _in_focus(id) and _on_secondary_screen(id):
+					return
 				if not _in_focus(id) and _focus_allowed():
 					focus.enter_focus(id)
 			else:
@@ -146,6 +152,9 @@ func _on_toplevel_request(id: int, action: String, value: bool) -> void:
 ## La fenêtre vient-elle d'apparaître (délai XRAY_MAP_GRACE_MSEC) ?
 func just_mapped(id: int) -> bool:
 	return _mapped_at.has(id) and Time.get_ticks_msec() - int(_mapped_at[id]) < XRAY_MAP_GRACE_MSEC
+
+func _on_secondary_screen(id: int) -> bool:
+	return is_on_secondary_screen.is_valid() and bool(is_on_secondary_screen.call(id))
 
 func _focus_allowed() -> bool:
 	return not can_enter_focus.is_valid() or bool(can_enter_focus.call())

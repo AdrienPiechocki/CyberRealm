@@ -146,6 +146,26 @@ func test_activate_right_after_map_skips_xray():
 	_free_all()
 	return r
 
+func test_activate_in_focus_leaves_secondary_screen_window_alone():
+	var b := _make()
+	b.is_on_secondary_screen = func(id: int) -> bool: return id == 2
+	b.focus.focus_stack = [1]
+	b.compositor.toplevel_request.emit(2, "activate", true)   # clic dans Vesktop sur l'autre écran
+	var r: Variant = Runner.assert_eq(b.focus.focus_stack, [1], "pas ajoutée à la pile")
+	if r is String: _free_all(); return r
+	r = Runner.assert_true(not b.compositor.calls.has(["kbfocus", 2]), "clavier non volé à la fenêtre en focus")
+	_free_all()
+	return r
+
+func test_activate_in_focus_pulls_window_not_on_secondary_screen():
+	var b := _make()
+	b.is_on_secondary_screen = func(_id: int) -> bool: return false
+	b.focus.focus_stack = [1]
+	b.compositor.toplevel_request.emit(2, "activate", true)
+	var r: Variant = Runner.assert_eq(b.focus.focus_stack, [1, 2], "amenée dans le focus")
+	_free_all()
+	return r
+
 func test_fullscreen_enters_and_leaves_focus_and_reports():
 	var b := _make()
 	b.compositor.toplevel_request.emit(1, "fullscreen", true)

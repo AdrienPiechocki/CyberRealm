@@ -653,6 +653,7 @@ func _ready() -> void:
 	toplevel_bridge.setup(compositor, win3d, focus, fx, pause_menu)
 	toplevel_bridge.can_enter_focus = func() -> bool:
 		return not player.freecam_active and not pause_menu.visible
+	toplevel_bridge.is_on_secondary_screen = secondary_screens.is_on_screen
 	win3d.window_created.connect(fx.on_window_created)
 
 	compositor.start_headless()
