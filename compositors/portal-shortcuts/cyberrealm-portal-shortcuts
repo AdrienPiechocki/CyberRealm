@@ -21,8 +21,10 @@ transmettre à une fenêtre. Ce processus fait donc le pont :
 Le déclencheur demandé (preferred_trigger, ex. « SHIFT+Tab ») est accordé tel quel,
 sauf réglage de l'utilisateur dans ~/.config/cyberrealm/shortcuts.json :
     { "<app_id>/<id du raccourci>": "CTRL+ALT+o", ... }     (app_id vide = « host »)
-Une valeur vide désactive le raccourci. Il tourne sur le bus D-Bus privé du jeu
-et s'arrête avec lui.
+Une valeur vide désactive le raccourci. Le jeu écrit ce fichier (page
+Controls > App Shortcuts) ; le backend le surveille, réapplique les réglages aux
+sessions ouvertes et émet ShortcutsChanged. Il tourne sur le bus D-Bus privé du
+jeu et s'arrête avec lui.
 
 Il sert aussi le portail « Settings » pour deux clés de org.freedesktop.appearance,
 choisies dans les paramètres du jeu et lues par les applications (libadwaita, Qt,
@@ -119,6 +121,12 @@ def user_overrides():
         return {}
 
 
+def effective_trigger(over, app, sid, preferred):
+    """Réglage de l'utilisateur s'il existe (vide = désactivé), sinon le déclencheur demandé."""
+    value = over.get(f"{app or 'host'}/{sid}")
+    return value if isinstance(value, str) else preferred
+
+
 def read_accent():
     """Couleur d'accentuation du jeu -> (r, g, b) en 0..1, None si absente/illisible."""
     try:
@@ -166,6 +174,10 @@ class Backend:
         EVENTS.write_text("")
         self.monitor = Gio.File.new_for_path(str(EVENTS)).monitor_file(Gio.FileMonitorFlags.NONE, None)
         self.monitor.connect("changed", lambda *_: self.read_events())
+        USER_CONF.parent.mkdir(parents=True, exist_ok=True)
+        self.conf_monitor = Gio.File.new_for_path(str(USER_CONF)).monitor_file(
+            Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.conf_monitor.connect("changed", lambda *_: self.conf_changed())
         self.publish()
 
     # ---- interface D-Bus
@@ -253,13 +265,13 @@ class Backend:
             return
         over = user_overrides()
         for sid, opts in shortcuts:
-            key = f"{s['app'] or 'host'}/{sid}"
-            trigger = over[key] if isinstance(over.get(key), str) else str(opts.get("preferred_trigger") or "")
+            preferred = str(opts.get("preferred_trigger") or "")
+            trigger = effective_trigger(over, s["app"], sid, preferred)
             prev = s["shortcuts"].get(sid)
             ref = prev["ref"] if prev else self.next_ref
             if not prev:
                 self.next_ref += 1
-            s["shortcuts"][sid] = {"ref": ref, "trigger": trigger,
+            s["shortcuts"][sid] = {"ref": ref, "trigger": trigger, "preferred": preferred,
                                    "description": str(opts.get("description") or sid)}
             self.refs[ref] = (session, sid)
         self.publish()
@@ -285,11 +297,33 @@ class Backend:
                 self.held.discard(d["ref"])
             self.publish()
 
+    def conf_changed(self):
+        """Réglages utilisateur modifiés : réappliqués sans que l'application se relie."""
+        over = user_overrides()
+        changed = []
+        for session, s in self.sessions.items():
+            dirty = False
+            for sid, d in s["shortcuts"].items():
+                trigger = effective_trigger(over, s["app"], sid, d["preferred"])
+                if trigger != d["trigger"]:
+                    d["trigger"] = trigger
+                    dirty = True
+            if dirty:
+                changed.append(session)
+        if not changed:
+            return
+        self.publish()
+        for session in changed:
+            self.conn.emit_signal(None, PATH, IFACE, "ShortcutsChanged",
+                                  GLib.Variant.new_tuple(GLib.Variant("o", session), self.variant(session)))
+
     # ---- jeu -> portail
     def publish(self):
-        """Liste des déclencheurs actifs, lue par le jeu."""
-        rows = [{"ref": d["ref"], "trigger": d["trigger"], "id": sid, "app": s["app"]}
-                for s in self.sessions.values() for sid, d in s["shortcuts"].items() if d["trigger"]]
+        """Liste des raccourcis des sessions ouvertes (désactivés compris : trigger vide),
+        lue par le jeu."""
+        rows = [{"ref": d["ref"], "trigger": d["trigger"], "preferred": d["preferred"],
+                 "description": d["description"], "id": sid, "app": s["app"]}
+                for s in self.sessions.values() for sid, d in s["shortcuts"].items()]
         tmp = REGISTRY.with_name(REGISTRY.name + ".tmp")
         tmp.write_text(json.dumps(rows))
         os.replace(tmp, REGISTRY)

@@ -210,7 +210,9 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   The protocol part is `compositors/portal-shortcuts/cyberrealm-portal-shortcuts`
   (Python, needs PyGObject), started with the portals on the game's private bus;
   `global_shortcuts.gd` is the keyboard half. Requested triggers are granted as
-  asked; override or disable one in `~/.config/cyberrealm/shortcuts.json`
+  asked; rebind, disable or reset them in the pause menu (Controls → *App
+  Shortcuts*), applied immediately. The settings are stored in
+  `~/.config/cyberrealm/shortcuts.json`
   (`{"<app_id>/<shortcut id>": "CTRL+ALT+o"}`, empty string = off; the app id of a
   non-Flatpak app is `host`).
 - **OBS capture built-in** — ships a patched `xdg-desktop-portal-wlr` so OBS can

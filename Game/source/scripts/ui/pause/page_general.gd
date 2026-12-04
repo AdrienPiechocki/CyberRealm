@@ -333,6 +333,7 @@ func _show_controls() -> void:
 	menu.container.add_child(menu._make_nav_row("General", "Mouse, stick and gyro sensitivity", _show_controls_general))
 	menu.container.add_child(menu._make_nav_row("Remap Keybinds", "Keyboard and gamepad bindings", menu.page_keybinds._show_keybinds))
 	menu.container.add_child(menu._make_nav_row("Custom Binds", "Shortcuts that run your own commands", menu.page_keybinds._show_custom_binds))
+	menu.container.add_child(menu._make_nav_row("App Shortcuts", "Global shortcuts requested by apps", menu.page_app_shortcuts._show_app_shortcuts))
 	menu.container.add_child(menu._make_nav_row("Keyboard Layout", "Layout used by in-game apps", _show_keyboard_layout))
 
 	menu.container.add_child(menu._make_spacer())

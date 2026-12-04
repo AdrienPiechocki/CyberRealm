@@ -55,6 +55,7 @@ var voice_manager: Node = null
 const ShellModule := preload("res://scripts/ui/pause/shell.gd")
 const PageGeneralModule := preload("res://scripts/ui/pause/page_general.gd")
 const PageKeybindsModule := preload("res://scripts/ui/pause/page_keybinds.gd")
+const PageAppShortcutsModule := preload("res://scripts/ui/pause/page_app_shortcuts.gd")
 const PageStartupAppsModule := preload("res://scripts/ui/pause/page_startup_apps.gd")
 const PageMultiplayerModule := preload("res://scripts/ui/pause/page_multiplayer.gd")
 const PageWorldModule := preload("res://scripts/ui/pause/page_world.gd")
@@ -63,6 +64,7 @@ const PageDecorationsModule := preload("res://scripts/ui/pause/page_decorations.
 var shell: ShellModule = null
 var page_general: PageGeneralModule = null
 var page_keybinds: PageKeybindsModule = null
+var page_app_shortcuts: PageAppShortcutsModule = null
 var page_startup_apps: PageStartupAppsModule = null
 var page_multiplayer: PageMultiplayerModule = null
 var page_world: PageWorldModule = null
@@ -82,6 +84,10 @@ func _init() -> void:
 	page_keybinds.name = "PageKeybinds"
 	page_keybinds.menu = self
 	add_child(page_keybinds)
+	page_app_shortcuts = PageAppShortcutsModule.new()
+	page_app_shortcuts.name = "PageAppShortcuts"
+	page_app_shortcuts.menu = self
+	add_child(page_app_shortcuts)
 	page_startup_apps = PageStartupAppsModule.new()
 	page_startup_apps.name = "PageStartupApps"
 	page_startup_apps.menu = self
@@ -138,6 +144,7 @@ const _PARENT_VIEW := {
 	"decorations": "graphics",
 	"controls_general": "controls",
 	"keybinds": "controls",
+	"app_shortcuts": "controls",
 	"custom": "controls",
 	"keyboard_layout": "controls",
 }
@@ -162,7 +169,7 @@ var _lan_connected := false
 func _can_stick_input() -> bool:
 	if _keyboard != null and _keyboard.visible:
 		return false
-	if not _waiting_action == "" or _custom_key_waiting:
+	if not _waiting_action == "" or _custom_key_waiting or page_app_shortcuts.is_capturing():
 		return false
 	if _is_popup_open():
 		return false
@@ -306,6 +313,7 @@ func _on_stylesheet_reloaded() -> void:
 func _clear() -> void:
 	_waiting_action = ""
 	_waiting_gamepad = false
+	page_app_shortcuts.cancel_capture()
 	for c in container.get_children():
 		c.queue_free()
 	# Focus pad + habillage (fil d'Ariane, sidebar, scroll) : différés, donc
@@ -944,6 +952,11 @@ func _input(event: InputEvent) -> void:
 					and event.button_index in [JOY_BUTTON_B, JOY_BUTTON_START]):
 			_close_quit_confirm()
 			get_viewport().set_input_as_handled()
+		return
+
+	# Capture d'un raccourci d'application : prioritaire sur Échap / B / START.
+	if page_app_shortcuts.is_capturing() and page_app_shortcuts.capture(event):
+		get_viewport().set_input_as_handled()
 		return
 
 	# A sur un LineEdit → ouvrir le clavier virtuel

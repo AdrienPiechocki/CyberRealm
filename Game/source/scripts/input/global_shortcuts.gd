@@ -153,6 +153,118 @@ func _load_registry(text: String) -> void:
 		parsed["ref"] = int(row.get("ref", 0))
 		_entries.append(parsed)
 
+# ── Réglages de l'utilisateur (page Controls > App Shortcuts) ─────────
+
+## ~/.config/cyberrealm/shortcuts.json : { "<app_id|host>/<id>": "CTRL+o" | "" },
+## lu et surveillé par le backend.
+static func overrides_path() -> String:
+	var cfg := OS.get_environment("XDG_CONFIG_HOME")
+	if cfg.is_empty():
+		cfg = OS.get_environment("HOME") + "/.config"
+	return cfg + "/cyberrealm/shortcuts.json"
+
+static func registry_path() -> String:
+	return OS.get_environment("XDG_RUNTIME_DIR") + "/cyberrealm-shortcuts"
+
+static func _read_json(path: String) -> Variant:
+	if not FileAccess.file_exists(path):
+		return null
+	return JSON.parse_string(FileAccess.get_file_as_string(path))
+
+static func load_overrides(path := overrides_path()) -> Dictionary:
+	var data: Variant = _read_json(path)
+	return data if data is Dictionary else {}
+
+## `trigger` : String (vide = désactivé), ou null pour revenir au choix de l'application.
+## Remplacement atomique : le backend ne doit jamais lire un fichier à moitié écrit.
+static func save_override(key: String, trigger: Variant, path := overrides_path()) -> Error:
+	var data := load_overrides(path)
+	# Fichier présent mais illisible (retouché à la main) : ne pas l'écraser.
+	if data.is_empty() and FileAccess.file_exists(path) and not _read_json(path) is Dictionary:
+		return ERR_PARSE_ERROR
+	if trigger == null:
+		data.erase(key)
+	else:
+		data[key] = str(trigger)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(JSON.stringify(data, "  "))
+	f.close()
+	return DirAccess.rename_absolute(tmp, path)
+
+## Raccourcis à montrer : ceux des applications ouvertes (registre du backend),
+## puis les réglages enregistrés d'applications qui ne tournent pas.
+## [{key, app, id, description, trigger, preferred, running, overridden}]
+static func list_shortcuts(registry: String = registry_path(),
+		overrides: String = overrides_path()) -> Array:
+	var over := load_overrides(overrides)
+	var by_key := {}
+	var rows: Variant = _read_json(registry)
+	if rows is Array:
+		for row in rows:
+			if not row is Dictionary:
+				continue
+			var app := str(row.get("app", ""))
+			if app.is_empty():
+				app = "host"
+			var id := str(row.get("id", ""))
+			var key := app + "/" + id
+			by_key[key] = {"key": key, "app": app, "id": id, "running": true,
+				"description": str(row.get("description", id)),
+				"preferred": str(row.get("preferred", "")),
+				"trigger": str(over[key]) if over.has(key) else str(row.get("trigger", "")),
+				"overridden": over.has(key)}
+	for key: String in over:
+		if by_key.has(key):
+			continue
+		var slash := key.find("/")
+		var id := key.substr(slash + 1)
+		by_key[key] = {"key": key, "app": key.substr(0, maxi(slash, 0)), "id": id, "running": false,
+			"description": id, "preferred": "", "trigger": str(over[key]), "overridden": true}
+	var out := by_key.values()
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a["running"] != b["running"]:
+			return a["running"]
+		return str(a["key"]) < str(b["key"]))
+	return out
+
+## Déclencheur d'un appui clavier (« CTRL+SHIFT+O ») ; "" pour un modificateur seul
+## ou une touche que parse_trigger ne saurait pas relire. Même code de touche que
+## try_event (logique d'abord).
+static func trigger_from_event(kev: InputEventKey) -> String:
+	var code: int = kev.keycode if kev.keycode != KEY_NONE else kev.physical_keycode
+	if code in [KEY_NONE, KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META]:
+		return ""
+	var parts: PackedStringArray = []
+	if kev.ctrl_pressed:
+		parts.append("CTRL")
+	if kev.shift_pressed:
+		parts.append("SHIFT")
+	if kev.alt_pressed:
+		parts.append("ALT")
+	if kev.meta_pressed:
+		parts.append("LOGO")
+	parts.append(OS.get_keycode_string(code))
+	var trigger := "+".join(parts)
+	return trigger if parse_trigger(trigger).get("code", KEY_NONE) == code else ""
+
+## « SHIFT+Tab » dans le style des autres binds du menu (« Shift+Tab »).
+static func trigger_label(trigger: String) -> String:
+	if trigger.is_empty():
+		return "None"
+	var parts := trigger.split("+", false)
+	for i in range(parts.size() - 1):
+		var up := parts[i].strip_edges().to_upper()
+		match str(MOD_NAMES.get(up, "")):
+			"shift": parts[i] = "Shift"
+			"ctrl": parts[i] = "Ctrl"
+			"alt": parts[i] = "Alt"
+			"super": parts[i] = "Super"
+	return "+".join(parts)
+
 ## « SHIFT+Tab » -> {code: KEY_TAB, mods: {shift: true, ...}} ; {} si inutilisable.
 static func parse_trigger(trigger: String) -> Dictionary:
 	var parts := trigger.split("+", false)
