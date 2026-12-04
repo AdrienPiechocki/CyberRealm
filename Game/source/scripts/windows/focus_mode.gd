@@ -368,10 +368,21 @@ func _fit_opened_during(id: int) -> void:
 	if logical.x <= fit.x and logical.y <= fit.y:
 		return
 	st["fit_requested"] = true
+	st["resized"] = true
 	var target := Vector2(
 		minf(logical.x, fit.x * OPENED_DURING_FIT_RATIO),
 		minf(logical.y, fit.y * OPENED_DURING_FIT_RATIO)) * scale
 	compositor.set_window_size(id, int(target.x), int(target.y))
+
+## La fenêtre `id` doit-elle retrouver sa taille d'origine en quittant le focus ? Oui si elle a été maximisée
+## ou mise en plein écran à son entrée ; une fenêtre déjà ouverte amenée dans la pile pendant le focus aussi, dès
+## qu'on l'a retaillée (réduite pour tenir à l'écran, plein écran). Une fenêtre née pendant le focus n'a pas de
+## taille d'avant : elle garde la sienne.
+func _needs_original_size(id: int) -> bool:
+	if not focus_opened_during.has(id):
+		return id == focus_fullscreen_id or focus_maximized.has(id)
+	var st: Dictionary = focus_states.get(id, {})
+	return bool(st.get("existing", false)) and bool(st.get("resized", false))
 
 # Restaure la taille d'origine d'une fenêtre maximisée (no-op sinon).
 func _restore_window_size(id: int) -> void:
@@ -429,6 +440,7 @@ func enter_focus(id: int, new_window := false) -> void:
 	st["mouse_uv"] = Vector2(0.5, 0.5)
 	st["original_size"] = info.get("surface_size", Vector2(1, 1))
 	st["keep_place"] = not entering and not new_window
+	st["existing"] = not new_window
 
 	# Passer en plein écran côté compositeur : seule la première fenêtre de la
 	# pile l'est ; les suivantes conservent leur taille (leur overlay 2D plein
@@ -446,6 +458,7 @@ func enter_focus(id: int, new_window := false) -> void:
 		if compositor.is_window_fullscreen_requested(id):
 			compositor.set_window_fullscreen(id, true)
 			focus_fullscreen_id = id
+			st["resized"] = true
 			# Cadence de capture prioritaire (60/s) : l'image affichée plein
 			# écran est bornée par la recapture de sa texture. Sans ça, un jeu
 			# plein écran resterait bridé à la cadence "quads 3D".
@@ -518,9 +531,11 @@ func promote_to_focus(id: int) -> void:
 	var st := _state(id)
 	# Taille rendue à la sortie du focus (_restore_window_size) : celle
 	# d'avant la maximisation.
-	var geo: Dictionary = compositor.get_window_geometry(id)
-	var cur := Vector2(geo.get("width", 0), geo.get("height", 0))
-	st["original_size"] = cur if cur.x > 0.0 and cur.y > 0.0 else st["surface_size"]
+	# Déjà ouverte avant et retaillée par le focus : sa taille d'origine reste celle d'avant.
+	if not _needs_original_size(id):
+		var geo: Dictionary = compositor.get_window_geometry(id)
+		var cur := Vector2(geo.get("width", 0), geo.get("height", 0))
+		st["original_size"] = cur if cur.x > 0.0 and cur.y > 0.0 else st["surface_size"]
 	st["ui_offset"] = Vector2.ZERO
 	focus_opened_during.erase(id)
 	titlebar._remove_title_bar(id)
@@ -714,19 +729,15 @@ func _reset_stack_to(keep: int) -> void:
 # devant le premier, comme à la sortie du focus.
 func _release_window(rid: int, anchor: Array) -> void:
 	var keep_place := bool(focus_states.get(rid, {}).get("keep_place", false))
-	var opened_during := focus_opened_during.has(rid)
-	var resized_back: bool = not opened_during \
-		and (rid == focus_fullscreen_id or focus_maximized.has(rid))
+	var resized_back := _needs_original_size(rid)
 	windows.release_focus_frozen(rid, not resized_back)
 	var alive: bool = windows.quads.has(rid) and is_instance_valid(windows.quads[rid])
 	if rid == focus_fullscreen_id:
 		focus_fullscreen_id = -1
 		if alive:
 			compositor.set_window_fullscreen(rid, false)
-			if not opened_during:
-				_set_original_size(rid)
-	if alive:
-		_restore_window_size(rid)
+	if alive and resized_back:
+		_set_original_size(rid)
 	focus_maximized.erase(rid)
 	focus_opened_during.erase(rid)
 	titlebar._remove_title_bar(rid)
@@ -857,25 +868,20 @@ func exit_focus() -> void:
 	# suite sur leur surface actuelle.
 	var resized_back := {}
 	for rid in focus_stack:
-		if focus_opened_during.has(rid):
-			continue
-		if rid == focus_fullscreen_id or focus_maximized.has(rid):
+		if _needs_original_size(rid):
 			resized_back[rid] = true
 	for rid in focus_stack:
 		windows.release_focus_frozen(rid, not resized_back.has(rid))
 
 	# Restaurer la fenêtre passée en plein écran (seule la première de la pile
-	# l'était) et réafficher les quads 3D de toute la pile. Les fenêtres déjà
-	# fermées (kill) ne sont plus dans quads et sont ignorées.
+	# l'était), puis la taille d'origine de celles qu'on a retaillées. Les
+	# fenêtres déjà fermées (kill) ne sont plus dans quads et sont ignorées.
 	if focus_fullscreen_id != -1 and windows.quads.has(focus_fullscreen_id) \
 		and is_instance_valid(windows.quads[focus_fullscreen_id]):
 		compositor.set_window_fullscreen(focus_fullscreen_id, false)
-		if not focus_opened_during.has(focus_fullscreen_id):
-			_set_original_size(focus_fullscreen_id)
-	# Fenêtres maximisées à l'entrée en focus : taille d'origine.
-	for mid in focus_maximized.keys():
-		if windows.quads.has(mid) and is_instance_valid(windows.quads[mid]):
-			_restore_window_size(mid)
+	for rid in resized_back:
+		if windows.quads.has(rid) and is_instance_valid(windows.quads[rid]):
+			_set_original_size(rid)
 	focus_maximized.clear()
 	focus_opened_during.clear()
 	# Réafficher les quads 3D (cf. _place_released_quad). Les fenêtres déjà

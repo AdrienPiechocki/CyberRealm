@@ -66,6 +66,7 @@ func _apply_fullscreen_request(id: int, requested: bool) -> void:
 	if requested:
 		fm.compositor.set_window_fullscreen(id, true)
 		fm.focus_fullscreen_id = id
+		fm._state(id)["resized"] = true
 		fm.focus_maximized.erase(id)
 		# Cadence de capture prioritaire (60/s) : c'est l'image affichée plein
 		# écran, sa fluidité est bornée par la recapture de sa texture. Sans
