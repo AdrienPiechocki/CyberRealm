@@ -111,10 +111,20 @@ func enter_with_drag(screen_name: String, p: Vector2) -> void:
 ## La fenêtre `wid`, tenue par sa barre, quitte la pile et suit le pointeur sur `screen_name`.
 func carry_to_screen(wid: int, screen_name: String, p: Vector2) -> void:
 	# D'abord la sortie de la pile : elle redonne souris et clavier à la fenêtre du dessous.
+	var offset := _stack_offset(wid, screen_name, p)
 	focus.remove_from_stack(wid)
 	_enter(screen_name, p)
-	var offset := Vector2(0, -screens.float_bar_height() / 2.0)
-	if screens.float_window(wid, screen_name, p + offset):
+	_hold_float(wid, offset)
+
+# Écart entre le haut de la barre d'une fenêtre de la pile et le pointeur en `p` sur
+# `screen_name` : gardé en passant d'un écran à l'autre, la fenêtre ne saute pas.
+func _stack_offset(wid: int, screen_name: String, p: Vector2) -> Vector2:
+	var here: Rect2 = screens.screen_layout()[screen_name]
+	return focus.window_anchor_px(wid) - (here.position + p)
+
+# La fenêtre flotte sur l'écran du pointeur et le suit.
+func _hold_float(wid: int, offset: Vector2) -> void:
+	if screens.float_window(wid, screen, pos + offset):
 		_drag = {"wid": wid, "offset": offset}
 		_take_keyboard(wid)
 		_update_hover()
@@ -174,6 +184,7 @@ func _input(event: InputEvent) -> void:
 ## true s'il est consommé (toujours, sauf le clavier sans fenêtre cliquée).
 func handle_input(event: InputEvent) -> bool:
 	if not active:
+		_adopt_overflow(event)
 		return false
 	if event is InputEventMouseMotion:
 		var rel := (event as InputEventMouseMotion).relative
@@ -221,6 +232,22 @@ func handle_input(event: InputEvent) -> bool:
 		return true
 	return event is InputEventMouse
 
+# Clic sur l'écran du jeu dans la partie qui y déborde d'une fenêtre flottante : elle
+# rentre dans la pile à la même place, avant que le mode focus ne lise le clic.
+func _adopt_overflow(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or not event.pressed \
+			or not (event as InputEventMouseButton).button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+		return
+	if screens == null or focus == null or not focus.is_active() or focus.is_remote() \
+			or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or not can_leave.call():
+		return
+	var p: Vector2 = get_viewport().get_final_transform() * (event as InputEventMouseButton).position
+	var hit: Dictionary = screens.game_float_at(p)
+	if hit.is_empty():
+		return
+	screens.unfloat(hit["id"])
+	focus.take_from_screen(hit["id"], p, hit["anchor"], false)
+
 # Déplacement relatif : changement d'écran par les bords qui se touchent.
 func _move(rel: Vector2) -> void:
 	var rects: Dictionary = screens.screen_layout()
@@ -266,9 +293,10 @@ func _drag_to_game(game_pos: Vector2) -> void:
 
 func _carry_to_game(game_pos: Vector2) -> void:
 	var wid: int = _drag["wid"]
+	var anchor: Vector2 = game_pos + (_drag["offset"] as Vector2)
 	screens.unfloat(wid)
 	leave_to_game(game_pos)
-	focus.take_from_screen(wid, game_pos)
+	focus.take_from_screen(wid, game_pos, anchor)
 
 func _update_hover() -> void:
 	if not _drag.is_empty():
@@ -326,15 +354,21 @@ func _button(btn: int, pressed: bool) -> void:
 			return
 		if _hover.has("float"):
 			screens.raise_float(int(_hover["window"]))
-		# Barre de titre d'une fenêtre flottante : fermer ou déplacer, rien pour le client.
+		# Barre de titre : fermer ou déplacer, rien pour le client.
 		if _hover.has("bar"):
 			if btn == BTN_LEFT:
 				var bar_wid := int(_hover["window"])
-				if _hover.has("close"):
+				if _hover.has("guest"):
+					# Débordement d'une fenêtre de la pile : tirée d'ici, elle passe sur cet écran.
+					if focus.can_send_to_screen(bar_wid):
+						var offset := _stack_offset(bar_wid, screen, pos)
+						focus.remove_from_stack(bar_wid)
+						_hold_float(bar_wid, offset)
+				elif _hover.has("close"):
 					screens.close_float(bar_wid)
 				else:
 					_take_keyboard(bar_wid)
-					_drag = {"wid": bar_wid, "offset": screens.float_anchor(bar_wid) - pos}
+					_drag = {"wid": bar_wid, "offset": screens.float_anchor(bar_wid, screen) - pos}
 			return
 		_pressed[btn] = _hover.duplicate()
 		var wid := int(_hover["window"])

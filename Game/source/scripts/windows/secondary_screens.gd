@@ -93,6 +93,15 @@ var _lock_size := Vector2i.ZERO
 ## px logiques ; null : à centrer), fitted}
 var _floats: Dictionary = {}
 var _float_order: Array = [] # ids, la dernière dessus
+# Débordements : fenêtres de la pile du focus qui sortent de l'écran du jeu
+# (focus_mode.overflow_windows), et fenêtres flottantes qui débordent sur lui
+# (dessinées dans son UI, en mode focus). _game_place : id -> rectangles en px de cet écran.
+var _guests: Array = []
+var _guests_active := false
+var _game_layer: Control = null
+var _game_nodes: Dictionary = {}
+var _game_place: Dictionary = {}
+const GAME_LAYER_Z := 2090 # au-dessus des fenêtres du focus, sous l'icône de glisser
 # Icône du drag-and-drop en cours (null : aucun), dessinée sous le pointeur.
 var _drag_texture: Texture2D = null
 const SCREEN_POLL_S := 1.0
@@ -699,7 +708,7 @@ func _on_window_texture_updated(id: int, texture: Texture2D, _w: int, _h: int) -
 			if ids[i] == id and i < scr["rects"].size():
 				_set_window_texture(scr["rects"][i], id, texture)
 				shown = true
-	if _floats.has(id):
+	if _floats.has(id) or _guests.any(func(g): return g["id"] == id):
 		_layout_floats()
 		shown = true
 	if shown and not _popups.is_empty():
@@ -816,19 +825,23 @@ func pointer_target(screen_name: String, p: Vector2) -> Dictionary:
 			return {"popup": pid, "window": pl["window"],
 				"surf": (pl["offset"] as Vector2) + (p - (pl["rect"] as Rect2).position) / (pl["scale"] as Vector2)}
 	var floating: Dictionary = scr.get("float_place", {})
-	for k in range(_float_order.size() - 1, -1, -1):
-		var fid: int = _float_order[k]
-		if not floating.has(fid):
-			continue
+	var fids := floating.keys()
+	for k in range(fids.size() - 1, -1, -1):
+		var fid: int = fids[k]
 		var fl: Dictionary = floating[fid]
+		var kind := "guest" if fl.has("guest") else "float"
+		var hit := {}
 		if (fl["close"] as Rect2).has_point(p):
-			return {"bar": true, "close": true, "float": true, "window": fid, "surf": Vector2.ZERO}
-		if (fl["bar"] as Rect2).has_point(p):
-			return {"bar": true, "float": true, "window": fid, "surf": Vector2.ZERO}
-		if (fl["content"] as Rect2).has_point(p):
+			hit = {"bar": true, "close": true, "window": fid, "surf": Vector2.ZERO}
+		elif (fl["bar"] as Rect2).has_point(p):
+			hit = {"bar": true, "window": fid, "surf": Vector2.ZERO}
+		elif (fl["content"] as Rect2).has_point(p):
 			var fgeo: Dictionary = compositor.get_window_geometry(fid)
-			return {"float": true, "window": fid, "surf": Vector2(float(fgeo.get("x", 0)), float(fgeo.get("y", 0)))
+			hit = {"window": fid, "surf": Vector2(float(fgeo.get("x", 0)), float(fgeo.get("y", 0)))
 				+ (p - (fl["content"] as Rect2).position) / (fl["scale"] as Vector2)}
+		if not hit.is_empty():
+			hit[kind] = true
+			return hit
 	for i in range(mini(scr["ids"].size(), scr["rects"].size()) - 1, -1, -1):
 		var wid: int = scr["ids"][i]
 		var rect: TextureRect = scr["rects"][i]
@@ -871,10 +884,19 @@ func raise_float(id: int) -> void:
 func is_floating(id: int) -> bool:
 	return _floats.has(id)
 
-## Milieu du haut de la barre de titre d'une fenêtre flottante (une fois placée).
-func float_anchor(id: int) -> Vector2:
-	var anchor = _floats.get(id, {}).get("anchor")
-	return anchor if anchor is Vector2 else Vector2.ZERO
+## Milieu du haut de la barre de titre d'une fenêtre flottante (une fois placée),
+## dans le repère de l'écran `screen_name` (le sien si vide).
+func float_anchor(id: int, screen_name: String = "") -> Vector2:
+	var entry: Dictionary = _floats.get(id, {})
+	var anchor = entry.get("anchor")
+	if not anchor is Vector2:
+		return Vector2.ZERO
+	if screen_name == "" or screen_name == entry["screen"]:
+		return anchor
+	var layout := screen_layout()
+	if not layout.has(screen_name) or not layout.has(entry["screen"]):
+		return anchor
+	return (layout[entry["screen"]] as Rect2).position + (anchor as Vector2) - (layout[screen_name] as Rect2).position
 
 func move_float(id: int, screen_name: String, anchor: Vector2) -> void:
 	if not _floats.has(id) or _screen_named(screen_name).is_empty():
@@ -897,67 +919,151 @@ func close_float(id: int) -> void:
 func float_bar_height() -> float:
 	return Titlebar.titlebar_h()
 
-# Place les fenêtres flottantes de chaque écran, dans l'ordre d'empilement.
+# Place les fenêtres flottantes (et les débordements) sur chaque écran qu'elles
+# touchent : une fenêtre à cheval sur deux écrans est dessinée sur les deux.
 func _layout_floats() -> void:
-	var bar_h := float_bar_height()
+	if _screens.is_empty():
+		return
+	var layout := screen_layout()
+	var items: Array = [] # rectangles dans l'espace commun, la dernière dessus
+	for g: Dictionary in _guests:
+		var gsize := Vector2(_window_size(g["id"]))
+		if gsize.x <= 0.0 or gsize.y <= 0.0:
+			continue
+		items.append({"id": g["id"], "guest": true, "bar": g["bar"], "close": Rect2(),
+			"content": g["content"], "scale": (g["content"] as Rect2).size / gsize})
+	for id in _float_order:
+		var item := _float_item(id, layout)
+		if not item.is_empty():
+			items.append(item)
 	for scr in _screens:
 		if not scr.has("floats"):
 			continue
-		var nodes: Dictionary = scr["float_nodes"]
-		for id in nodes.keys():
-			if not _floats.has(id) or _floats[id]["screen"] != scr["name"]:
-				nodes[id].queue_free()
-				nodes.erase(id)
 		var place := {}
-		var screen_size := Vector2(_logical_size(scr))
-		var z := 0
-		for id in _float_order:
-			var entry: Dictionary = _floats[id]
-			if entry["screen"] != scr["name"]:
-				continue
-			var tex: Texture2D = win3d.get_window_texture(id) if win3d else null
-			var size := Vector2(_window_size(id))
-			if size.x <= 0.0 or size.y <= 0.0:
-				continue # pas encore de contenu : placée à la prochaine image
-			var fit := Vector2(screen_size.x, screen_size.y - bar_h)
-			var k := minf(1.0, minf(fit.x / size.x, fit.y / size.y))
-			# Trop grande pour l'écran : une demande de taille, une seule.
-			if k < 1.0 and not entry["fitted"]:
-				entry["fitted"] = true
-				var want := size.min(fit * 0.85)
-				compositor.set_window_size(id, int(want.x), int(want.y))
-			var shown := (size * k).round()
-			if not entry["anchor"] is Vector2:
-				entry["anchor"] = Vector2(screen_size.x / 2.0, maxf((screen_size.y - shown.y - bar_h) / 2.0, 0.0)) \
-					+ Vector2.ONE * FLOAT_CASCADE * place.size()
-			var anchor: Vector2 = (entry["anchor"] as Vector2).clamp(Vector2.ZERO, Vector2(screen_size.x, screen_size.y - bar_h))
-			var bar := Rect2(Vector2(roundf(anchor.x - shown.x / 2.0), roundf(anchor.y)), Vector2(shown.x, bar_h))
-			var content := Rect2(Vector2(bar.position.x, bar.end.y), shown)
-			var close := Rect2(Vector2(bar.end.x - bar_h, bar.position.y), Vector2(bar_h, bar_h))
-			place[id] = {"bar": bar, "close": close, "content": content, "scale": shown / size}
-			if not nodes.has(id):
-				nodes[id] = _create_float_node(scr)
-			var node: Control = nodes[id]
-			scr["floats"].move_child(node, z)
-			z += 1
-			var panel: Panel = node.get_node("Bar")
-			panel.position = bar.position
-			panel.size = bar.size
-			var title: Label = panel.get_node("Title")
-			title.text = String(_open.get(id, {}).get("title", ""))
-			title.position = Vector2(bar_h, 0)
-			title.size = Vector2(maxf(bar.size.x - bar_h * 2.0, 0.0), bar_h)
-			var cross: Label = panel.get_node("Close")
-			cross.position = close.position - bar.position
-			cross.size = close.size
-			var rect: TextureRect = node.get_node("Content")
-			rect.position = content.position
-			rect.size = content.size
-			if tex != null:
-				_set_window_texture(rect, id, tex)
+		if layout.has(scr["name"]):
+			var area: Rect2 = layout[scr["name"]]
+			for item: Dictionary in items:
+				if _touches_area(item, area):
+					place[item["id"]] = _moved(item, -area.position)
+		_sync_float_nodes(scr["floats"], scr["float_nodes"], place, Transform2D.IDENTITY)
 		scr["float_place"] = place
+	_layout_game_overflow(layout, items)
 
-func _create_float_node(scr: Dictionary) -> Control:
+# Rectangles d'une fenêtre flottante dans l'espace commun, {} si pas encore de contenu.
+func _float_item(id: int, layout: Dictionary) -> Dictionary:
+	var entry: Dictionary = _floats[id]
+	var scr := _screen_named(entry["screen"])
+	if scr.is_empty() or not layout.has(entry["screen"]):
+		return {}
+	var bar_h := float_bar_height()
+	var screen_size := Vector2(_logical_size(scr))
+	var size := Vector2(_window_size(id))
+	if size.x <= 0.0 or size.y <= 0.0:
+		return {} # placée à la prochaine image
+	var fit := Vector2(screen_size.x, screen_size.y - bar_h)
+	var k := minf(1.0, minf(fit.x / size.x, fit.y / size.y))
+	# Trop grande pour l'écran : une demande de taille, une seule.
+	if k < 1.0 and not entry["fitted"]:
+		entry["fitted"] = true
+		var want := size.min(fit * 0.85)
+		compositor.set_window_size(id, int(want.x), int(want.y))
+	var shown := (size * k).round()
+	if not entry["anchor"] is Vector2:
+		var cascade := _float_order.filter(func(o): return o != id and _floats[o]["screen"] == entry["screen"]).size()
+		entry["anchor"] = Vector2(screen_size.x / 2.0, maxf((screen_size.y - shown.y - bar_h) / 2.0, 0.0)) \
+			+ Vector2.ONE * FLOAT_CASCADE * cascade
+	# La fenêtre peut déborder de son écran, tant qu'un bout de sa barre y reste.
+	var reach := maxf(shown.x / 2.0 - bar_h, 0.0)
+	var anchor: Vector2 = (entry["anchor"] as Vector2).clamp(Vector2(-reach, -bar_h / 2.0),
+		Vector2(screen_size.x + reach, screen_size.y - bar_h / 2.0))
+	var bar := Rect2(Vector2(roundf(anchor.x - shown.x / 2.0), roundf(anchor.y)), Vector2(shown.x, bar_h))
+	var local := {"id": id, "bar": bar, "close": Rect2(Vector2(bar.end.x - bar_h, bar.position.y), Vector2(bar_h, bar_h)),
+		"content": Rect2(Vector2(bar.position.x, bar.end.y), shown), "scale": shown / size}
+	return _moved(local, (layout[entry["screen"]] as Rect2).position)
+
+static func _moved(item: Dictionary, by: Vector2) -> Dictionary:
+	var out := item.duplicate()
+	for key in ["bar", "close", "content"]:
+		var r: Rect2 = item[key]
+		if r.has_area():
+			out[key] = Rect2(r.position + by, r.size)
+	return out
+
+static func _touches_area(item: Dictionary, area: Rect2) -> bool:
+	return area.intersects(item["content"]) or ((item["bar"] as Rect2).has_area() and area.intersects(item["bar"]))
+
+# Fenêtres flottantes qui débordent sur l'écran du jeu : dans son UI, en mode focus
+# (un clic les ramène dans la pile, secondary_pointer.gd).
+func _layout_game_overflow(layout: Dictionary, items: Array) -> void:
+	var place := {}
+	if _guests_active:
+		for item: Dictionary in items:
+			if not item.has("guest") and _touches_area(item, layout[""]):
+				place[item["id"]] = item
+	_game_place = place
+	if _game_layer == null:
+		var ui = focus.get("ui") if focus != null else null
+		if place.is_empty() or not ui is Node:
+			return
+		_game_layer = Control.new()
+		_game_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_game_layer.z_index = GAME_LAYER_Z
+		ui.add_child(_game_layer)
+	# Px de l'écran -> unités du viewport (étirement canvas_items).
+	var to_viewport := _game_layer.get_viewport().get_final_transform().affine_inverse()
+	_sync_float_nodes(_game_layer, _game_nodes, place, to_viewport)
+
+## Fenêtre flottante visible sous `p` (px de l'écran du jeu) : {id, anchor}, {} sinon.
+func game_float_at(p: Vector2) -> Dictionary:
+	var ids := _game_place.keys()
+	for k in range(ids.size() - 1, -1, -1):
+		var item: Dictionary = _game_place[ids[k]]
+		var bar: Rect2 = item["bar"]
+		if bar.has_point(p) or (item["content"] as Rect2).has_point(p):
+			return {"id": ids[k], "anchor": Vector2(bar.get_center().x, bar.position.y)}
+	return {}
+
+## Contrôles qui montrent la fenêtre `id` sur l'écran du jeu (masque des fenêtres privées).
+func game_overflow_controls(id: int) -> Array:
+	var node = _game_nodes.get(id)
+	return [node.get_node("Bar"), node.get_node("Content")] if node != null and is_instance_valid(node) else []
+
+# Crée, place et ordonne les nœuds des fenêtres de `place` sous `parent`.
+func _sync_float_nodes(parent: Control, nodes: Dictionary, place: Dictionary, xf: Transform2D) -> void:
+	for id in nodes.keys():
+		if not place.has(id):
+			nodes[id].queue_free()
+			nodes.erase(id)
+	var z := 0
+	for id in place:
+		var item: Dictionary = place[id]
+		if not nodes.has(id):
+			nodes[id] = _create_float_node(parent)
+		var node: Control = nodes[id]
+		parent.move_child(node, z)
+		z += 1
+		var panel: Panel = node.get_node("Bar")
+		var bar: Rect2 = xf * (item["bar"] as Rect2)
+		panel.visible = (item["bar"] as Rect2).has_area()
+		panel.position = bar.position
+		panel.size = bar.size
+		var title: Label = panel.get_node("Title")
+		title.text = String(_open.get(id, {}).get("title", ""))
+		title.position = Vector2(bar.size.y, 0)
+		title.size = Vector2(maxf(bar.size.x - bar.size.y * 2.0, 0.0), bar.size.y)
+		var cross: Label = panel.get_node("Close")
+		cross.visible = (item["close"] as Rect2).has_area()
+		cross.position = Vector2(bar.size.x - bar.size.y, 0)
+		cross.size = Vector2(bar.size.y, bar.size.y)
+		var rect: TextureRect = node.get_node("Content")
+		var content: Rect2 = xf * (item["content"] as Rect2)
+		rect.position = content.position
+		rect.size = content.size
+		var tex: Texture2D = win3d.get_window_texture(id) if win3d else null
+		if tex != null:
+			_set_window_texture(rect, id, tex)
+
+func _create_float_node(parent: Control) -> Control:
 	var node := Control.new()
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var panel := Panel.new()
@@ -987,7 +1093,7 @@ func _create_float_node(scr: Dictionary) -> Control:
 	atlas.filter_clip = true
 	rect.texture = atlas
 	node.add_child(rect)
-	scr["floats"].add_child(node)
+	parent.add_child(node)
 	return node
 
 # ── Pointeur (secondary_pointer.gd) ──────────────────────────────────
@@ -1173,6 +1279,7 @@ func _process(_delta: float) -> void:
 		for id in _float_order.duplicate():
 			if _in_focus(id):
 				unfloat(id)
+	_poll_overflow()
 	for scr in _screens:
 		if not scr.get("connected", true):
 			continue
@@ -1202,6 +1309,19 @@ func _process(_delta: float) -> void:
 				foreign = true
 		if capture or foreign:
 			_present_screen(scr, capture, foreign)
+
+# La pile du focus bouge sans signal : relue à chaque image.
+func _poll_overflow() -> void:
+	if focus == null or not focus.has_method("overflow_windows"):
+		return
+	var guests: Array = focus.overflow_windows()
+	var active: bool = focus.is_active() and not focus.is_remote()
+	if guests == _guests and active == _guests_active:
+		return
+	_guests = guests
+	_guests_active = active
+	_layout_floats()
+	_layout_popups()
 
 func _present_screen(scr: Dictionary, capture: bool, foreign: bool) -> void:
 	# Le contenu droit (SubViewport), pas la fenêtre tournée : la capture d'un écran

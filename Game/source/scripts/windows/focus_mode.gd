@@ -576,22 +576,58 @@ func remove_from_stack(id: int) -> void:
 func can_send_to_screen(id: int) -> bool:
 	return focus_mode and not remote_focus and focus_stack.has(id) and focus_opened_during.has(id)
 
-## Fenêtre ramenée d'un écran secondaire, bouton gauche toujours enfoncé : elle rentre
-## dans la pile, sa barre sous le pointeur (`screen_pos`, px de l'écran du jeu), et le
-## déplacement continue.
-func take_from_screen(id: int, screen_pos: Vector2) -> void:
+## Fenêtre ramenée d'un écran secondaire : elle rentre dans la pile, le milieu du haut
+## de sa barre en `anchor` (px de l'écran du jeu ; null : sous le pointeur). `drag` :
+## bouton gauche toujours enfoncé à `screen_pos`, le déplacement continue.
+func take_from_screen(id: int, screen_pos: Vector2, anchor = null, drag := true) -> void:
 	if not focus_mode or remote_focus:
 		return
 	enter_focus(id)
 	if not focus_stack.has(id) or id == focus_fullscreen_id:
 		return
-	var p: Vector2 = get_viewport().get_final_transform().affine_inverse() * screen_pos
-	var content := _displayed_content_rect(id)
-	_state(id)["ui_offset"] += p - Vector2(content.get_center().x, content.position.y - TitlebarModule.titlebar_h() / 2.0)
+	var to_viewport := get_viewport().get_final_transform().affine_inverse()
+	var p: Vector2 = to_viewport * screen_pos
+	var want: Vector2 = to_viewport * (anchor as Vector2) if anchor is Vector2 \
+		else p - Vector2(0, TitlebarModule.titlebar_h() / 2.0)
+	_state(id)["ui_offset"] += want - _bar_anchor(id)
 	_refresh_rect_layout(id)
-	mouse_pos = p
-	_left_down = true
-	input._start_window_move(id, p)
+	if drag:
+		mouse_pos = p
+		_left_down = true
+		input._start_window_move(id, p)
+
+# Milieu du haut de la barre de titre d'une fenêtre de la pile (unités du viewport).
+func _bar_anchor(id: int) -> Vector2:
+	var content := _displayed_content_rect(id)
+	return Vector2(content.get_center().x, content.position.y - TitlebarModule.titlebar_h())
+
+## Idem en px de l'écran du jeu.
+func window_anchor_px(id: int) -> Vector2:
+	return get_viewport().get_final_transform() * _bar_anchor(id)
+
+## Fenêtres de la pile qui sortent de l'écran du jeu, du fond au sommet :
+## [{id, bar (Rect2 vide sans barre), content}] en px de cet écran.
+func overflow_windows() -> Array:
+	var out := []
+	if not focus_mode or remote_focus:
+		return out
+	var view := get_viewport().get_visible_rect()
+	var to_px := get_viewport().get_final_transform()
+	for id in focus_stack:
+		if id == focus_fullscreen_id:
+			continue
+		var content := _displayed_content_rect(id)
+		if not content.has_area():
+			continue
+		var bar := Rect2()
+		var panel: Panel = focus_title_bars.get(id)
+		if panel != null and is_instance_valid(panel) and panel.visible:
+			bar = Rect2(panel.position, panel.size)
+		var whole := content.merge(bar) if bar.has_area() else content
+		if view.grow(1.0).encloses(whole):
+			continue
+		out.append({"id": id, "bar": to_px * bar if bar.has_area() else Rect2(), "content": to_px * content})
+	return out
 
 ## Glisser-déposer revenu d'un écran secondaire, bouton gauche tenu : pas de nouvel appui
 ## à envoyer, et la cible sous le pointeur doit recevoir un mouvement.

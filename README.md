@@ -143,6 +143,9 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   the thick edge of the preview marks the bottom of the panel.
 - **Drag and drop across screens** — a drag from an app (text, files, tabs)
   can cross to a secondary screen and back, in Tab mode or focus mode.
+- **Windows across screens** — in the KMS session, a focus-stack or floating
+  window that sticks out past a shared edge also shows on the neighbouring
+  screen.
 - **Focus stack on the secondary screens** — drag a floating window of the
   focus stack by its title bar past an edge shared with a secondary screen: it
   floats there (drag its bar back to return it to the stack, ✕ to close it).

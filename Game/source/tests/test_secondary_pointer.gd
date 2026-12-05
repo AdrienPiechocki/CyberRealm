@@ -17,7 +17,9 @@ class FakeScreens:
 		return true
 	func move_float(id: int, screen: String, anchor: Vector2) -> void:
 		floats[id] = [screen, anchor]
-	func float_anchor(id: int) -> Vector2: return floats[id][1]
+	func float_anchor(id: int, _s: String = "") -> Vector2: return floats[id][1]
+	var over := {} # débordement sur l'écran du jeu
+	func game_float_at(_p: Vector2) -> Dictionary: return over
 	func raise_float(_id: int) -> void: pass
 	func unfloat(id: int) -> void: floats.erase(id)
 	func close_float(id: int) -> void: closed.append(id)
@@ -68,7 +70,9 @@ class FakeFocus:
 	var resumed := []
 	func resume_drag(p: Vector2) -> void: resumed.append(p)
 	func remove_from_stack(id: int) -> void: removed.append(id)
-	func take_from_screen(id: int, p: Vector2) -> void: taken.append([id, p])
+	func take_from_screen(id: int, p: Vector2, anchor = null, drag := true) -> void: taken.append([id, p, anchor, drag])
+	func can_send_to_screen(_id: int) -> bool: return true
+	func window_anchor_px(_id: int) -> Vector2: return Vector2(1920, 485)
 	func is_active() -> bool: return on
 	func is_remote() -> bool: return false
 	func get_focus_window_id() -> int: return 7
@@ -211,6 +215,26 @@ func test_drag_and_drop_entre_ecran_du_jeu_et_secondaire() -> Variant:
 	r = Runner.assert_eq([p.active, p.focus.resumed.size()], [false, 1], "retour sur l'écran du jeu")
 	if r is String: return r
 	r = Runner.assert_true(p.compositor.calls.filter(func(c): return c[0] == "button").is_empty(), "bouton toujours tenu")
+	p.queue_free()
+	return r
+
+func test_debordements() -> Variant:
+	var p := _pointer()
+	p.focus.on = true
+	# Barre d'une fenêtre de la pile qui déborde sur DP-1, tirée de là : elle y passe sans sauter.
+	p._enter("DP-1", Vector2(40, 500))
+	p.screens.target = {"bar": true, "guest": true, "window": 9, "surf": Vector2.ZERO}
+	p._update_hover()
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	var r = Runner.assert_eq([p.focus.removed, p.screens.floats[9]], [[9], ["DP-1", Vector2(0, 485)]], "même place")
+	if r is String: return r
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	p.leave_to_game()
+	# Clic sur l'écran du jeu dans une flottante qui y déborde : elle rentre dans la pile.
+	p.screens.over = {"id": 9, "anchor": Vector2(1900, 480)}
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	r = Runner.assert_eq([p.screens.floats.has(9), p.focus.taken[-1][0], p.focus.taken[-1][2], p.focus.taken[-1][3]],
+		[false, 9, Vector2(1900, 480), false], "reprise par la pile")
 	p.queue_free()
 	return r
 

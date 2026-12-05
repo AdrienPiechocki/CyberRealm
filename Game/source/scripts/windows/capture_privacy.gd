@@ -26,6 +26,9 @@ var win3d: Node = null
 var focus: Node = null
 var pins: Node = null
 var window_menu: Node = null
+## Callable(wid) -> Array de Controls : autres endroits de l'écran du jeu qui montrent la fenêtre
+## (fenêtre flottante d'un écran secondaire qui déborde, secondary_screens.gd).
+var extra_controls := Callable()
 var save_path := SAVE_PATH
 ## Clavier virtuel : masqué (aplat noir) dans le partage d'écran quand l'option « Hide the virtual keyboard from
 ## screenshare » est active (hide_keyboard : () -> bool, lu à chaque frame présentée). Godot ne sait pas exclure un
@@ -178,6 +181,9 @@ func _collect_window(out: Array, cam: Camera3D, wid: int) -> void:
 		for pid in focus.focus_popup_rects.keys():
 			if _popup_root(int(pid)) == wid:
 				_add_control(out, focus.focus_popup_rects[pid])
+	if extra_controls.is_valid():
+		for c in extra_controls.call(wid):
+			_add_control(out, c)
 	# PiP épinglé.
 	if pins != null:
 		_add_control(out, pins.pinned_windows.get(wid))

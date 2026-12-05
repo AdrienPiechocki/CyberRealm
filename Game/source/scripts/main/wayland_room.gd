@@ -668,6 +668,7 @@ func _ready() -> void:
 	compositor.start_headless()
 	# Écrans secondaires capturables par le partage d'écran (sélecteur OBS).
 	secondary_screens.privacy = capture_privacy
+	capture_privacy.extra_controls = secondary_screens.game_overflow_controls
 	secondary_screens.start_capture_outputs()
 	# Son spatialisé des fenêtres : les apps lancées par le jeu visent la sortie « cyberrealm-spatial », qui n'existe
 	# que si l'option est active (window_audio.gd) ; absente, elles gardent la sortie par défaut. PULSE_SINK pour les
