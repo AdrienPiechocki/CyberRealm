@@ -62,6 +62,12 @@ func _popup_motion_is_duplicate(popup_id: int, surf: Vector2, epsilon := 0.001) 
 	_last_sent_window_id = -1
 	return dup
 
+## Bouton gauche enfoncé ailleurs (écran secondaire) : seul son relâchement est à voir ici.
+func resume_held_left() -> void:
+	_left_raw_prev = true
+	_last_sent_window_id = -1
+	_last_sent_popup_id = -1
+
 # Appui/relâchement du bouton gauche pour la frame courante : front de l'état
 # brut (source primaire, insensible aux modificateurs), complété par l'action
 # Godot et les événements bruts au cas où le sondage passerait à côté.

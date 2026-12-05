@@ -8,9 +8,25 @@ const Pointer := preload("res://scripts/windows/secondary_pointer.gd")
 # x 0..1000 (surface = position), et le menu 50 x 100..300, y 100..200.
 class FakeScreens:
 	var shown := []
+	var floats := {} # id -> [écran, ancre]
+	var target := {} # cible imposée
+	var closed := []
+	func float_bar_height() -> float: return 30.0
+	func float_window(id: int, screen: String, anchor = null) -> bool:
+		floats[id] = [screen, anchor]
+		return true
+	func move_float(id: int, screen: String, anchor: Vector2) -> void:
+		floats[id] = [screen, anchor]
+	func float_anchor(id: int) -> Vector2: return floats[id][1]
+	func raise_float(_id: int) -> void: pass
+	func unfloat(id: int) -> void: floats.erase(id)
+	func close_float(id: int) -> void: closed.append(id)
+	func any_window_id() -> int: return 7
 	func screen_layout() -> Dictionary:
 		return {"": Rect2(0, 0, 1920, 1080), "DP-1": Rect2(1920, 0, 1920, 1080), "HDMI-A-1": Rect2(3840, 0, 1920, 1080)}
 	func pointer_target(screen: String, p: Vector2) -> Dictionary:
+		if not target.is_empty():
+			return target.duplicate()
 		if screen != "DP-1":
 			return {}
 		if Rect2(100, 100, 200, 100).has_point(p):
@@ -25,6 +41,8 @@ class FakeScreens:
 
 class FakeComp:
 	var calls := []
+	var dragging := false
+	func is_drag_active() -> bool: return dragging
 	func _call(c: Array) -> void:
 		calls.append(c)
 	func forward_pointer_motion(w, x, y): _call(["motion", w, Vector2(x, y)])
@@ -45,6 +63,12 @@ class FakeInput:
 class FakeFocus:
 	var input := FakeInput.new()
 	var on := false
+	var removed := []
+	var taken := []
+	var resumed := []
+	func resume_drag(p: Vector2) -> void: resumed.append(p)
+	func remove_from_stack(id: int) -> void: removed.append(id)
+	func take_from_screen(id: int, p: Vector2) -> void: taken.append([id, p])
 	func is_active() -> bool: return on
 	func is_remote() -> bool: return false
 	func get_focus_window_id() -> int: return 7
@@ -109,6 +133,84 @@ func test_glisser_et_ecran_suivant() -> Variant:
 	_motion(p, Vector2(5000, 5000))
 	r = Runner.assert_eq(p.pos, Vector2(1919, 1079), "bloqué au bord sans écran au-delà")
 	p.leave_to_game()
+	p.queue_free()
+	return r
+
+func test_drag_and_drop_suit_le_pointeur() -> Variant:
+	var p := _pointer()
+	p._enter("DP-1", Vector2(500, 500))
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	p.compositor.dragging = true
+	_motion(p, Vector2(-350, -350)) # (150, 150) : le menu devient la cible de dépôt
+	var r = Runner.assert_eq(p.compositor.calls[-1], ["motion_popup", 50, Vector2(50, 50)], "cible sous le pointeur")
+	if r is String: return r
+	_motion(p, Vector2(1850, 0)) # (2000, 150) : passe sur HDMI-A-1, bouton tenu
+	r = Runner.assert_eq([p.screen, p.compositor.calls[-1]], ["HDMI-A-1", ["leave"]], "drag vers l'écran suivant")
+	if r is String: return r
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	r = Runner.assert_eq(p.compositor.calls[-1], ["button", 7, 0x110, false], "relâché")
+	p.leave_to_game()
+	p.queue_free()
+	return r
+
+func test_fenetre_de_la_pile_vers_un_ecran() -> Variant:
+	var p := _pointer()
+	p.focus.on = true
+	p.carry_to_screen(9, "DP-1", Vector2(0, 500))
+	var r = Runner.assert_eq([p.focus.removed, p.screens.floats[9]], [[9], ["DP-1", Vector2(0, 485)]], "sortie de la pile")
+	if r is String: return r
+	_motion(p, Vector2(400, 100))
+	r = Runner.assert_eq(p.screens.floats[9], ["DP-1", Vector2(400, 585)], "elle suit le pointeur")
+	if r is String: return r
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	_motion(p, Vector2(100, 0))
+	r = Runner.assert_eq(p.screens.floats[9], ["DP-1", Vector2(400, 585)], "lâchée")
+	if r is String: return r
+	# Reprise par la barre, puis ramenée sur l'écran du jeu.
+	p.screens.target = {"bar": true, "float": true, "window": 9, "surf": Vector2.ZERO}
+	p._update_hover()
+	p.compositor.calls.clear()
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	r = Runner.assert_eq(p.compositor.calls, [["kbfocus", 9]], "rien n'est envoyé au client")
+	if r is String: return r
+	_motion(p, Vector2(-700, 0))
+	r = Runner.assert_eq([p.active, p.screens.floats.has(9), p.focus.taken.size()], [false, false, 1], "retour dans la pile")
+	p.queue_free()
+	return r
+
+func test_barre_fermer_et_ouverture_sur_l_ecran() -> Variant:
+	var p := _pointer()
+	var r = Runner.assert_true(not p.open_here(4), "pointeur sur l'écran du jeu : pas ici")
+	if r is String: return r
+	p._enter("DP-1", Vector2(500, 500))
+	r = Runner.assert_eq([p.open_here(4), p.screens.floats[4], p.keyboard_window()], [true, ["DP-1", null], 4], "ouverte sur l'écran")
+	if r is String: return r
+	p.screens.target = {"bar": true, "close": true, "float": true, "window": 4, "surf": Vector2.ZERO}
+	p._update_hover()
+	_click(p, MOUSE_BUTTON_LEFT, true)
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	r = Runner.assert_eq(p.screens.closed, [4], "bouton fermer")
+	p.leave_to_game()
+	p.queue_free()
+	return r
+
+func test_drag_and_drop_entre_ecran_du_jeu_et_secondaire() -> Variant:
+	var p := _pointer()
+	p.focus.on = true
+	p.compositor.dragging = true
+	# Venu de l'écran du jeu, relâché sur le fond d'écran : abandon, nommé à une fenêtre.
+	p.enter_with_drag("DP-1", Vector2(1500, 500))
+	_click(p, MOUSE_BUTTON_LEFT, false)
+	var r = Runner.assert_eq(p.compositor.calls[-1], ["button", 7, 0x110, false], "relâché sur le fond")
+	if r is String: return r
+	p.leave_to_game()
+	# Venu de l'écran du jeu, puis ramené : aucun relâchement.
+	p.enter_with_drag("DP-1", Vector2(500, 500))
+	p.compositor.calls.clear()
+	_motion(p, Vector2(-700, 0))
+	r = Runner.assert_eq([p.active, p.focus.resumed.size()], [false, 1], "retour sur l'écran du jeu")
+	if r is String: return r
+	r = Runner.assert_true(p.compositor.calls.filter(func(c): return c[0] == "button").is_empty(), "bouton toujours tenu")
 	p.queue_free()
 	return r
 

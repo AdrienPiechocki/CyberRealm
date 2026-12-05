@@ -35,6 +35,11 @@ const Config := preload("res://scripts/secondary_screen_config.gd")
 const XcursorTheme := preload("res://scripts/xcursor_theme.gd")
 const KmsCursor := preload("res://scripts/kms_cursor.gd")
 const LAYER_BACKGROUND := 0
+const Titlebar := preload("res://scripts/windows/focus/titlebar.gd")
+const Decorations := preload("res://scripts/ui/window_decorations.gd")
+const WindowLayouts := preload("res://scripts/main/window_layouts.gd")
+# Décalage entre fenêtres flottantes ouvertes l'une après l'autre au centre (px).
+const FLOAT_CASCADE := 32.0
 
 # Contenu des fenêtres : recadré sur la géométrie du client par l'AtlasTexture.
 # Les fenêtres jugées opaques (comme en mode focus) perdent l'alpha résiduel de
@@ -82,6 +87,14 @@ var _screens_env := "" # CYBERREALM_KMS_SCREENS + _OFF au dernier passage
 var _locked := false
 var _lock_texture: Texture2D = null
 var _lock_size := Vector2i.ZERO
+## Fenêtres flottantes (pile du mode focus) : glissées hors de la pile, ou ouvertes
+## pendant que le pointeur est sur cet écran. Au-dessus des cases, sous leur barre de
+## titre ; rien n'est enregistré. id -> {screen, anchor (milieu du haut de la barre,
+## px logiques ; null : à centrer), fitted}
+var _floats: Dictionary = {}
+var _float_order: Array = [] # ids, la dernière dessus
+# Icône du drag-and-drop en cours (null : aucun), dessinée sous le pointeur.
+var _drag_texture: Texture2D = null
 const SCREEN_POLL_S := 1.0
 
 ## Noms des écrans dans l'ordre des index du DisplayServer (publiés par le
@@ -163,6 +176,8 @@ func setup(compositor_ref, win3d_ref: Node3D, focus_ref: Node3D, settings: Dicti
 	compositor.popup_mapped.connect(_on_popup_mapped)
 	compositor.popup_unmapped.connect(_on_popup_unmapped)
 	compositor.popup_texture_updated.connect(_on_popup_texture_updated)
+	compositor.drag_icon_updated.connect(_on_drag_icon_updated)
+	compositor.drag_icon_removed.connect(_on_drag_icon_removed)
 	if compositor.has_signal("session_lock_locked"):
 		compositor.session_lock_locked.connect(_on_session_lock_locked)
 		compositor.session_lock_unlocked.connect(_on_session_lock_unlocked)
@@ -243,6 +258,10 @@ func _set_connected(scr: Dictionary, connected: bool) -> void:
 	if bool(scr.get("connected", true)) == connected:
 		return
 	scr["connected"] = connected
+	if not connected:
+		for id in _float_order.duplicate():
+			if _floats[id]["screen"] == scr["name"]:
+				unfloat(id)
 	var vp: SubViewport = scr["viewport"]
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if connected else SubViewport.UPDATE_DISABLED
 	print("secondary_screens: écran %s %s" % [scr["name"], "rebranché" if connected else "débranché"])
@@ -383,11 +402,21 @@ func _build_content(screen_name: String, index: int, vp: SubViewport) -> Diction
 	slots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vp.add_child(slots)
 
+	var floats := Control.new()
+	floats.set_anchors_preset(Control.PRESET_FULL_RECT)
+	floats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp.add_child(floats)
+
 	# Menus (popups) des fenêtres affichées, puis le pointeur (secondary_pointer.gd).
 	var popups := Control.new()
 	popups.set_anchors_preset(Control.PRESET_FULL_RECT)
 	popups.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vp.add_child(popups)
+	var drag_icon := TextureRect.new()
+	drag_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	drag_icon.z_index = 99 # sous le curseur
+	drag_icon.visible = false
+	vp.add_child(drag_icon)
 	var cursor := CursorView.new()
 	cursor.visible = false
 	vp.add_child(cursor)
@@ -410,7 +439,8 @@ func _build_content(screen_name: String, index: int, vp: SubViewport) -> Diction
 	return {"name": screen_name, "index": index, "window": null, "viewport": vp, "view": null,
 		"orientation": 0, "wallpaper": wallpaper, "slots": slots, "setting": {}, "rects": [],
 		"ids": [], "output": -1, "connected": true, "lock": lock, "lock_image": lock_image,
-		"popups": popups, "popup_rects": {}, "popup_place": {}, "cursor": cursor}
+		"popups": popups, "popup_rects": {}, "popup_place": {}, "cursor": cursor, "drag_icon": drag_icon,
+		"floats": floats, "float_nodes": {}, "float_place": {}}
 
 # Taille du contenu droit : celle de l'écran, largeur et hauteur échangées en portrait.
 func _logical_size(scr: Dictionary) -> Vector2i:
@@ -471,6 +501,9 @@ func _refresh() -> void:
 			if tex != null:
 				_set_window_texture(rect, id, tex)
 	_update_wallpapers()
+	for id in _float_order:
+		priority.append(id)
+	_layout_floats()
 	_layout_popups()
 	if compositor and compositor.has_method("set_screen_capture_priority_windows"):
 		compositor.set_screen_capture_priority_windows(priority)
@@ -549,8 +582,9 @@ func _in_focus(id: int) -> bool:
 	return focus != null and bool(focus.get("focus_mode")) and focus.get("focus_rects") is Dictionary \
 		and focus.get("focus_rects").has(id)
 
+# Fenêtres qu'une case peut afficher : pas celles qui flottent.
 func _open_windows() -> Array:
-	return _open.values()
+	return _open.values().filter(func(w): return not _floats.has(w["id"]))
 
 ## Fenêtres ouvertes, pour le menu : [{id, app_id, title}].
 func get_open_windows() -> Array:
@@ -581,8 +615,14 @@ func get_window_slots(id: int) -> Array:
 				out.append([scr["name"], i])
 	return out
 
+## Une fenêtre ouverte quelconque, -1 si aucune.
+func any_window_id() -> int:
+	return int(_open.keys()[0]) if not _open.is_empty() else -1
+
 ## La fenêtre est-elle affichée sur un écran secondaire en ce moment ?
 func is_on_screen(id: int) -> bool:
+	if _floats.has(id):
+		return true
 	for scr in _screens:
 		if (scr["ids"] as Array).has(id):
 			return true
@@ -598,6 +638,7 @@ func _on_window_mapped(id: int, title: String, app_id: String) -> void:
 
 func _on_window_unmapped(id: int) -> void:
 	_sizes.erase(id)
+	unfloat(id)
 	if _open.erase(id):
 		_queue_refresh()
 
@@ -658,6 +699,9 @@ func _on_window_texture_updated(id: int, texture: Texture2D, _w: int, _h: int) -
 			if ids[i] == id and i < scr["rects"].size():
 				_set_window_texture(scr["rects"][i], id, texture)
 				shown = true
+	if _floats.has(id):
+		_layout_floats()
+		shown = true
 	if shown and not _popups.is_empty():
 		_layout_popups()
 
@@ -710,6 +754,9 @@ func _layout_popups() -> void:
 			var rect: TextureRect = scr["rects"][i]
 			if wid >= 0 and rect.visible:
 				origins[wid] = _window_display(rect)
+		var floating: Dictionary = scr.get("float_place", {})
+		for wid in floating:
+			origins[wid] = [floating[wid]["content"], floating[wid]["scale"]]
 		var place: Dictionary = {}
 		for pid in _popups:
 			var info: Dictionary = _popups[pid]
@@ -768,6 +815,20 @@ func pointer_target(screen_name: String, p: Vector2) -> Dictionary:
 		if (pl["rect"] as Rect2).has_point(p) and compositor.popup_accepts_input(pid):
 			return {"popup": pid, "window": pl["window"],
 				"surf": (pl["offset"] as Vector2) + (p - (pl["rect"] as Rect2).position) / (pl["scale"] as Vector2)}
+	var floating: Dictionary = scr.get("float_place", {})
+	for k in range(_float_order.size() - 1, -1, -1):
+		var fid: int = _float_order[k]
+		if not floating.has(fid):
+			continue
+		var fl: Dictionary = floating[fid]
+		if (fl["close"] as Rect2).has_point(p):
+			return {"bar": true, "close": true, "float": true, "window": fid, "surf": Vector2.ZERO}
+		if (fl["bar"] as Rect2).has_point(p):
+			return {"bar": true, "float": true, "window": fid, "surf": Vector2.ZERO}
+		if (fl["content"] as Rect2).has_point(p):
+			var fgeo: Dictionary = compositor.get_window_geometry(fid)
+			return {"float": true, "window": fid, "surf": Vector2(float(fgeo.get("x", 0)), float(fgeo.get("y", 0)))
+				+ (p - (fl["content"] as Rect2).position) / (fl["scale"] as Vector2)}
 	for i in range(mini(scr["ids"].size(), scr["rects"].size()) - 1, -1, -1):
 		var wid: int = scr["ids"][i]
 		var rect: TextureRect = scr["rects"][i]
@@ -786,6 +847,148 @@ func _screen_named(screen_name: String) -> Dictionary:
 		if scr["name"] == screen_name:
 			return scr
 	return {}
+
+# ── Fenêtres flottantes ──────────────────────────────────────────────
+
+## Fait flotter la fenêtre sur `screen_name`, au-dessus du reste. `anchor` : milieu
+## du haut de sa barre de titre ; null : au centre (une fenêtre qui vient de s'ouvrir).
+func float_window(id: int, screen_name: String, anchor = null) -> bool:
+	if not _open.has(id) or _screen_named(screen_name).is_empty():
+		return false
+	var fitted := bool(_floats.get(id, {}).get("fitted", false))
+	_floats[id] = {"screen": screen_name, "anchor": anchor, "fitted": fitted}
+	raise_float(id)
+	_queue_refresh()
+	return true
+
+func raise_float(id: int) -> void:
+	if not _floats.has(id):
+		return
+	_float_order.erase(id)
+	_float_order.append(id)
+	_layout_floats()
+
+func is_floating(id: int) -> bool:
+	return _floats.has(id)
+
+## Milieu du haut de la barre de titre d'une fenêtre flottante (une fois placée).
+func float_anchor(id: int) -> Vector2:
+	var anchor = _floats.get(id, {}).get("anchor")
+	return anchor if anchor is Vector2 else Vector2.ZERO
+
+func move_float(id: int, screen_name: String, anchor: Vector2) -> void:
+	if not _floats.has(id) or _screen_named(screen_name).is_empty():
+		return
+	_floats[id]["screen"] = screen_name
+	_floats[id]["anchor"] = anchor
+	_layout_floats()
+	_layout_popups()
+
+func unfloat(id: int) -> void:
+	if not _floats.erase(id):
+		return
+	_float_order.erase(id)
+	_layout_floats()
+	_queue_refresh()
+
+func close_float(id: int) -> void:
+	WindowLayouts.request_close(compositor, id)
+
+func float_bar_height() -> float:
+	return Titlebar.titlebar_h()
+
+# Place les fenêtres flottantes de chaque écran, dans l'ordre d'empilement.
+func _layout_floats() -> void:
+	var bar_h := float_bar_height()
+	for scr in _screens:
+		if not scr.has("floats"):
+			continue
+		var nodes: Dictionary = scr["float_nodes"]
+		for id in nodes.keys():
+			if not _floats.has(id) or _floats[id]["screen"] != scr["name"]:
+				nodes[id].queue_free()
+				nodes.erase(id)
+		var place := {}
+		var screen_size := Vector2(_logical_size(scr))
+		var z := 0
+		for id in _float_order:
+			var entry: Dictionary = _floats[id]
+			if entry["screen"] != scr["name"]:
+				continue
+			var tex: Texture2D = win3d.get_window_texture(id) if win3d else null
+			var size := Vector2(_window_size(id))
+			if size.x <= 0.0 or size.y <= 0.0:
+				continue # pas encore de contenu : placée à la prochaine image
+			var fit := Vector2(screen_size.x, screen_size.y - bar_h)
+			var k := minf(1.0, minf(fit.x / size.x, fit.y / size.y))
+			# Trop grande pour l'écran : une demande de taille, une seule.
+			if k < 1.0 and not entry["fitted"]:
+				entry["fitted"] = true
+				var want := size.min(fit * 0.85)
+				compositor.set_window_size(id, int(want.x), int(want.y))
+			var shown := (size * k).round()
+			if not entry["anchor"] is Vector2:
+				entry["anchor"] = Vector2(screen_size.x / 2.0, maxf((screen_size.y - shown.y - bar_h) / 2.0, 0.0)) \
+					+ Vector2.ONE * FLOAT_CASCADE * place.size()
+			var anchor: Vector2 = (entry["anchor"] as Vector2).clamp(Vector2.ZERO, Vector2(screen_size.x, screen_size.y - bar_h))
+			var bar := Rect2(Vector2(roundf(anchor.x - shown.x / 2.0), roundf(anchor.y)), Vector2(shown.x, bar_h))
+			var content := Rect2(Vector2(bar.position.x, bar.end.y), shown)
+			var close := Rect2(Vector2(bar.end.x - bar_h, bar.position.y), Vector2(bar_h, bar_h))
+			place[id] = {"bar": bar, "close": close, "content": content, "scale": shown / size}
+			if not nodes.has(id):
+				nodes[id] = _create_float_node(scr)
+			var node: Control = nodes[id]
+			scr["floats"].move_child(node, z)
+			z += 1
+			var panel: Panel = node.get_node("Bar")
+			panel.position = bar.position
+			panel.size = bar.size
+			var title: Label = panel.get_node("Title")
+			title.text = String(_open.get(id, {}).get("title", ""))
+			title.position = Vector2(bar_h, 0)
+			title.size = Vector2(maxf(bar.size.x - bar_h * 2.0, 0.0), bar_h)
+			var cross: Label = panel.get_node("Close")
+			cross.position = close.position - bar.position
+			cross.size = close.size
+			var rect: TextureRect = node.get_node("Content")
+			rect.position = content.position
+			rect.size = content.size
+			if tex != null:
+				_set_window_texture(rect, id, tex)
+		scr["float_place"] = place
+
+func _create_float_node(scr: Dictionary) -> Control:
+	var node := Control.new()
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var panel := Panel.new()
+	panel.name = "Bar"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", Titlebar.titlebar_style(Decorations.border_piece("top")))
+	for label_name in ["Title", "Close"]:
+		var lbl := Label.new()
+		lbl.name = label_name
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.clip_text = true
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.add_theme_color_override("font_color", Titlebar.titlebar_fg())
+		panel.add_child(lbl)
+	(panel.get_node("Close") as Label).text = "✕"
+	node.add_child(panel)
+	var rect := TextureRect.new()
+	rect.name = "Content"
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_SCALE
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = _window_shader
+	rect.material = mat
+	var atlas := AtlasTexture.new()
+	atlas.filter_clip = true
+	rect.texture = atlas
+	node.add_child(rect)
+	scr["floats"].add_child(node)
+	return node
 
 # ── Pointeur (secondary_pointer.gd) ──────────────────────────────────
 
@@ -809,10 +1012,31 @@ func show_pointer(screen_name: String, p: Vector2, cursor: Dictionary = {}) -> v
 		cv.set_cursor(cursor)
 		cv.position = p
 		cv.visible = true
+	_update_drag_icons()
 
 func hide_pointer() -> void:
 	for scr in _screens:
 		(scr["cursor"] as CursorView).visible = false
+	_update_drag_icons()
+
+func _on_drag_icon_updated(texture: Texture2D, _width: int, _height: int) -> void:
+	_drag_texture = texture
+	_update_drag_icons()
+
+func _on_drag_icon_removed() -> void:
+	_drag_texture = null
+	_update_drag_icons()
+
+# L'icône suit le pointeur, centrée comme sur l'écran du jeu : visible sur le seul écran où il est.
+func _update_drag_icons() -> void:
+	for scr in _screens:
+		var icon: TextureRect = scr["drag_icon"]
+		var cv: CursorView = scr["cursor"]
+		icon.texture = _drag_texture
+		icon.visible = _drag_texture != null and cv.visible
+		if icon.visible:
+			icon.size = _drag_texture.get_size()
+			icon.position = cv.position - icon.size / 2.0
 
 ## Curseur dessiné sur un écran secondaire : l'image de l'app (point chaud compris),
 ## sinon (fond d'écran, app sans curseur) la flèche du thème Xcursor, comme sur
@@ -944,6 +1168,11 @@ const PresentManager := preload("res://scripts/windows/present_manager.gd")
 var _present_interval_us := PresentManager.screenshare_interval_us()
 
 func _process(_delta: float) -> void:
+	# Une fenêtre flottante ramenée dans la pile du mode focus (Super+F…) quitte l'écran.
+	if focus != null and not _floats.is_empty():
+		for id in _float_order.duplicate():
+			if _in_focus(id):
+				unfloat(id)
 	for scr in _screens:
 		if not scr.get("connected", true):
 			continue
@@ -1035,6 +1264,13 @@ func _private_masks(scr: Dictionary, frame_size: Vector2) -> Array:
 		if id < 0 or not rect.visible or not privacy.is_private(id):
 			continue
 		var r := Rect2(rect.position * k, rect.size * k)
+		out.append(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
+	var floating: Dictionary = scr.get("float_place", {})
+	for fid in floating:
+		if not privacy.is_private(int(fid)):
+			continue
+		var fr: Rect2 = (floating[fid]["bar"] as Rect2).merge(floating[fid]["content"])
+		var r := Rect2(fr.position * k, fr.size * k)
 		out.append(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
 	# Menus d'une fenêtre privée : noircis aussi.
 	var place: Dictionary = scr.get("popup_place", {})

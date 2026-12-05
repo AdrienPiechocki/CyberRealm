@@ -1084,7 +1084,10 @@ func _on_window_mapped(id: int, title: String, app_id: String) -> void:
 	window_menu.on_window_opened(id)
 	# Une nouvelle fenêtre ouverte pendant le mode focus s'ouvre aussi en
 	# focus, par-dessus la/les fenêtre(s) précédente(s).
+	# Ouverte avec le pointeur sur un écran secondaire : elle y apparaît.
 	if focus.is_active():
+		if not focus.is_remote() and secondary_pointer != null and secondary_pointer.open_here(id):
+			return
 		focus.enter_focus(id, true)
 
 func _on_window_texture_updated(id: int, texture: Texture2D, width: int, height: int) -> void:
@@ -1289,7 +1292,9 @@ func _process(delta: float) -> void:
 	# l'icône est décalée de la moitié de l'écart. Sous souris capturée,
 	# get_mouse_position() est figée : le curseur compositeur est alors piloté
 	# par le viseur central (_aim_pos) — l'icône suit donc le réticule.
-	if drag_icon_rect and drag_icon_rect.visible:
+	# Pointeur sur un écran secondaire : l'icône y est dessinée (secondary_screens.gd).
+	if drag_icon_rect and drag_icon_rect.texture != null:
+		drag_icon_rect.visible = secondary_pointer == null or not secondary_pointer.active
 		var sz := drag_icon_size
 		if drag_icon_rect.texture != null:
 			sz = Vector2(drag_icon_rect.texture.get_width(),
@@ -2585,6 +2590,7 @@ func _on_screen_picker_chosen(screen: String, slot: int) -> void:
 	var current: Dictionary = pause_menu.get_secondary_screens()
 	var shown: Array = secondary_screens.get_window_slots(_screen_picker_window)
 	var removing := ScreenConfig.is_assigned_at(current, screen, slot, info, shown)
+	secondary_screens.unfloat(_screen_picker_window) # rangée dans une case (ou retirée)
 	pause_menu.set_secondary_screens(ScreenConfig.assign_window(current, screen, slot, info, shown))
 	_action_message("Window removed from %s" % screen if removing else "Window shown on %s" % screen)
 

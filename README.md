@@ -141,6 +141,13 @@ Watch it in action: https://youtu.be/UHsz4dFMzA0
   rotate overlapping boxes). Changing a screen's orientation turns its boxes
   with it (what was on the left of a screen turned right ends up at the top);
   the thick edge of the preview marks the bottom of the panel.
+- **Drag and drop across screens** — a drag from an app (text, files, tabs)
+  can cross to a secondary screen and back, in Tab mode or focus mode.
+- **Focus stack on the secondary screens** — drag a floating window of the
+  focus stack by its title bar past an edge shared with a secondary screen: it
+  floats there (drag its bar back to return it to the stack, ✕ to close it).
+  A window that opens during focus mode while the mouse is on a secondary
+  screen appears on that screen. Floating windows are not saved in the layouts.
 - **Mouse on the secondary screens** (KMS session) — place the secondary
   screens around the game screen in Pause > Graphics > Display > *Screen
   arrangement* (drag them: a screen always stays stuck to another one, linked to

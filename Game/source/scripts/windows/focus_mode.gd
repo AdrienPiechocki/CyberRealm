@@ -572,6 +572,36 @@ func remove_from_stack(id: int) -> void:
 	else:
 		popups._refresh_popups()
 
+## La fenêtre peut-elle quitter la pile pour un écran secondaire ? Les flottantes seulement.
+func can_send_to_screen(id: int) -> bool:
+	return focus_mode and not remote_focus and focus_stack.has(id) and focus_opened_during.has(id)
+
+## Fenêtre ramenée d'un écran secondaire, bouton gauche toujours enfoncé : elle rentre
+## dans la pile, sa barre sous le pointeur (`screen_pos`, px de l'écran du jeu), et le
+## déplacement continue.
+func take_from_screen(id: int, screen_pos: Vector2) -> void:
+	if not focus_mode or remote_focus:
+		return
+	enter_focus(id)
+	if not focus_stack.has(id) or id == focus_fullscreen_id:
+		return
+	var p: Vector2 = get_viewport().get_final_transform().affine_inverse() * screen_pos
+	var content := _displayed_content_rect(id)
+	_state(id)["ui_offset"] += p - Vector2(content.get_center().x, content.position.y - TitlebarModule.titlebar_h() / 2.0)
+	_refresh_rect_layout(id)
+	mouse_pos = p
+	_left_down = true
+	input._start_window_move(id, p)
+
+## Glisser-déposer revenu d'un écran secondaire, bouton gauche tenu : pas de nouvel appui
+## à envoyer, et la cible sous le pointeur doit recevoir un mouvement.
+func resume_drag(screen_pos: Vector2) -> void:
+	if not focus_mode or remote_focus:
+		return
+	mouse_pos = get_viewport().get_final_transform().affine_inverse() * screen_pos
+	_left_down = true
+	input.resume_held_left()
+
 # Met de côté toute la pile courante sauf `keep` (nouvelle entrée de
 # focus_suspended).
 func _suspend_stack(keep: int) -> void:

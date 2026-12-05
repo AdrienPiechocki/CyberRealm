@@ -45,6 +45,8 @@ var _left_at := Vector2.ZERO  # point de l'écran du jeu d'où le pointeur est p
 ## en relatif à cette fenêtre, et boutons/molette lui reviennent. On en sort quand le jeu relâche le
 ## verrou, ou par Super+Tab / Super+F (retour sur l'écran du jeu).
 var _locked_wid := -1
+## Fenêtre flottante déplacée par sa barre de titre : {wid, offset (ancre - pointeur)}, {} : aucune.
+var _drag: Dictionary = {}
 
 func _process(_delta: float) -> void:
 	if screens == null:
@@ -64,8 +66,10 @@ func _process(_delta: float) -> void:
 		if _locked_wid == -1:
 			_update_hover() # la fenêtre sous le pointeur peut changer sans que la souris bouge
 		return
+	# Une fenêtre de la pile du mode focus tenue par sa barre peut passer, bouton enfoncé.
+	var carried := _focus_drag()
 	if not can_leave.call() or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
-			or Input.get_mouse_button_mask() != 0:
+			or (Input.get_mouse_button_mask() != 0 and carried == -1 and not compositor.is_drag_active()):
 		return
 	var game := Vector2(DisplayServer.screen_get_size(0))
 	var m := Vector2(DisplayServer.mouse_get_position())
@@ -83,7 +87,48 @@ func _process(_delta: float) -> void:
 	var rects: Dictionary = screens.screen_layout()
 	var target = Config.screen_at(rects, probe)
 	if target is String and target != "":
-		_enter(target, probe - (rects[target] as Rect2).position)
+		var p: Vector2 = probe - (rects[target] as Rect2).position
+		if compositor.is_drag_active():
+			enter_with_drag(target, p)
+		elif carried == -1:
+			_enter(target, p)
+		elif focus.can_send_to_screen(carried):
+			carry_to_screen(carried, target, p)
+
+# Fenêtre flottante de la pile en cours de déplacement, -1 : aucune.
+func _focus_drag() -> int:
+	if focus == null or not focus.is_active() or focus.is_remote():
+		return -1
+	var wid = focus.get("window_move_id")
+	return wid if wid is int else -1
+
+## Glisser-déposer commencé sur l'écran du jeu : il continue sur `screen_name`, bouton
+## gauche tenu (le relâchement ira à ce qui est alors sous le pointeur).
+func enter_with_drag(screen_name: String, p: Vector2) -> void:
+	_pressed[BTN_LEFT] = {"drag": true, "window": -1}
+	_enter(screen_name, p)
+
+## La fenêtre `wid`, tenue par sa barre, quitte la pile et suit le pointeur sur `screen_name`.
+func carry_to_screen(wid: int, screen_name: String, p: Vector2) -> void:
+	# D'abord la sortie de la pile : elle redonne souris et clavier à la fenêtre du dessous.
+	focus.remove_from_stack(wid)
+	_enter(screen_name, p)
+	var offset := Vector2(0, -screens.float_bar_height() / 2.0)
+	if screens.float_window(wid, screen_name, p + offset):
+		_drag = {"wid": wid, "offset": offset}
+		_take_keyboard(wid)
+		_update_hover()
+
+## Fenêtre ouverte pendant le mode focus avec le pointeur ici : elle flotte sur cet écran.
+func open_here(wid: int) -> bool:
+	if not active or not screens.float_window(wid, screen):
+		return false
+	_take_keyboard(wid)
+	return true
+
+func _take_keyboard(wid: int) -> void:
+	_keyboard_wid = wid
+	compositor.set_window_keyboard_focus(wid)
 
 func _enter(screen_name: String, p: Vector2) -> void:
 	active = true
@@ -104,8 +149,9 @@ func leave_to_game(game_pos = null) -> void:
 	if not active:
 		return
 	for btn in _pressed.keys():
-		_send_button(_pressed[btn], btn, false)
+		_send_button(_release_target(_pressed[btn]), btn, false)
 	_pressed.clear()
+	_drag = {}
 	_set_hover({})
 	_locked_wid = -1
 	screens.hide_pointer()
@@ -185,33 +231,67 @@ func _move(rel: Vector2) -> void:
 	var g := here.position + pos + rel
 	if not here.has_point(g):
 		var other = Config.screen_at(rects, g)
-		if other is String and other == "" and not _pressed.size():
-			leave_to_game(g - (rects[""] as Rect2).position)
-			return
-		if other is String and other != "" and not _pressed.size():
+		var dragging: bool = compositor.is_drag_active()
+		if other is String and other == "" and (dragging or not _pressed.size()):
+			var game: Rect2 = rects[""]
+			if dragging:
+				_drag_to_game(_inside_game(g, game))
+				return
+			if _drag.is_empty():
+				leave_to_game(g - game.position)
+				return
+			# Fenêtre tenue : elle revient dans la pile, s'il y en a encore une.
+			if focus != null and focus.is_active() and not focus.is_remote():
+				_carry_to_game(_inside_game(g, game))
+				return
+		if other is String and other != "" and (not _pressed.size() or dragging):
 			screen = other
 			here = rects[other]
 		g = g.clamp(here.position, here.end - Vector2.ONE)
 	pos = g - here.position
+	if not _drag.is_empty():
+		screens.move_float(_drag["wid"], screen, pos + (_drag["offset"] as Vector2))
 	_update_hover()
 
+# Point de l'écran du jeu, à l'écart de ses bords (sinon le pointeur repartirait aussitôt).
+static func _inside_game(g: Vector2, game: Rect2) -> Vector2:
+	return g.clamp(game.position + Vector2.ONE * 2.0, game.end - Vector2.ONE * 3.0) - game.position
+
+# Glisser-déposer ramené sur l'écran du jeu : le bouton reste tenu, rien n'est relâché.
+func _drag_to_game(game_pos: Vector2) -> void:
+	_pressed.clear()
+	leave_to_game(game_pos)
+	if focus != null and focus.is_active() and not focus.is_remote():
+		focus.resume_drag(game_pos)
+
+func _carry_to_game(game_pos: Vector2) -> void:
+	var wid: int = _drag["wid"]
+	screens.unfloat(wid)
+	leave_to_game(game_pos)
+	focus.take_from_screen(wid, game_pos)
+
 func _update_hover() -> void:
+	if not _drag.is_empty():
+		_set_hover({})
+		screens.show_pointer(screen, pos, {})
+		return
 	var t: Dictionary = screens.pointer_target(screen, pos)
 	# Bouton enfoncé : la fenêtre (ou le menu) qui l'a reçu garde le pointeur (glisser une sélection…).
-	if not _pressed.is_empty():
+	# Sauf pendant un drag-and-drop : la cible de dépôt est la surface sous le pointeur.
+	if not _pressed.is_empty() and not compositor.is_drag_active() and not _pressed.values()[0].has("drag"):
 		var held: Dictionary = _pressed.values()[0]
 		if not t.is_empty() and _same_surface(t, held):
 			pass
 		else:
 			t = _project(held)
 	_set_hover(t)
-	if not t.is_empty():
+	if not t.is_empty() and not t.has("bar"):
 		var surf: Vector2 = t["surf"]
 		if t.has("popup"):
 			compositor.forward_pointer_motion_popup(t["popup"], surf.x, surf.y)
 		else:
 			compositor.forward_pointer_motion(t["window"], surf.x, surf.y)
-	var cursor: Dictionary = compositor.get_window_cursor(int(t["window"])) if not t.is_empty() else {}
+	var cursor: Dictionary = compositor.get_window_cursor(int(t["window"])) if not t.is_empty() and not t.has("bar") else {}
 	screens.show_pointer(screen, pos, cursor)
 
 # Cible tenue (bouton enfoncé) hors de sa surface : coordonnées prolongées depuis le dernier point connu.
@@ -232,12 +312,29 @@ func _set_hover(t: Dictionary) -> void:
 	var old := _hover
 	_hover = t
 	# Plus rien sous le pointeur : la fenêtre quittée cesse de voir le survol.
-	if not old.is_empty() and t.is_empty():
+	if not old.is_empty() and not old.has("bar") and (t.is_empty() or t.has("bar")):
 		compositor.forward_pointer_leave()
 
 func _button(btn: int, pressed: bool) -> void:
+	if not _drag.is_empty():
+		if btn == BTN_LEFT and not pressed:
+			_drag = {}
+			_update_hover()
+		return
 	if pressed:
 		if _hover.is_empty():
+			return
+		if _hover.has("float"):
+			screens.raise_float(int(_hover["window"]))
+		# Barre de titre d'une fenêtre flottante : fermer ou déplacer, rien pour le client.
+		if _hover.has("bar"):
+			if btn == BTN_LEFT:
+				var bar_wid := int(_hover["window"])
+				if _hover.has("close"):
+					screens.close_float(bar_wid)
+				else:
+					_take_keyboard(bar_wid)
+					_drag = {"wid": bar_wid, "offset": screens.float_anchor(bar_wid) - pos}
 			return
 		_pressed[btn] = _hover.duplicate()
 		var wid := int(_hover["window"])
@@ -252,8 +349,16 @@ func _button(btn: int, pressed: bool) -> void:
 		if _locked_wid == -1 and not _hover.has("popup") and compositor.is_window_pointer_locked(wid):
 			_lock(wid)
 	elif _pressed.has(btn):
-		_send_button(_pressed[btn], btn, false)
+		_send_button(_release_target(_pressed[btn]), btn, false)
 		_pressed.erase(btn)
+
+# Glisser-déposer venu de l'écran du jeu : aucune cible d'appui ici. Le seat route le
+# relâchement vers ce qui a le focus du glisser ; il faut seulement nommer une fenêtre
+# (sans elle, le compositeur le prendrait pour un dépôt de fichiers dans le monde).
+func _release_target(t: Dictionary) -> Dictionary:
+	if not t.has("drag"):
+		return t
+	return _hover if not _hover.is_empty() else {"window": screens.any_window_id()}
 
 func _send_button(t: Dictionary, btn: int, pressed: bool) -> void:
 	if t.has("popup"):
@@ -263,7 +368,7 @@ func _send_button(t: Dictionary, btn: int, pressed: bool) -> void:
 
 # axis 0 : vertical, 1 : horizontal.
 func _axis(axis: int, amount: float) -> void:
-	if _hover.is_empty():
+	if _hover.is_empty() or _hover.has("bar"):
 		return
 	var dx := amount if axis == 1 else 0.0
 	var dy := amount if axis == 0 else 0.0
@@ -299,6 +404,8 @@ func keyboard_window() -> int:
 
 ## Fenêtre fermée : elle ne reçoit plus rien.
 func on_window_unmapped(wid: int) -> void:
+	if int(_drag.get("wid", -1)) == wid:
+		_drag = {}
 	if _keyboard_wid == wid:
 		_keyboard_wid = -1
 	if _locked_wid == wid:
