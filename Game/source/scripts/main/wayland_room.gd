@@ -307,6 +307,12 @@ func get_current_level_label() -> String:
 func is_level_loading() -> bool:
 	return _level_loading_path != ""
 
+## Réglages que le niveau porte sur son Player (profondeur limite) : reportés sur le Player local conservé.
+static func _apply_level_player_settings(level_player: Node, local_player: Node) -> void:
+	if "MaxDepth" in level_player and "MaxDepth" in local_player:
+		local_player.set("MaxDepth", level_player.get("MaxDepth"))
+		local_player.set_meta("level_max_depth", level_player.get("MaxDepth"))
+
 # Remplace le niveau courant par `scene` en réutilisant le Player local, puis
 # le repositionne au transform transmis. `use_scene_player_spawn` : si vrai et
 # qu'aucun spawn n'est transmis, utiliser celui du Player embarqué dans la
@@ -348,6 +354,7 @@ func _swap_level(scene: PackedScene, spawn_pos: Vector3, spawn_rotation: Vector3
 		var new_parent: Node = new_level
 		var idx := -1
 		if scene_player != null:
+			_apply_level_player_settings(scene_player, old_player)
 			new_parent = scene_player.get_parent()
 			idx = scene_player.get_index()
 			new_parent.remove_child(scene_player)

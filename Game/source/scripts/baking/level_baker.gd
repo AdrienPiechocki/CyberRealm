@@ -399,6 +399,9 @@ static func _clone(orig: Node, exclude: Node, cache: Dictionary) -> Node:
 			var ps: Script = c.get_script()
 			if ps != null:
 				ph.set_script(_script_remap.get(ps, ps))
+			# Réglage du niveau porté par son Player (profondeur limite) : le client le reporte sur le sien.
+			if "MaxDepth" in c:
+				ph.set("MaxDepth", c.get_meta("level_max_depth", c.get("MaxDepth")))
 			if c is Node3D:
 				(ph as Node3D).transform = (c as Node3D).transform
 			node.add_child(ph)

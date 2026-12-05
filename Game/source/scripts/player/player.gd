@@ -1,6 +1,10 @@
 extends CharacterBody3D
 
+## Profondeur (sous y = 0) à partir de laquelle le joueur est ramené au spawn. Réglée par le Player de chaque niveau
+## (Morrowind : 1, la mer) : le Player local étant conservé d'un niveau à l'autre, la valeur le suit via la méta
+## LEVEL_DEPTH_META (valeur du niveau, que ses scripts peuvent abaisser temporairement sur MaxDepth).
 @export var MaxDepth := 50
+const LEVEL_DEPTH_META := "level_max_depth"
 @export var StepHeight := 0.5 # hauteur max d'UNE marche
 @export var StepSmoothSpeed := 12.0
 @export var gravity:float = 9.8
@@ -89,6 +93,7 @@ var spawn_rotation: Vector3 = Vector3.ZERO
 var spawn_scale: Vector3 = Vector3.ONE
 
 func _ready():
+	set_meta(LEVEL_DEPTH_META, MaxDepth)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	# Objets de décor physiques : collision (pour les pousser) mais jamais « plateforme » — leur mouvement ne
 	# porte ni ne déplace le joueur.
