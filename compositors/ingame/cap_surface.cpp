@@ -1276,8 +1276,13 @@ bool WlrCompositor::capture_surface_pixels(wlr_surface *surface, Ref<Texture2D> 
 }
 Ref<Image> WlrCompositor::get_window_cpu_image(int window_id) {
     WindowState *ws = find_window(window_id);
-    if (!ws) return Ref<Image>();
-    CaptureCache &cache = ws->capture_cache;
+    return ws ? capture_cache_image(ws->capture_cache) : Ref<Image>();
+}
+Ref<Image> WlrCompositor::get_popup_cpu_image(int popup_id) {
+    PopupState *ps = find_popup(popup_id);
+    return ps ? capture_cache_image(ps->capture_cache) : Ref<Image>();
+}
+Ref<Image> WlrCompositor::capture_cache_image(CaptureCache &cache) {
     // Chemin Vulkan zero-copy : cache.bytes n'est rempli que si un
     // consommateur (LAN, salve du mode focus) a demandé la copie. Pour une
     // capture d'écran ponctuelle on la produit ICI à la demande : le dmabuf

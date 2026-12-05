@@ -1451,6 +1451,8 @@ public:
     // (capture d'écran de fenêtre). Renvoie null si la fenêtre n'a pas
     // encore de contenu capturable (pas de dmabuf mmapé).
     Ref<Image> get_window_cpu_image(int window_id);
+    // Idem pour un popup (partage LAN : menus et infobulles d'une fenêtre partagée).
+    Ref<Image> get_popup_cpu_image(int popup_id);
 
     // Active/désactive la copie CPU synchrone des fenêtres (voir
     // cpu_capture_requested). Appelé par lan_manager selon la présence d'une
@@ -1529,6 +1531,7 @@ public:
     void submit_video_frame(CaptureCache &cache);
     bool gl_readback_rgba(CaptureCache &cache, int w, int h, uint8_t *dst);
     void synchronous_cpu_readback(CaptureCache &cache, int w, int h);
+    Ref<Image> capture_cache_image(CaptureCache &cache);
 
     // Taille de l'output virtuel (viewport Godot) pour le layout des layer
     // surfaces. À appeler par le script dès qu'il connaît sa taille réelle

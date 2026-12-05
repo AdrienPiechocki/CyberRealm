@@ -910,6 +910,7 @@ func _clear_remote_windows(peer_id: int) -> void:
 	_remote_textures.erase(peer_id)
 	_last_applied_version.erase(peer_id)
 	_remote_cursor_state.erase(peer_id)
+	lan.popup_share.forget_peer(peer_id)
 	# Libère les décodeurs vidéo des flux de ce peer.
 	if lan.compositor != null and lan.compositor.has_method("video_decoder_reset"):
 		if lan.video_share._video_configs.has(peer_id):

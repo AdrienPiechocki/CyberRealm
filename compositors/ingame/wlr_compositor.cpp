@@ -197,6 +197,7 @@ void WlrCompositor::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_text_input_state"), &WlrCompositor::get_text_input_state);
     ClassDB::bind_method(D_METHOD("get_explicit_sync_info"), &WlrCompositor::get_explicit_sync_info);
     ClassDB::bind_method(D_METHOD("get_window_cpu_image", "window_id"), &WlrCompositor::get_window_cpu_image);
+    ClassDB::bind_method(D_METHOD("get_popup_cpu_image", "popup_id"), &WlrCompositor::get_popup_cpu_image);
     ClassDB::bind_method(D_METHOD("set_cpu_capture_requested", "requested"), &WlrCompositor::set_cpu_capture_requested);
     ClassDB::bind_method(D_METHOD("start_audio_share"), &WlrCompositor::start_audio_share);
     ClassDB::bind_method(D_METHOD("audio_set_spatial_sink", "on"), &WlrCompositor::audio_set_spatial_sink);

@@ -967,6 +967,7 @@ func _ready() -> void:
 			func() -> bool: return focus.is_active())
 	# Prise de contrôle d'une fenêtre partagée (réseau : scripts/network/lan/remote_control.gd).
 	lan.remote_control.win3d = win3d
+	lan.popup_share.win3d = win3d
 	win3d.owner_gate = lan.remote_control
 	focus.remote_control = lan.remote_control
 	control_request = CanvasLayer.new()

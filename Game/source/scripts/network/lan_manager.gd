@@ -124,6 +124,7 @@ const ChatModule := preload("res://scripts/network/lan/chat.gd")
 const VoiceModule := preload("res://scripts/network/lan/voice.gd")
 const InviteModule := preload("res://scripts/network/lan/invite.gd")
 const RemoteControlModule := preload("res://scripts/network/lan/remote_control.gd")
+const PopupShareModule := preload("res://scripts/network/lan/popup_share.gd")
 const AnnotationsModule := preload("res://scripts/network/lan/annotations.gd")
 var session: SessionModule = null
 var players: PlayersModule = null
@@ -137,6 +138,7 @@ var chat: ChatModule = null
 var voice: VoiceModule = null
 var invite                         # module Invite (code d'invitation, UPnP)
 var remote_control                 # module RemoteControl (prise de contrôle d'une fenêtre partagée)
+var popup_share                    # module PopupShare (popups des fenêtres partagées)
 var annotations                    # module Annotations (dessin sur une fenêtre partagée)
 ## Hôte : héberger « par Internet » (identité DTLS propre, PIN long, UPnP, code d'invitation). Voir invite.gd.
 var invite_mode := false
@@ -193,6 +195,10 @@ func _init() -> void:
 	remote_control.name = "RemoteControl"
 	remote_control.lan = self
 	add_child(remote_control)
+	popup_share = PopupShareModule.new()
+	popup_share.name = "PopupShare"
+	popup_share.lan = self
+	add_child(popup_share)
 	annotations = AnnotationsModule.new()
 	annotations.name = "Annotations"
 	annotations.lan = self
@@ -393,6 +399,7 @@ func _physics_process(delta: float) -> void:
 	video_share._drain_video_packets()
 	video_share._process_video_receiver()
 	window_share._drain_decoded_frames()
+	popup_share._tick(delta)
 
 func _process(_delta: float) -> void:
 	if discovery._responder:
@@ -512,6 +519,7 @@ func _disconnect_session(keep_context := false) -> void:
 		# niveau (options du niveau verrouillées après une déconnexion).
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	_clear_remote_players()
+	popup_share.clear()
 	window_share._clear_all_remote_windows()
 	window_share._last_texture_versions.clear()
 	discovery._stop_responder()
@@ -576,6 +584,7 @@ func _exit_tree() -> void:
 	level_transfer._stop_level_tcp()
 	window_share._stop_encode_thread()
 	window_share._stop_decode_thread()
+	popup_share.clear()
 	# Décodage du niveau encore en vol à la fermeture : aucun chemin (ni le
 	# disconnect, ni la fermeture du peer) n'atteint l'attente de
 	# _disconnect_session ici → sans cette jointure, la destruction de l'objet
