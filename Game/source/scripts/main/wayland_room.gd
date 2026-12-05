@@ -45,6 +45,7 @@ var control_request: CanvasLayer # demande de contrôle d'une fenêtre partagée
 var text_input_osk: Node # clavier virtuel sur les champs de texte, cf. scripts/main/text_input_osk.gd
 var window_audio: Node # son des fenêtres (spatialisé / partagé), cf. scripts/main/window_audio.gd
 var voice_manager: Node # chat vocal, cf. scripts/main/voice_manager.gd
+var context_hints: Control # aide contextuelle sur les raccourcis, cf. scripts/ui/context_hints.gd
 var chat_box: Control # chat textuel et emotes (multijoueur), cf. scripts/ui/chat_box.gd
 var window_layouts: Node # disposition des fenêtres retrouvée, cf. scripts/main/window_layouts.gd
 var capture_privacy: Node # fenêtres noires dans le partage d'écran, cf. scripts/windows/capture_privacy.gd
@@ -58,6 +59,7 @@ var file_share: Node3D # drag & drop de fichiers sur un avatar → rsync LAN
 const LEVEL_BAKER := preload("res://scripts/baking/level_baker.gd")
 const OCCLUSION_BAKER := preload("res://scripts/baking/occlusion_baker.gd")
 const COMMAND_NODE := preload("res://scripts/ipc/command_node.gd")
+const CONTEXT_HINTS := preload("res://scripts/ui/context_hints.gd")
 const FREE_CAM_SCRIPT := preload("res://scripts/player/free_cam.gd")
 
 # Diagnostic rendu (CYBERREALM_RENDER_DEBUG=1) : FPS + draw calls + primitives
@@ -954,6 +956,16 @@ func _ready() -> void:
 	chat_box.bubbles_enabled = Callable(pause_menu, "is_chat_bubbles_enabled")
 	chat_box.typing_changed.connect(func(typing: bool): player.chat_typing = typing)
 	lan.session_state_changed.connect(func(active: bool): radial_menu.social_available = active)
+	# Aide contextuelle sur les raccourcis (option de la page General).
+	context_hints = Control.new()
+	context_hints.name = "ContextHints"
+	context_hints.set_script(CONTEXT_HINTS)
+	context_hints.context_provider = _hint_context
+	context_hints.enabled_provider = Callable(pause_menu, "are_context_hints_enabled")
+	context_hints.label_provider = _hint_label
+	context_hints.layers = layers
+	ui.add_child(context_hints)
+	pause_menu.context_hints_changed.connect(func(_on: bool): context_hints.reset())
 	# Partage de fenêtre : seulement en session (bouton SHARE du menu fenêtres, raccourci share_window, radial).
 	window_menu.set_share_available(lan.is_session_active())
 	lan.session_state_changed.connect(window_menu.set_share_available)
@@ -2173,6 +2185,91 @@ func _determine_radial_context() -> String:
 	if target.has("local") or target.has("remote_peer"):
 		return "window"
 	return "fps"
+
+# ── Aide contextuelle (context_hints.gd) ─────────────────────────
+
+## Situation du joueur pour l'aide ; {} quand rien ne doit s'afficher (menu, saisie, verrouillage…).
+func _hint_context() -> Dictionary:
+	if lan == null or chat_box == null or file_share == null:
+		return {} # _ready pas terminé
+	for menu: Control in [pause_menu, window_menu, radial_menu, capture_selector, screen_picker, tutorial, keyboard]:
+		if menu.visible:
+			return {}
+	if layers.is_locked() or layers.keyboard_busy() or chat_box.is_typing() or file_share.is_modal_open() \
+			or player.input_locked or (secondary_pointer != null and secondary_pointer.active) \
+			or focus.zone_select_active:
+		return {}
+	var session: bool = lan.is_session_active()
+	var ctx := {"session": session, "has_pin": pins.has_pin()}
+	if pins.zooming:
+		ctx["mode"] = "zoom"
+	elif annotations_view.active:
+		ctx["mode"] = "annotate"
+	elif focus.is_active():
+		if focus.in_game():
+			return {} # jeu en plein écran : rien par-dessus
+		ctx["mode"] = "focus"
+		ctx["remote"] = focus.is_remote()
+		ctx["inhibited"] = toplevel_bridge.shortcuts_inhibited()
+	elif player.freecam_active:
+		ctx["mode"] = "freecam"
+	elif win3d.is_moving:
+		ctx["mode"] = "moving"
+	elif win3d.is_resizing:
+		ctx["mode"] = "resizing"
+	elif interact_mode_active:
+		ctx["mode"] = "interact"
+	elif layers.layer_interact_active:
+		ctx["mode"] = "pointer"
+	else:
+		var target := _raycast_window_target(_aim_pos())
+		if target.has("local"):
+			var wid: int = target["local"]
+			ctx.merge({"mode": "window", "shared": win3d.is_window_shared(wid), "private": win3d.is_window_private(wid),
+				"pinned": pins.is_pinned(wid), "grouped": win3d.can_group_grab(wid), "orbiting": win3d.orbit.is_orbiting(wid),
+				"screens": not secondary_screens.get_picker_screens().is_empty()})
+		elif target.has("remote_peer"):
+			ctx.merge({"mode": "remote_window",
+				"shared": lan.is_remote_window_shared(target["remote_peer"], target["remote_wid"]),
+				"pinned": pins.is_pinned_remote(target["remote_peer"], target["remote_wid"])})
+		elif player.fly_active:
+			ctx["mode"] = "fly"
+		else:
+			ctx.merge({"mode": "explore", "has_windows": not win3d.quads.is_empty(), "custom": _hint_custom_binds()})
+	return ctx
+
+## Bind d'une action, clavier/souris ou manette, tel qu'affiché dans l'aide ("" = aucun).
+func _hint_label(action: String, pad: bool) -> String:
+	if not InputMap.has_action(action):
+		return ""
+	var keys: Node = pause_menu.page_keybinds
+	if pad:
+		var t: String = keys._gamepad_binding_text(action)
+		return "" if t == "None" else t
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventKey:
+			var kev: InputEventKey = ev.duplicate()
+			if kev.keycode == KEY_NONE:
+				var kl: Dictionary = pause_menu.get_keyboard_layout()
+				kev.keycode = CONTEXT_HINTS.logical_key(kev.physical_keycode, DisplayServer.get_name(),
+					String(kl.get("layout", "")), String(kl.get("variant", "")))
+			kev.physical_keycode = KEY_NONE
+			return keys._kb_event_text(kev)
+		if ev is InputEventMouseButton:
+			return keys._kb_event_text(ev)
+	return ""
+
+## Les premiers raccourcis personnalisés (lancement d'applications), pour l'aide de départ.
+func _hint_custom_binds() -> Array:
+	var out := []
+	for bind in pause_menu.get_custom_binds():
+		if not bind is Dictionary or String(bind.get("command", "")) == "":
+			continue
+		var parts: PackedStringArray = String(pause_menu.page_keybinds._custom_bind_text(bind)).split(" → ")
+		out.append([parts[0], "Run " + String(bind["command"]).left(40)])
+		if out.size() == 3:
+			break
+	return out
 
 # ── Prise de contrôle d'une fenêtre partagée (lot J) ──────────────────
 
