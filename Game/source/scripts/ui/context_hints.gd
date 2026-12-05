@@ -2,13 +2,9 @@ extends Control
 ## Aide contextuelle pour débuter : un encart en bas à droite dit quels raccourcis servent MAINTENANT (fenêtre visée,
 ## déplacement, mode focus, vol…), avec les binds réellement configurés, clavier/souris ou manette selon le dernier
 ## périphérique utilisé. Désactivable (menu pause → General, réglage « context_hints »).
-##
-## Une aide liée à ce que le joueur vise reste affichée ; les autres s'effacent après quelques secondes et ne
-## reviennent qu'après REPEAT_DELAY, pour ne pas couvrir l'écran en permanence.
+## L'encart reste affiché tant que la situation dure.
 ## Nœud enfant du CanvasLayer UI du joueur (donc masqué par toggle_ui), créé par wayland_room.
 
-const SHOW_TIME := 12.0       # s : durée d'une aide non persistante
-const REPEAT_DELAY := 180.0   # s : délai avant de la remontrer
 const POLL := 0.15            # s : cadence de lecture du contexte (raycast)
 const SETTLE := 0.3           # s : le viseur qui balaie une fenêtre n'ouvre pas l'encart
 const FADE := 0.25
@@ -33,9 +29,6 @@ var _poll := 0.0
 var _candidate := ""
 var _candidate_time := 0.0
 var _shown_id := ""
-var _shown_time := 0.0
-var _expired := {}                  # id -> instant (s) où l'aide s'est effacée d'elle-même
-var _clock := 0.0
 var _hint := {}
 var _content := ""
 
@@ -84,7 +77,6 @@ static func pad_after(pad: bool, event: InputEvent) -> bool:
 	return pad
 
 func _process(delta: float) -> void:
-	_clock += delta
 	_poll -= delta
 	if _poll <= 0.0:
 		_poll = POLL
@@ -101,7 +93,7 @@ func _refresh() -> void:
 	if (not enabled_provider.is_valid() or bool(enabled_provider.call())) and context_provider.is_valid():
 		ctx = context_provider.call()
 	if ctx.is_empty():
-		# Menu ouvert, saisie, option décochée… : disparition immédiate, sans consommer la durée d'affichage.
+		# Menu ouvert, saisie, option décochée… : disparition immédiate.
 		_hint = {}
 		_candidate = ""
 		_shown_id = ""
@@ -125,32 +117,11 @@ func advance(delta: float) -> void:
 	_candidate_time += delta
 	if _candidate_time < SETTLE:
 		return
-	if _shown_id != _candidate:
-		_shown_id = _candidate
-		_shown_time = 0.0
+	_shown_id = _candidate
 	_render()
-	if bool(_hint.get("persistent", false)):
-		return
-	if _expired.has(_shown_id):
-		if _clock - float(_expired[_shown_id]) < REPEAT_DELAY:
-			return
-		_expired.erase(_shown_id)
-		_shown_time = 0.0
-	_shown_time += delta
-	if _shown_time >= SHOW_TIME:
-		_expired[_shown_id] = _clock
 
 func is_showing() -> bool:
-	if _shown_id == "" or _shown_id != _candidate or (_hint.get("rows", []) as Array).is_empty():
-		return false
-	return bool(_hint.get("persistent", false)) or not _expired.has(_shown_id) \
-		or _clock - float(_expired[_shown_id]) >= REPEAT_DELAY
-
-## L'aide désactivée puis réactivée repart de zéro.
-func reset() -> void:
-	_expired.clear()
-	_shown_id = ""
-	_candidate = ""
+	return _shown_id != "" and _shown_id == _candidate and not (_hint.get("rows", []) as Array).is_empty()
 
 # ── Contenu ─────────────────────────────────────────────────────────
 
@@ -158,7 +129,7 @@ func reset() -> void:
 ## "annotate", "freecam", "fly", "zoom"), pad, et selon le mode : session, shared, private, pinned, has_pin,
 ## has_windows, grouped, orbiting, screens, remote, inhibited, custom (lignes [touche, texte]).
 ## label : (action, pad) -> String. Une ligne dont aucune action n'a de bind est omise.
-## Renvoie {id, title, persistent, rows: [[touches, texte]]}.
+## Renvoie {id, title, rows: [[touches, texte]]}.
 static func hints_for(ctx: Dictionary, label: Callable) -> Dictionary:
 	var mode := String(ctx.get("mode", "explore"))
 	var pad := bool(ctx.get("pad", false))
@@ -179,11 +150,9 @@ static func hints_for(ctx: Dictionary, label: Callable) -> Dictionary:
 		else:
 			add.call(["forward", "left", "back", "right"], text)
 	var title := ""
-	var persistent := false
 	match mode:
 		"window":
 			title = "Window"
-			persistent = true
 			add.call("left_click", "Click in the app (drag an edge to resize)")
 			add.call("interact_mode", "Type in this window")
 			add.call("focus_window", "Show it full screen")
@@ -191,7 +160,7 @@ static func hints_for(ctx: Dictionary, label: Callable) -> Dictionary:
 			if ctx.get("grouped", false):
 				add.call("grab_group", "Hold to move the whole group")
 			add.call("pin_window", "Unpin" if ctx.get("pinned", false) else "Pin it as picture-in-picture")
-			add.call("hide_window", "Hide / show")
+			add.call("hide_window", "Hide")
 			add.call("orbit_window", "Stop following me" if ctx.get("orbiting", false) else "Make it follow me")
 			if session:
 				add.call("share_window", "Stop sharing" if ctx.get("shared", false) else "Share with other players")
@@ -204,7 +173,6 @@ static func hints_for(ctx: Dictionary, label: Callable) -> Dictionary:
 				add.call("radial_menu", "All window actions")
 		"remote_window":
 			title = "Another player's window"
-			persistent = true
 			if ctx.get("shared", false):
 				add.call("focus_window", "Watch it full screen")
 				add.call("pin_window", "Unpin" if ctx.get("pinned", false) else "Pin it as picture-in-picture")
@@ -217,14 +185,12 @@ static func hints_for(ctx: Dictionary, label: Callable) -> Dictionary:
 				rows.append(["—", "Ask them to share it"])
 		"moving":
 			title = "Moving a window"
-			persistent = true
 			add.call(["scroll_up", "scroll_down"], "Push away / pull closer (rotate when snapped)")
 			add.call("grab", "Release to drop it")
 			if pad:
 				add.call("radial_menu", "Drop it from the menu")
 		"resizing":
 			title = "Resizing a window"
-			persistent = true
 			add.call("left_click", "Release to finish")
 		"focus":
 			title = "Focus mode"
@@ -258,7 +224,6 @@ static func hints_for(ctx: Dictionary, label: Callable) -> Dictionary:
 			add.call("annotate", "Stop drawing")
 		"zoom":
 			title = "Picture-in-picture zoom"
-			persistent = true
 			add.call(["scroll_up", "scroll_down"], "Zoom in / out")
 			add.call("pin_zoom", "Leave zoom")
 		"freecam":
@@ -291,7 +256,7 @@ static func hints_for(ctx: Dictionary, label: Callable) -> Dictionary:
 			add.call("screenshot", "Screenshot")
 			add.call("pause_menu", "Settings, keybinds and tutorial")
 	# L'aide change avec le périphérique, mais l'identifiant reste celui de la situation.
-	return {"id": mode, "title": title, "persistent": persistent, "rows": rows}
+	return {"id": mode, "title": title, "rows": rows}
 
 ## Lettre à afficher pour un bind clavier : la disposition de l'utilisateur, pas la position QWERTY.
 static func logical_key(physical: int, display_name: String, layout: String, variant: String) -> int:

@@ -965,7 +965,6 @@ func _ready() -> void:
 	context_hints.label_provider = _hint_label
 	context_hints.layers = layers
 	ui.add_child(context_hints)
-	pause_menu.context_hints_changed.connect(func(_on: bool): context_hints.reset())
 	# Partage de fenêtre : seulement en session (bouton SHARE du menu fenêtres, raccourci share_window, radial).
 	window_menu.set_share_available(lan.is_session_active())
 	lan.session_state_changed.connect(window_menu.set_share_available)
@@ -2250,25 +2249,31 @@ func _hint_label(action: String, pad: bool) -> String:
 		if ev is InputEventKey:
 			var kev: InputEventKey = ev.duplicate()
 			if kev.keycode == KEY_NONE:
-				var kl: Dictionary = pause_menu.get_keyboard_layout()
-				kev.keycode = CONTEXT_HINTS.logical_key(kev.physical_keycode, DisplayServer.get_name(),
-					String(kl.get("layout", "")), String(kl.get("variant", "")))
+				kev.keycode = _hint_logical_key(kev.physical_keycode)
 			kev.physical_keycode = KEY_NONE
 			return keys._kb_event_text(kev)
 		if ev is InputEventMouseButton:
 			return keys._kb_event_text(ev)
 	return ""
 
-## Les premiers raccourcis personnalisés (lancement d'applications), pour l'aide de départ.
+## Lettre de la disposition de l'utilisateur pour une touche physique.
+func _hint_logical_key(physical: int) -> int:
+	var kl: Dictionary = pause_menu.get_keyboard_layout()
+	return CONTEXT_HINTS.logical_key(physical, DisplayServer.get_name(),
+		String(kl.get("layout", "")), String(kl.get("variant", "")))
+
+## Les raccourcis personnalisés (lancement d'applications), pour l'aide de départ.
 func _hint_custom_binds() -> Array:
 	var out := []
 	for bind in pause_menu.get_custom_binds():
 		if not bind is Dictionary or String(bind.get("command", "")) == "":
 			continue
-		var parts: PackedStringArray = String(pause_menu.page_keybinds._custom_bind_text(bind)).split(" → ")
-		out.append([parts[0], "Run " + String(bind["command"]).left(40)])
-		if out.size() == 3:
-			break
+		var shown: Dictionary = bind.duplicate()
+		if shown.get("type", "") != "mouse":
+			# Enregistré en position physique (cf. _try_custom_bind) ; JSON relit les nombres en float.
+			shown["code"] = _hint_logical_key(int(shown.get("code", 0)))
+		var text := String(pause_menu.page_keybinds._custom_bind_text(shown))
+		out.append([text.get_slice(" → ", 0), "Run " + String(bind["command"]).left(40)])
 	return out
 
 # ── Prise de contrôle d'une fenêtre partagée (lot J) ──────────────────

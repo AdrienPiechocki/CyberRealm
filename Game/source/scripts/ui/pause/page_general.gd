@@ -111,7 +111,6 @@ func _show_general() -> void:
 	hints_check.toggled.connect(func(on: bool):
 		menu._settings["context_hints"] = on
 		menu._save_settings()
-		menu.context_hints_changed.emit(on)
 	)
 
 	# Confirmations des actions dans le chat (« Fly mode on », « Window pinned »…) :
