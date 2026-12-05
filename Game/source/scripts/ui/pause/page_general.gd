@@ -102,14 +102,14 @@ func _show_general() -> void:
 
 	# Encart d'aide sur les raccourcis du moment (context_hints.gd).
 	var hints_check := CheckButton.new()
-	hints_check.text = "Contextual shortcut hints (help for new players)"
-	hints_check.button_pressed = menu.are_context_hints_enabled()
+	hints_check.text = "Disable contextual hints"
+	hints_check.button_pressed = not menu.are_context_hints_enabled()
 	hints_check.custom_minimum_size = Vector2(0, 36)
 	hints_check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hints_check.add_theme_font_size_override("font_size", 14)
 	menu.container.add_child(hints_check)
 	hints_check.toggled.connect(func(on: bool):
-		menu._settings["context_hints"] = on
+		menu._settings["context_hints"] = not on
 		menu._save_settings()
 	)
 
