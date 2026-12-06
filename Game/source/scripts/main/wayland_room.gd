@@ -2492,7 +2492,7 @@ func _cleanup_stale_capture_files() -> void:
 	var rt := OS.get_environment("XDG_RUNTIME_DIR")
 	if rt.is_empty():
 		return
-	for name: String in ["cyberrealm-capture-pending", "cyberrealm-capture-choice"]:
+	for name: String in ["cyberrealm-capture-pending", "cyberrealm-capture-choice", "cyberrealm-capture-auto"]:
 		var path := rt + "/" + name
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
@@ -2510,7 +2510,30 @@ func _poll_capture_pending() -> void:
 			_selector_waiting = false
 		return
 	if FileAccess.file_exists(pending) and not capture_selector.visible:
+		# Cible fournie d'avance par une application (Ludodex, enregistrement de la
+		# fenêtre de son jeu) : on répond à sa place, sans ouvrir le sélecteur.
+		var auto := _take_capture_auto(rt)
+		if not auto.is_empty():
+			_write_capture_choice(auto)
+			_selector_waiting = true
+			return
 		capture_selector.open_selector()
+
+const CAPTURE_AUTO_MAX_AGE := 30 # s : au-delà, demande abandonnée (périmée)
+
+# Consomme $XDG_RUNTIME_DIR/cyberrealm-capture-auto : une ligne, app_id ou titre
+# de la fenêtre à capturer (même format que le choix du sélecteur). Fichier
+# supprimé dans tous les cas ; "" s'il est absent, vide ou trop ancien.
+func _take_capture_auto(rt: String) -> String:
+	var path := rt + "/cyberrealm-capture-auto"
+	if not FileAccess.file_exists(path):
+		return ""
+	var age := Time.get_unix_time_from_system() - FileAccess.get_modified_time(path)
+	var choice := FileAccess.get_file_as_string(path).strip_edges()
+	DirAccess.remove_absolute(path)
+	if age > CAPTURE_AUTO_MAX_AGE or choice == "cancel":
+		return ""
+	return choice
 
 # Fichiers de transfert LAN écrits dans user:// par LevelBaker/lan_manager :
 # lan_bake.scn (hôte, niveau baké), lan_level.scn (client, niveau reçu),
