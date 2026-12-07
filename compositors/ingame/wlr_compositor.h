@@ -1140,7 +1140,8 @@ private:
     // Mode focus : les fenêtres y sont affichées en overlay à leur taille
     // propre. Une fenêtre qui s'ouvre (ou se met) maximisée prendrait la
     // taille du viewport et serait réduite à l'affichage : tant que ce
-    // drapeau est levé, la demande de maximize du client est refusée.
+    // drapeau est levé, la demande de maximize du client est refusée, et
+    // celle de dé-maximiser aussi (bouton maximiser/restaurer CSD inactif).
     void set_deny_maximize(bool deny);
     // Thème Xcursor ("" = thème « default » du système) et taille du curseur
     // des fenêtres ; exporté aussi (XCURSOR_THEME/SIZE) aux applications

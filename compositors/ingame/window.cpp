@@ -389,8 +389,14 @@ void WlrCompositor::on_request_maximize(wl_listener *listener, void *data) {
         mh = (int)vr.size.y;
     }
 
-    // Mode focus : refus (le configure répond « non maximisé »).
-    bool maximized = toplevel->requested.maximized && !ws->owner->deny_maximize;
+    // Mode focus : le bouton maximiser/restaurer du client (CSD) ne fait
+    // rien, dans un sens comme dans l'autre. Le configure renvoie l'état et
+    // la taille déjà programmés (taille imposée par le focus incluse).
+    if (ws->owner->deny_maximize) {
+        wlr_xdg_surface_schedule_configure(toplevel->base);
+        return;
+    }
+    bool maximized = toplevel->requested.maximized;
     wlr_xdg_toplevel_set_maximized(toplevel, maximized);
     if (maximized) {
         wlr_xdg_toplevel_set_size(toplevel, mw, mh);
