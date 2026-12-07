@@ -164,6 +164,8 @@ void WlrCompositor::_bind_methods() {
     ClassDB::bind_method(D_METHOD("shutdown_apps"), &WlrCompositor::shutdown_apps);
     ClassDB::bind_method(D_METHOD("set_window_size", "window_id", "width", "height"), &WlrCompositor::set_window_size);
     ClassDB::bind_method(D_METHOD("set_window_fullscreen", "window_id", "fullscreen"), &WlrCompositor::set_window_fullscreen);
+    ClassDB::bind_method(D_METHOD("set_window_maximized", "window_id", "maximized"), &WlrCompositor::set_window_maximized);
+    ClassDB::bind_method(D_METHOD("is_window_maximized", "window_id"), &WlrCompositor::is_window_maximized);
     ClassDB::bind_method(D_METHOD("is_window_fullscreen_requested", "window_id"), &WlrCompositor::is_window_fullscreen_requested);
     ClassDB::bind_method(D_METHOD("set_deny_maximize", "deny"), &WlrCompositor::set_deny_maximize);
     ClassDB::bind_method(D_METHOD("set_cursor_theme", "theme", "size"), &WlrCompositor::set_cursor_theme);

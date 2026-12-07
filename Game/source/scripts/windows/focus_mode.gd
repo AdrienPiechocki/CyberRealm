@@ -320,6 +320,12 @@ func _maximize_window(id: int) -> void:
 	if focus_opened_during.has(id):
 		return
 	var px := _screen_pixel_size()
+	# État xdg « maximisé » en plus de la taille (coins, bouton restaurer… du client). Celui d'avant le
+	# focus est gardé : une fenêtre déjà maximisée en 3D le reste à la sortie.
+	var st := _state(id)
+	if not st.has("was_maximized"):
+		st["was_maximized"] = compositor.is_window_maximized(id)
+	compositor.set_window_maximized(id, true)
 	compositor.set_window_size(id, px.x, px.y)
 	focus_maximized[id] = true
 
@@ -397,6 +403,8 @@ func _restore_window_size(id: int) -> void:
 ## réelle (surface 1x1 ou minuscule) : on la remettrait minuscule. Une taille aberrante est remplacée par une
 ## taille de fenêtre normale (OPENED_DURING_FIT_RATIO de l'écran).
 func _set_original_size(id: int) -> void:
+	if not _state(id).get("was_maximized", false):
+		compositor.set_window_maximized(id, false)
 	var orig: Vector2 = _state(id)["original_size"]
 	if orig.x < MIN_RESTORE_SIZE or orig.y < MIN_RESTORE_SIZE:
 		var px := Vector2(_screen_pixel_size())

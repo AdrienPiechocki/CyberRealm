@@ -1136,6 +1136,8 @@ private:
 
     void set_window_size(int window_id, int width, int height);
     void set_window_fullscreen(int window_id, bool fullscreen);
+    void set_window_maximized(int window_id, bool maximized);
+    bool is_window_maximized(int window_id);
     bool is_window_fullscreen_requested(int window_id);
     // Mode focus : les fenêtres y sont affichées en overlay à leur taille
     // propre. Une fenêtre qui s'ouvre (ou se met) maximisée prendrait la

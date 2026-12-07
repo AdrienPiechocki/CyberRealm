@@ -99,6 +99,13 @@ func set_window_pointer(_window_id: int, _hotspot_x: float, _hotspot_y: float, _
 func set_window_size(id: int, w: int, h: int) -> void:
 	size_calls.append([id, w, h])
 
+## État xdg « maximisé » par fenêtre (set_window_maximized).
+var maximized: Dictionary = {}
+func set_window_maximized(id: int, v: bool) -> void:
+	maximized[id] = v
+func is_window_maximized(id: int) -> bool:
+	return maximized.get(id, false)
+
 func shutdown_apps() -> void:
 	pass
 

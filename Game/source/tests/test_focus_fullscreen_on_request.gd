@@ -726,3 +726,26 @@ func test_fenetre_amenee_retrouve_sa_place() -> Variant:
 		"la nouvelle fenêtre est empilée devant la première")
 	_teardown()
 	return r
+
+## Entrée en focus : la fenêtre est maximisée (état xdg, pas seulement la taille) ; à la sortie elle ne l'est plus,
+## sauf si elle l'était déjà avant.
+func test_entree_maximise_sortie_restaure() -> Variant:
+	if _setup() != true: return "setup"
+	var a := 81
+	var b := 82
+	for id in [a, b]:
+		winstub.ensure_quad(id, "W%d" % id, "app", Vector2(800, 600))
+	focus.enter_focus(a)
+	var r = Runner.assert_eq(comp.maximized.get(a), true, "maximisée à l'entrée")
+	if _fail(r): _teardown(); return r
+	focus.exit_focus()
+	await get_tree().process_frame
+	r = Runner.assert_eq(comp.maximized.get(a), false, "plus maximisée à la sortie")
+	if _fail(r): _teardown(); return r
+	comp.maximized[b] = true
+	focus.enter_focus(b)
+	focus.exit_focus()
+	await get_tree().process_frame
+	r = Runner.assert_eq(comp.maximized.get(b), true, "déjà maximisée avant : le reste")
+	_teardown()
+	return r

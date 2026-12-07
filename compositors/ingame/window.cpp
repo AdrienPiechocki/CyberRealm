@@ -720,6 +720,20 @@ void WlrCompositor::set_window_size(int window_id, int width, int height) {
     wlr_xdg_toplevel_set_size(ws->toplevel, width, height);
     wlr_xdg_surface_schedule_configure(ws->toplevel->base);
 }
+// État xdg « maximisé » imposé par le jeu (mode focus) ; la taille est donnée à
+// part par set_window_size. Pas soumis à deny_maximize, qui ne filtre que les
+// demandes du client.
+void WlrCompositor::set_window_maximized(int window_id, bool maximized) {
+    WindowState *ws = find_window(window_id);
+    if (!ws || !ws->toplevel || !ws->toplevel->base->initialized) return;
+    wlr_xdg_toplevel_set_maximized(ws->toplevel, maximized);
+    wlr_xdg_surface_schedule_configure(ws->toplevel->base);
+}
+bool WlrCompositor::is_window_maximized(int window_id) {
+    WindowState *ws = find_window(window_id);
+    if (!ws || !ws->toplevel) return false;
+    return ws->toplevel->scheduled.maximized;
+}
 void WlrCompositor::set_window_fullscreen(int window_id, bool fullscreen) {
     WindowState *ws = find_window(window_id);
     if (!ws || !ws->toplevel) return;
