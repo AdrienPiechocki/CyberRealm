@@ -20,6 +20,12 @@ extends Node
 ## lui est capturée comme en mode focus (voir _locked_wid).
 
 const Config := preload("res://scripts/secondary_screen_config.gd")
+const StickCursor := preload("res://scripts/input/stick_cursor.gd")
+## Curseur au stick : vitesse (px/s, comme le mode focus) et répétition de la molette tenue (gâchettes hautes).
+const STICK_SPEED := 700.0
+const STICK_SCROLL_REPEAT := 0.08
+## Actions manette rejouées comme des boutons de souris sur l'écran secondaire.
+const JOY_CLICK_ACTIONS := {"left_click": BTN_LEFT, "right_click": BTN_RIGHT, "middle_click": BTN_MIDDLE}
 const BTN_LEFT := 0x110
 const BTN_RIGHT := 0x111
 const BTN_MIDDLE := 0x112
@@ -29,6 +35,7 @@ var screens: Object = null    # secondary_screens.gd
 var compositor: Object = null
 var focus: Object = null      # focus_mode.gd : clavier (touches mortes, AZERTY) et retour du clavier en sortie
 var player: Object = null
+var layers: Object = null     # layer_surfaces.gd : position du curseur au stick du mode Tab
 ## Callable() -> bool : le pointeur peut-il quitter l'écran du jeu (aucun menu ouvert, pas verrouillé…).
 var can_leave: Callable
 
@@ -47,8 +54,11 @@ var _left_at := Vector2.ZERO  # point de l'écran du jeu d'où le pointeur est p
 var _locked_wid := -1
 ## Fenêtre flottante déplacée par sa barre de titre : {wid, offset (ancre - pointeur)}, {} : aucune.
 var _drag: Dictionary = {}
+## Molette tenue à la manette : 0 aucune, -1 haut, 1 bas ; délai avant le prochain cran.
+var _joy_scroll := 0
+var _joy_scroll_wait := 0.0
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if screens == null:
 		return
 	if active:
@@ -64,6 +74,9 @@ func _process(_delta: float) -> void:
 		if _locked_wid != -1 and not compositor.is_window_pointer_locked(_locked_wid):
 			_unlock()
 		if _locked_wid == -1:
+			_process_stick(delta)
+			if not active:
+				return # revenu sur l'écran du jeu au stick : le pointeur y est déjà masqué
 			_update_hover() # la fenêtre sous le pointeur peut changer sans que la souris bouge
 		return
 	# Une fenêtre de la pile du mode focus tenue par sa barre peut passer, bouton enfoncé.
@@ -162,6 +175,7 @@ func leave_to_game(game_pos = null) -> void:
 		_send_button(_release_target(_pressed[btn]), btn, false)
 	_pressed.clear()
 	_drag = {}
+	_joy_scroll = 0
 	_set_hover({})
 	_locked_wid = -1
 	screens.hide_pointer()
@@ -169,7 +183,15 @@ func leave_to_game(game_pos = null) -> void:
 	Input.mouse_mode = _prev_mouse_mode
 	if game_pos is Vector2:
 		var game := Vector2(DisplayServer.screen_get_size(0))
-		Input.warp_mouse(game_pos.clamp(Vector2.ZERO, game - Vector2.ONE))
+		var at: Vector2 = game_pos.clamp(Vector2.ZERO, game - Vector2.ONE)
+		Input.warp_mouse(at)
+		# Le warp n'émet pas de mouvement : le curseur au stick (mode focus, mode Tab) repartirait de
+		# son ancienne position.
+		var vp_pos: Vector2 = get_viewport().get_final_transform().affine_inverse() * at
+		if focus != null:
+			focus.set("mouse_pos", vp_pos)
+		if layers != null:
+			layers.set("_cursor_pos", vp_pos)
 	if player != null:
 		player.secondary_pointer_active = false
 	# Le clavier revient à la fenêtre du mode focus (sinon il resterait à celle de l'écran secondaire).
@@ -186,6 +208,8 @@ func handle_input(event: InputEvent) -> bool:
 	if not active:
 		_adopt_overflow(event)
 		return false
+	if _joy_button(event):
+		return true
 	if event is InputEventMouseMotion:
 		var rel := (event as InputEventMouseMotion).relative
 		if _locked_wid != -1:
@@ -231,6 +255,43 @@ func handle_input(event: InputEvent) -> bool:
 		focus.input.forward_key_to_client(key)
 		return true
 	return event is InputEventMouse
+
+# Manette en souris : le stick gauche déplace le pointeur (et le ramène sur l'écran du jeu par
+# les bords, comme la souris) ; la molette tenue se répète.
+func _process_stick(delta: float) -> void:
+	var v := StickCursor.vector()
+	if v != Vector2.ZERO:
+		_move(v * v.length() * STICK_SPEED * delta)
+		if not active:
+			return
+	if _joy_scroll != 0:
+		_joy_scroll_wait -= delta
+		if _joy_scroll_wait <= 0.0:
+			_joy_scroll_wait = STICK_SCROLL_REPEAT
+			_axis(0, _joy_scroll * WHEEL_STEP)
+
+# Bouton de manette lié à un clic ou à la molette : rejoué ici. true s'il est consommé.
+func _joy_button(event: InputEvent) -> bool:
+	if not (event is InputEventJoypadButton or event is InputEventJoypadMotion) or _locked_wid != -1:
+		return false
+	for action: String in JOY_CLICK_ACTIONS:
+		if InputMap.event_is_action(event, action, true):
+			if event.is_action_pressed(action, false, true):
+				_button(JOY_CLICK_ACTIONS[action], true)
+			elif event.is_action_released(action, true):
+				_button(JOY_CLICK_ACTIONS[action], false)
+			return true
+	for action: String in ["scroll_up", "scroll_down"]:
+		if InputMap.event_is_action(event, action, true):
+			var dir := -1 if action == "scroll_up" else 1
+			if event.is_action_pressed(action, false, true):
+				_joy_scroll = dir
+				_joy_scroll_wait = STICK_SCROLL_REPEAT
+				_axis(0, dir * WHEEL_STEP)
+			elif event.is_action_released(action, true) and _joy_scroll == dir:
+				_joy_scroll = 0
+			return true
+	return false
 
 # Clic sur l'écran du jeu dans la partie qui y déborde d'une fenêtre flottante : elle
 # rentre dans la pile à la même place, avant que le mode focus ne lise le clic.
@@ -299,6 +360,8 @@ func _carry_to_game(game_pos: Vector2) -> void:
 	focus.take_from_screen(wid, game_pos, anchor)
 
 func _update_hover() -> void:
+	if not active:
+		return # pointeur revenu sur l'écran du jeu : rien à réafficher ici
 	if not _drag.is_empty():
 		_set_hover({})
 		screens.show_pointer(screen, pos, {})

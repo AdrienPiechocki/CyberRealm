@@ -6,6 +6,7 @@ extends Node
 ## (`fm`), l'état propre au module vit ici.
 
 const FocusMode := preload("res://scripts/windows/focus_mode.gd")
+const StickCursor := preload("res://scripts/input/stick_cursor.gd")
 var fm: FocusMode = null
 
 var window_move_last_pos := Vector2.ZERO
@@ -252,11 +253,10 @@ func _hide_cursor_overlay() -> void:
 ## comme le pointeur d'invité) à la place du curseur de la fenêtre — qui ne suivrait plus, et n'existe pas
 ## en focus distant (souris masquée).
 func handle_annotation_pointer(delta: float) -> void:
-	var v := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)).limit_length(1.0)
+	var v := StickCursor.vector()
 	if v != Vector2.ZERO:
 		fm.mouse_pos += v * v.length() * fm.SPEED * delta
-		var vs := get_viewport().get_visible_rect().size
-		fm.mouse_pos = fm.mouse_pos.clamp(Vector2.ONE, vs - Vector2.ONE)
+		fm.mouse_pos = StickCursor.clamp_to_view(fm.mouse_pos, get_viewport().get_visible_rect().size)
 		get_viewport().warp_mouse(fm.mouse_pos)
 	if fm._hw_cursor_key != 0:
 		Input.set_custom_mouse_cursor(null)
@@ -328,11 +328,10 @@ func handle_focus_input(delta: float) -> void:
 	# Stick gauche = curseur : désactivé en jeu (souris capturée ou manette ouverte).
 	var v := Vector2.ZERO
 	if not _gamepad_binds_disabled():
-		v = Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)).limit_length(1.0)
+		v = StickCursor.vector()
 	if v != Vector2.ZERO and not fm.virtual_keyboard.visible:
 		fm.mouse_pos += v * v.length() * fm.SPEED * delta
-		var vs := get_viewport().get_visible_rect().size
-		fm.mouse_pos = fm.mouse_pos.clamp(Vector2.ONE, vs - Vector2.ONE)
+		fm.mouse_pos = StickCursor.clamp_to_view(fm.mouse_pos, get_viewport().get_visible_rect().size)
 		get_viewport().warp_mouse(fm.mouse_pos)
 	
 	# Déplacement de fenêtre en cours : le compositeur absorbe TOUS les

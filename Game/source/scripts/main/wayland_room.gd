@@ -592,6 +592,7 @@ func _ready() -> void:
 	secondary_pointer.compositor = compositor
 	secondary_pointer.focus = focus
 	secondary_pointer.player = player
+	secondary_pointer.layers = layers
 	secondary_pointer.can_leave = _pointer_can_leave
 	secondary_pointer.process_mode = Node.PROCESS_MODE_ALWAYS
 	# Dernier enfant de la racine : son _input passe AVANT celui des menus du jeu (GameMenu remet la souris

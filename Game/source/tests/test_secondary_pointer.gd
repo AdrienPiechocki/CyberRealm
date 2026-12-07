@@ -291,3 +291,44 @@ func test_super_f_quitte_le_focus() -> Variant:
 	p.leave_to_game()
 	p.queue_free()
 	return r
+
+# Premier événement manette lié à `action` dans l'InputMap du projet, null s'il n'y en a pas.
+func _joy_event(action: String, pressed: bool) -> InputEvent:
+	for e in InputMap.action_get_events(action):
+		if e is InputEventJoypadButton:
+			var b := (e as InputEventJoypadButton).duplicate() as InputEventJoypadButton
+			b.pressed = pressed
+			return b
+	return null
+
+## Manette en souris : les boutons liés aux clics et à la molette agissent sur l'écran secondaire.
+func test_clic_et_molette_a_la_manette() -> Variant:
+	var down := _joy_event("left_click", true)
+	var wheel := _joy_event("scroll_down", true)
+	if down == null or wheel == null:
+		return true # pas de bouton manette lié dans ce projet
+	var p := _pointer()
+	p._enter("DP-1", Vector2(500, 500))
+	var r = Runner.assert_true(p.handle_input(down) and p.handle_input(_joy_event("left_click", false)), "clic manette consommé")
+	if r is String: return r
+	r = Runner.assert_eq(p.compositor.calls.slice(-2), [["button", 7, 0x110, true], ["button", 7, 0x110, false]], "clic gauche à la fenêtre")
+	if r is String: return r
+	p.handle_input(wheel)
+	r = Runner.assert_eq(p.compositor.calls[-1], ["axis", 7, 0.0, 120.0], "molette vers le bas")
+	if r is String: return r
+	r = Runner.assert_eq(p._joy_scroll, 1, "molette tenue")
+	if r is String: return r
+	p.handle_input(_joy_event("scroll_down", false))
+	r = Runner.assert_eq(p._joy_scroll, 0, "molette relâchée")
+	p.queue_free()
+	return r
+
+## Retour sur l'écran du jeu : un survol recalculé ensuite (frame du stick) ne réaffiche pas le pointeur.
+func test_pointeur_masque_apres_retour() -> Variant:
+	var p := _pointer()
+	p._enter("DP-1", Vector2(10, 500))
+	p._move(Vector2(-50, 0))
+	p._update_hover()
+	var r = Runner.assert_eq([p.active, p.screens.shown[-1]], [false, ["hidden"]], "pointeur toujours masqué")
+	p.queue_free()
+	return r

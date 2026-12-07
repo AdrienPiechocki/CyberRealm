@@ -6,6 +6,7 @@ extends Node3D
 ## pointeur/clavier vers ces overlays.
 ## Créé et configuré par wayland_room.gd (setup), piloté par ses signaux.
 
+const StickCursor := preload("res://scripts/input/stick_cursor.gd")
 const LAYER_BACKGROUND := 0
 const LAYER_BOTTOM := 1
 const LAYER_TOP := 2
@@ -666,11 +667,10 @@ func _handle_pointer(hit: Dictionary, mouse_pos: Vector2) -> void:
 func handle_layer_pointer(delta: float) -> bool:
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		return false
-	var v = Vector2((Input.get_joy_axis(0, JOY_AXIS_LEFT_X)), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)).limit_length(1.0)
+	var v := StickCursor.vector()
 	if v != Vector2.ZERO and not virtual_keyboard.visible:
 		_cursor_pos += v * v.length() * SPEED * delta
-		var vs := get_viewport().get_visible_rect().size
-		_cursor_pos = _cursor_pos.clamp(Vector2.ONE, vs - Vector2.ONE)
+		_cursor_pos = StickCursor.clamp_to_view(_cursor_pos, get_viewport().get_visible_rect().size)
 		get_viewport().warp_mouse(_cursor_pos)
 	if layer_rects.is_empty() and layer_popup_rects.is_empty():
 		return false
