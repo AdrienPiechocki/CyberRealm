@@ -146,6 +146,22 @@ ext_screencopy_source = env.Command(
 sources += [ext_screencopy_source]
 env.Depends(sources, ext_screencopy_header)
 
+# wp-fifo-v1 (staging) : absent de wlroots 0.19, implémenté dans fifo.cpp.
+# SDL 3.4 refuse Wayland sans ce protocole et retombe sur XWayland.
+fifo_xml = "/usr/share/wayland-protocols/staging/fifo/fifo-v1.xml"
+fifo_header = env.Command(
+    "compositors/protocols/fifo-v1-protocol.h",
+    fifo_xml,
+    "wayland-scanner server-header $SOURCE $TARGET",
+)
+fifo_source = env.Command(
+    "compositors/protocols/fifo-v1-protocol.c",
+    fifo_xml,
+    "wayland-scanner private-code $SOURCE $TARGET",
+)
+sources += [fifo_source]
+env.Depends(sources, fifo_header)
+
 env.Depends(sources, ext_image_copy_capture_header)
 env.Depends(sources, ext_image_capture_source_header)
 

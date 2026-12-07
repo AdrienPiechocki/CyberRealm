@@ -176,6 +176,7 @@ struct CaptureCache {
 // purement sous-surface resterait figé. Un tracker est attaché par
 // sync_window_subsurfaces et se supprime lui-même quand sa surface meurt.
 struct WindowState; // forward
+struct FifoSurface; // fifo.cpp
 
 struct SurfaceCommitTracker {
     wl_listener commit{};
@@ -809,6 +810,17 @@ class WlrCompositor : public Node {
     void teardown_explicit_sync_listeners();
     bool surface_uses_syncobj(wlr_surface *surface);
     void apply_syncobj_wait(wlr_surface *surface, wlr_render_texture_options &opts);
+
+    // ── wp_fifo_v1 (fifo.cpp) ───────────────────────────────────────────
+    // Les commits « wait_barrier » sont retenus jusqu'à la frame suivante du
+    // jeu (fifo_refresh, appelé dans _process avant les frame done).
+    wl_global *fifo_global = nullptr;
+    void setup_fifo();
+    void fifo_refresh();
+public:
+    // Une entrée par surface ayant un wp_fifo_v1 (tenue par les callbacks de fifo.cpp).
+    std::unordered_map<wlr_surface *, FifoSurface *> fifo_surfaces;
+private:
 public:
     Dictionary get_explicit_sync_info();
     bool ime_commit_string(const String &text);

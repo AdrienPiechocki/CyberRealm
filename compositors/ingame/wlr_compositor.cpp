@@ -1318,6 +1318,8 @@ void WlrCompositor::start_headless() {
     setup_text_input();
     // linux_drm_syncobj_v1 : auto sur NVIDIA, CYBERREALM_EXPLICIT_SYNC=1/0 pour forcer (explicit_sync.cpp).
     setup_explicit_sync();
+    // wp_fifo_v1 : sans lui SDL 3.4 retombe sur XWayland (fifo.cpp).
+    setup_fifo();
 
     // wp_cursor_shape_v1 : curseur demandé par forme (cursor_shape.cpp).
     cursor_shape_manager = wlr_cursor_shape_manager_v1_create(display, 1);
@@ -1651,6 +1653,9 @@ void WlrCompositor::_process(double delta) {
             capture_pressure_logged = capture_pressure;
         }
     }
+
+    // Échéance wp_fifo_v1 : libérer les commits retenus avant les frame done.
+    fifo_refresh();
 
     for (auto &pair : windows) {
         WindowState &ws = pair.second;
