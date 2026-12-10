@@ -60,6 +60,8 @@ func toggle_grab_window(wid: int, at_spawn_distance := false) -> void:
 		return
 	var quad: MeshInstance3D = w3d.quads[wid]
 	var cam := w3d._camera()
+	# Saisie individuelle, même si un grab de groupe était en cours.
+	_end_group_grab()
 	w3d.active_window_id = wid
 	w3d.is_moving = true
 	w3d._set_window_occluder_active(wid, false)

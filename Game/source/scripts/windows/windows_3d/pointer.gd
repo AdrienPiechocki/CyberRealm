@@ -63,18 +63,16 @@ func process_raycast(ray_origin: Vector3, ray_dir: Vector3, delta: float, intera
 			w3d.grab._update_group_move(ray_origin, ray_dir, delta)
 		else:
 			w3d.grab._update_move(ray_origin, ray_dir, delta)
-		if Input.is_action_just_released("grab", true):
-			w3d._set_window_occluder_active(w3d.active_window_id, true)
-			w3d.is_moving = false
-			w3d.active_window_id = -1
-			w3d.windows_state_changed.emit()
-		if Input.is_action_just_released(w3d._grab_action, true):
+		# Grab de groupe : Maj lâchée avant G, Godot ne signale que le
+		# relâchement de « grab ». Les deux actions terminent donc la prise ET le
+		# groupe, sinon le grab suivant hériterait des décalages du groupe.
+		if Input.is_action_just_released("grab", true) \
+				or Input.is_action_just_released(w3d._grab_action, true):
 			w3d.grab._end_group_grab()
 			w3d._set_window_occluder_active(w3d.active_window_id, true)
 			w3d.is_moving = false
 			w3d.active_window_id = -1
 			w3d.windows_state_changed.emit()
-			return
 		return
 	if w3d.is_resizing:
 		w3d.grab._update_resize(ray_origin, ray_dir)
@@ -199,6 +197,7 @@ func process_raycast(ray_origin: Vector3, ray_dir: Vector3, delta: float, intera
 		gate.call("owner_action", wid)
 
 	if Input.is_action_just_pressed("grab", true) and not interact_active:
+		w3d.grab._end_group_grab()
 		w3d.active_window_id = wid
 		w3d.is_moving = true
 		# Même détachement d'occluder que toggle_grab_window/resize :
