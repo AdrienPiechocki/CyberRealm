@@ -152,6 +152,33 @@ func test_regrab_after_partner_moved_keeps_window_in_place() -> Variant:
 		"la liaison de A vers B déplacée doit être rompue")
 	return _teardown(res)
 
+func test_snap_keeps_own_rotation_and_joins_edges() -> Variant:
+	## La fenêtre saisie garde SON orientation : seule sa position change, pour
+	## que le milieu de son bord droit rejoigne celui du bord gauche voisin.
+	var ctx: Variant = await _place_flush_pair()
+	if _fail(ctx):
+		return ctx
+	var own := Basis(Vector3.UP, 0.15)
+	win3d.snap._store_basis(WID, own)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var snap: Dictionary = win3d.snap._find_snap(Vector3.ZERO)
+	win3d.snap._set_snap(WID, snap)
+	var res: Variant = Runner.assert_true(win3d.snapped_to.has(WID),
+		"deux fenêtres d'orientations différentes doivent pouvoir se coller")
+	if _fail(res):
+		return _teardown(res)
+	res = Runner.assert_true(win3d.quads[WID].global_basis.is_equal_approx(own),
+		"le collage ne doit pas modifier l'orientation de la fenêtre saisie")
+	if _fail(res):
+		return _teardown(res)
+	win3d.quads[WID].global_position = snap["position"]
+	var ours: Vector3 = (snap["our_area"] as Area3D).global_position
+	var theirs: Vector3 = (snap["their_area"] as Area3D).global_position
+	res = Runner.assert_true(ours.distance_to(theirs) < 0.001,
+		"les milieux des deux bords doivent coïncider (%s / %s)" % [ours, theirs])
+	return _teardown(res)
+
 func test_snapping_setting_is_off_by_default() -> Variant:
 	## Le réglage par défaut vaut « collage actif » : un défaut inversé
 	## désactiverait le collage pour tout le monde, silencieusement, et

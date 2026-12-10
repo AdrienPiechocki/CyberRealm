@@ -145,23 +145,9 @@ func _update_move(ray_origin: Vector3, ray_dir: Vector3, delta: float) -> void:
 	# (le lerp la ramène vers le point brut à chaque frame).
 	var snap := w3d.snap._find_snap(target_pos)
 	var was_snapped := w3d.snapped_to.has(w3d.active_window_id)
-	# L'orientation AVANT la position, et non l'inverse.
-	#
-	# Les zones sont des ENFANTS du quad : écrire la base de la voisine les
-	# DÉPLACE. Caler d'abord, tourner ensuite, donnait un point de collage
-	# immédiatement périmé — les zones sortaient de la voisine, le collage
-	# sautait, la fenêtre repassait face caméra, et le cycle se refermait à la
-	# frame suivante. On reste alors collé sans jamais tenir : la fenêtre
-	# oscille tant qu'on la tient.
-	# L'orientation n'est adoptée qu'UNE fois, à l'entrée dans le collage (dans
-	# _set_snap). La réécrire à chaque frame annulait le scroll de rotation.
 	w3d.snap._set_snap(w3d.active_window_id, snap)
 	if not snap.is_empty():
-		# Recalculé APRÈS le changement d'orientation : _find_snap a raisonné
-		# sur les zones telles qu'elles étaient AVANT, donc sur une base qui
-		# n'est plus celle du quad. Le recalcul se fait dans le repère final,
-		# et le calage reste exact bord à bord.
-		target_pos = w3d.snap._snap_flush_position(w3d.active_window_id, snap)
+		target_pos = Vector3(snap["position"])
 	# Déplacement fluide
 	quad.global_position = quad.global_position.lerp(
 		target_pos,
@@ -179,9 +165,9 @@ func _update_move(ray_origin: Vector3, ray_dir: Vector3, delta: float) -> void:
 	# l'ÉTAT STOCKÉ aussi, sinon la rotation au collage relirait plus tard une
 	# base périmée et la fenêtre se replacerait d'un coup.
 	#
-	# COLLÉE : au contraire, elle fige l'orientation de sa voisine (écrite par
-	# _adopt_neighbour_basis). La suivre ici anéantirait la rotation au
-	# collage à la frame suivante, et le raccord VR ne serait plus plat.
+	# COLLÉE : au contraire, elle fige l'orientation qu'elle avait au moment du
+	# collage. Suivre la caméra ici anéantirait la rotation au scroll à la frame
+	# suivante, et déplacerait les zones hors du raccord.
 	#
 	# `was_snapped` — l'état de la frame PRÉCÉDENTE — et non celui calculé
 	# plus haut. Dès qu'une fenêtre est ENGAGÉE dans un collage, son

@@ -24,8 +24,9 @@ const SNAP_ZONE_NAME := "Snap"
 # Modèle : une Area3D par côté de fenêtre (4 zones), enfant du quad — donc
 # position, rotation et taille suivent gratuitement, sans code par frame.
 # Deux zones de côtés OPPOSÉS qui se recouvrent => la fenêtre saisie se cale
-# bord à bord sur la voisine, en héritant de son orientation (modèle VR :
-# l'orientation est fixe, la fenêtre ne se réoriente plus vers la caméra).
+# bord à bord sur la voisine. Elle GARDE sa propre orientation, seule sa
+# position est ajustée pour que les milieux des deux bords coïncident (modèle
+# VR : l'orientation est fixe, la fenêtre ne se réoriente plus vers la caméra).
 #
 # Les zones sont CENTRÉES sur le bord, jamais posées à l'extérieur : c'est ce
 # qui fait qu'elles se recouvrent quand on APPROCHE, et pas seulement quand on
@@ -81,8 +82,8 @@ func _find_snap(raw_target: Vector3) -> Dictionary:
 		return {}
 	# Déjà collée : le collage se TIENT, il ne se redécide pas. Le refaire à
 	# chaque frame depuis les recouvrements physiques bouclait : coller ->
-	# adopter la rotation de la voisine -> les zones bougent, le recouvrement
-	# disparaît -> décoller -> repasser face caméra -> recoller...
+	# la position change, le recouvrement peut disparaître -> décoller ->
+	# repartir vers le pointeur -> recoller...
 	var held: Dictionary = w3d.snapped_to.get(wid, {})
 	if not held.is_empty():
 		return _hold_snap(held, raw_target)
@@ -115,20 +116,13 @@ func _find_snap(raw_target: Vector3) -> Dictionary:
 	var their_area: Area3D = choice.get("their_area", null)
 	if our_area == null or their_area == null:
 		return {}
-	# Position de calage dans la base FINALE (celle qui sera adoptée), et non
-	# celle des zones actuelles : sinon elle change dès que la rotation est
-	# recopiée.
 	var their_wid := int(choice["their_wid"])
-	var source := int(choice.get("adopt_basis_of", their_wid))
-	var flush := their_area.global_transform.origin \
-		- _stored_basis(source) * our_area.position
 	return {
 		"wid": their_wid,
 		"side": str(choice["their_side"]),
 		"our_side": str(choice["our_side"]),
-		"position": flush,
+		"position": _flush_position(our_area, their_area),
 		"anchor": raw_target,
-		"adopt_basis_of": source,
 		"our_area": our_area,
 		"their_area": their_area,
 	}
@@ -186,20 +180,6 @@ func _drop_stale_links_to(wid: int) -> void:
 func _pair_key(their_wid: int, their_side: String, our_side: String) -> String:
 	return "%d:%s:%s" % [their_wid, their_side, our_side]
 
-# Calage bord à bord, REJOUÉ après l'adoption d'orientation.
-#
-# _find_snap a raisonné sur les zones telles qu'elles étaient avant que la base
-# ne change : or la zone est un enfant du quad, donc la base écrite l'a
-# déplacée. Le `position` calculé à ce moment-là décrit une position qui n'est
-# plus la bonne. On le refait donc ici, sur les zones définitives.
-func _snap_flush_position(wid: int, snap: Dictionary) -> Vector3:
-	var our_area: Area3D = snap.get("our_area", null)
-	var their_area: Area3D = snap.get("their_area", null)
-	if our_area == null or their_area == null \
-			or not is_instance_valid(our_area) or not is_instance_valid(their_area):
-		return Vector3(snap.get("position", Vector3.ZERO))
-	return _flush_position(our_area, their_area)
-
 # Demi-dimensions visibles du quad d'une fenêtre, ou Zéro si elle a disparu.
 func _visual_half(wid: int) -> Vector2:
 	var quad: MeshInstance3D = w3d.quads.get(wid, null)
@@ -224,7 +204,9 @@ func _deco_of(quad: MeshInstance3D) -> Dictionary:
 # exactement `centre_de_notre_zone - base * offset`. Imposer que notre zone
 # arrive sur LEUR zone revient à mettre le quad à
 # `centre_de_leur_zone - base * offset` : les deux centres de zone
-# coïncident, donc les deux bords aussi puisque les zones sont opposées.
+# coïncident, donc les milieux des deux bords aussi puisque les zones sont
+# opposées. `base` est celle de NOTRE fenêtre : si les deux orientations
+# diffèrent, les fenêtres se raccordent en angle.
 func _flush_position(our_area: Area3D, their_area: Area3D) -> Vector3:
 	return their_area.global_transform.origin \
 		- our_area.global_transform.basis * our_area.position
@@ -364,14 +346,13 @@ func _zones_of(quad: Node3D) -> Array:
 # 3 fenêtres est la seule exception, et elle est décidée plus bas.
 #
 # Renvoie {} si aucun collage, sinon
-# {our_wid, our_side, our_area, their_wid, their_side, their_area}, plus
-# `adopt_basis_of` quand la règle des 3 fenêtres a tranché.
+# {our_wid, our_side, our_area, their_wid, their_side, their_area}.
 func _choose_snap(pairs: Array) -> Dictionary:
 	if pairs.is_empty():
 		return {}
 	# Collage déjà établi et toujours recouvert : on le CONSERVE tel quel. Les
 	# règles ci-dessous ne s'évaluent qu'à l'entrée ; les rejouer pendant le
-	# scroll (la base de A change à chaque cran) ferait sauter le collage.
+	# scroll (la fenêtre bouge à chaque cran) ferait sauter le collage.
 	var first: Dictionary = _current_pair(pairs)
 	if first.is_empty():
 		# Plus de 2 zones qui se recouvrent => PAS DE SNAP.
@@ -382,17 +363,7 @@ func _choose_snap(pairs: Array) -> Dictionary:
 			first = _resolve_three_windows(pairs)
 			if first.is_empty():
 				return {}
-	var choice := {
-		"our_wid": first["our_wid"],
-		"our_side": first["our_side"],
-		"our_area": first.get("our_area", null),
-		"their_wid": first["their_wid"],
-		"their_side": first["their_side"],
-		"their_area": first.get("their_area", null),
-	}
-	if first.has("adopt_basis_of"):
-		choice["adopt_basis_of"] = first["adopt_basis_of"]
-	return choice
+	return first.duplicate()
 
 # Le couple correspondant au collage en cours, s'il est toujours dans `pairs`.
 func _current_pair(pairs: Array) -> Dictionary:
@@ -406,42 +377,24 @@ func _current_pair(pairs: Array) -> Dictionary:
 			return p
 	return {}
 
-# Règle des 3 fenêtres. Notre fenêtre recouvre exactement 2 fenêtres du groupe :
-# A (pairs[0]) et B (pairs[1]). C est la fenêtre qui fait le lien entre A et B.
-#   rot(A) == rot(B)                      -> on prend rot(A)
-#   rot(A) != rot(B) et rot(A) == rot(C)  -> on prend rot(B)
-#   rot(A) != rot(B) et rot(B) == rot(C)  -> on prend rot(A)
-# On se cale sur la fenêtre dont on prend la rotation (adopt_basis_of).
-# Pas de lien A-C-B, ou trois rotations distinctes : pas de snap.
+# Règle des 3 fenêtres. Notre fenêtre recouvre exactement 2 zones : A (pairs[0])
+# et B (pairs[1]). Si A et B sont deux fenêtres différentes, elles doivent être
+# reliées par une troisième (C), sinon pas de snap. On se cale alors sur celle
+# dont le raccord demande le plus petit déplacement.
 func _resolve_three_windows(pairs: Array) -> Dictionary:
 	var pa: Dictionary = pairs[0]
 	var pb: Dictionary = pairs[1]
 	var a: int = pa["their_wid"]
 	var b: int = pb["their_wid"]
-	var res: Dictionary
 	if a == b:
 		# Deux zones de la même voisine : une seule fenêtre cible.
-		res = pa.duplicate()
-		res["adopt_basis_of"] = a
-		return res
-	var c := _linking_window(a, b)
-	if c == -1:
+		return pa
+	if _linking_window(a, b) == -1:
 		return {}
-	var basis_a := _stored_basis(a)
-	var basis_b := _stored_basis(b)
-	var basis_c := _stored_basis(c)
-	if basis_a.is_equal_approx(basis_b):
-		res = pa.duplicate()
-		res["adopt_basis_of"] = a
-	elif basis_a.is_equal_approx(basis_c):
-		res = pb.duplicate()
-		res["adopt_basis_of"] = b
-	elif basis_b.is_equal_approx(basis_c):
-		res = pa.duplicate()
-		res["adopt_basis_of"] = a
-	else:
-		return {}
-	return res
+	var here: Vector3 = w3d.quads[pa["our_wid"]].global_position
+	var da := here.distance_squared_to(_flush_position(pa["our_area"], pa["their_area"]))
+	var db := here.distance_squared_to(_flush_position(pb["our_area"], pb["their_area"]))
+	return pa if da <= db else pb
 
 # Fenêtre collée à la fois à `a` et à `b` (le maillon du groupe), ou -1.
 func _linking_window(a: int, b: int) -> int:
@@ -476,28 +429,11 @@ func _set_snap(wid: int, snap: Dictionary) -> void:
 				and before.get("side", "") == snap.get("side", "") \
 				and before.get("our_side", "") == snap.get("our_side", ""):
 			return
-	# Nouvelle liaison (ou rupture) : c'est le SEUL moment où l'orientation
-	# doit être réécrite. Tant que la liaison tient, la base reste figée —
-	# sinon le scroll n'aurait aucun effet et la règle des 3 fenêtres serait
-	# réévaluée sur une base qui change à chaque frame.
 	if snap.is_empty():
 		w3d.snapped_to.erase(wid)
 	else:
-		# Entrée OU changement de voisine : dans les deux cas c'est une nouvelle
-		# liaison, donc la fenêtre reprend l'orientation décidée par le collage.
 		w3d.snapped_to[wid] = snap
-		_adopt_neighbour_basis(wid, snap)
 	w3d.windows_state_changed.emit()
-
-# La fenêtre saisie prend l'orientation de sa voisine — le modèle VR : deux
-# fenêtres collées ont la même orientation, sinon le raccord n'est pas plat.
-func _adopt_neighbour_basis(wid: int, snap: Dictionary) -> void:
-	var source := int(snap.get("adopt_basis_of", -1))
-	if source == -1:
-		source = int(snap.get("wid", -1))
-	if source == -1 or source == wid or not w3d.quads.has(source):
-		return
-	_store_basis(wid, _stored_basis(source))
 
 # Le scroll ne pivote QUE si la fenêtre est collée : sinon il garde son sens
 # de push/pull (move_depth), qui n'a pas le droit de disparaître.
