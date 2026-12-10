@@ -693,6 +693,10 @@ class WlrCompositor : public Node {
     // Cycle de vie des sources de capture fenêtre.
     void update_toplevel_source_constraints(WlrCompositorToplevelSource *source);
     void blit_toplevel_capture(WlrCompositorToplevelSource *source);
+    void add_overlay_to_capture(wlr_render_pass *pass, const WindowState *ws);
+    // Fenêtre sur laquelle l'overlay de Ludodex est posé (-1 : aucune) : sa
+    // capture de fenêtre montre l'overlay aussi. Posé par set_capture_overlay_window.
+    int capture_overlay_window = -1;
     void destroy_toplevel_image_source(WlrCompositorToplevelSource *source);
 
     wlr_keyboard virtual_keyboard{};
@@ -1571,6 +1575,7 @@ public:
     // d'une fenêtre rendue noire.
     void set_capture_masks(const Array &polygons);
     void set_window_capture_private(int window_id, bool on);
+    void set_capture_overlay_window(int window_id);
 
     // Vrai si un client capture réellement l'output headless
     // (xdg-desktop-portal-wlr via ext_image_copy_capture — verrou posé pour

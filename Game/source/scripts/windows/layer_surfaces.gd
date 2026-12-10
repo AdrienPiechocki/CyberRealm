@@ -187,6 +187,8 @@ func setup(compositor_ref: WlrCompositor, player_ref: Node3D, ui_ref: CanvasLaye
 
 func bind_overlay(wid: int) -> void:
 	overlay_target_wid = wid
+	# La capture de cette fenêtre (enregistrement, partage) montre l'overlay aussi.
+	compositor.set_capture_overlay_window(wid)
 
 func _process(_delta: float) -> void:
 	_sync_overlay_3d()

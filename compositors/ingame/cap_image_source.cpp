@@ -1,4 +1,5 @@
 #include "wlr_compositor.h"
+#include "wlr_layer_shell_helpers.h"
 #include "ext-image-capture-source-v1-protocol.h"
 
 #include <godot_cpp/classes/rendering_server.hpp>
@@ -327,6 +328,9 @@ void WlrCompositor::blit_toplevel_capture(WlrCompositorToplevelSource *source) {
         wlr_texture_destroy(tex);
     }
 
+    // Overlay de Ludodex : sous le curseur, comme à l'écran.
+    add_overlay_to_capture(pass, ws);
+
     // Curseur dans la capture de fenêtre : composé uniquement si la session
     // l'a demandé (PAINT_CURSORS — case « afficher le curseur » d'OBS),
     // comme la source output le fait via wlr_output_lock_software_cursors
@@ -356,6 +360,29 @@ void WlrCompositor::blit_toplevel_capture(WlrCompositorToplevelSource *source) {
         }
     }
     wlr_render_pass_submit(pass);
+}
+void WlrCompositor::set_capture_overlay_window(int window_id) {
+    capture_overlay_window = window_id;
+}
+void WlrCompositor::add_overlay_to_capture(wlr_render_pass *pass, const WindowState *ws) {
+    if (ws->id != capture_overlay_window) return;
+    for (auto &entry : layer_surfaces) {
+        wlr_layer_surface_v1 *ls = entry.second.layer_surface;
+        if (!ls || !ls->surface || !ls->surface->mapped) continue;
+        const char *ns = waylandgodot_layer_surface_get_namespace(ls);
+        if (!ns || strcmp(ns, "ludodex-overlay") != 0) continue;
+        wlr_texture *tex = wlr_surface_get_texture(ls->surface);
+        if (!tex) continue; // la texture appartient à la surface : pas de destroy
+        // La surface de l'overlay couvre la fenêtre du jeu (il se cale sur
+        // elle) : étirée sur toute la capture, comme sur le quad 3D.
+        wlr_render_texture_options opts = {};
+        opts.texture = tex;
+        wlr_surface_get_buffer_source_box(ls->surface, &opts.src_box);
+        opts.dst_box.width = ws->width;
+        opts.dst_box.height = ws->height;
+        opts.filter_mode = WLR_SCALE_FILTER_BILINEAR;
+        wlr_render_pass_add_texture(pass, &opts);
+    }
 }
 bool WlrCompositor::capture_cursor_image(WindowState *ws, CaptureCursorImage &out) {
     // Même règle que le curseur affiché par le jeu (focus/input.gd) : image

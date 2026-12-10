@@ -247,6 +247,7 @@ void WlrCompositor::_bind_methods() {
     ClassDB::bind_method(D_METHOD("present_viewport_frame", "rgba", "width", "height"), &WlrCompositor::present_viewport_frame);
     ClassDB::bind_method(D_METHOD("set_capture_masks", "polygons"), &WlrCompositor::set_capture_masks);
     ClassDB::bind_method(D_METHOD("set_window_capture_private", "window_id", "on"), &WlrCompositor::set_window_capture_private);
+    ClassDB::bind_method(D_METHOD("set_capture_overlay_window", "window_id"), &WlrCompositor::set_capture_overlay_window);
     ClassDB::bind_method(D_METHOD("has_active_capture"), &WlrCompositor::has_active_capture);
     ClassDB::bind_method(D_METHOD("get_layer_surface_info", "layer_id"), &WlrCompositor::get_layer_surface_info);
     ClassDB::bind_method(D_METHOD("get_keyboard_focus_layer_id"), &WlrCompositor::get_keyboard_focus_layer_id);
