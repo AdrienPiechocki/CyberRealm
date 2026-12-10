@@ -58,6 +58,10 @@ func set_quad_visible(id: int, visible: bool) -> void:
 	if quads.has(id) and is_instance_valid(quads[id]):
 		(quads[id] as Node3D).visible = visible
 
+func toggle_hide(id: int) -> void:
+	if quads.has(id):
+		(quads[id] as Node3D).visible = not (quads[id] as Node3D).visible
+
 func copy_window_basis(_from_id: int, _to_id: int) -> void:
 	pass
 

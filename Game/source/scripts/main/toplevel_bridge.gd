@@ -117,7 +117,11 @@ func _on_toplevel_request(id: int, action: String, value: bool) -> void:
 		return
 	match action:
 		"activate":
-			if _is_hidden(id):
+			# Une fenêtre réduite qui va rejoindre le focus est réaffichée par enter_focus, qui doit savoir
+			# qu'elle l'était pour la réduire à nouveau ensuite.
+			var joins_focus: bool = focus.is_active() and not focus.is_remote() and not _in_focus(id) \
+				and not _on_secondary_screen(id) and _focus_allowed()
+			if not joins_focus and _is_hidden(id):
 				win3d.toggle_hide(id)
 			# En mode focus le monde 3D est masqué : amener la fenêtre dans le focus.
 			if focus.is_active() and not focus.is_remote():
@@ -125,7 +129,7 @@ func _on_toplevel_request(id: int, action: String, value: bool) -> void:
 				# vol du clavier à la fenêtre en focus — un clic là-bas le lui donne déjà (secondary_pointer.gd).
 				if not _in_focus(id) and _on_secondary_screen(id):
 					return
-				if not _in_focus(id) and _focus_allowed():
+				if joins_focus:
 					focus.enter_focus(id)
 			else:
 				# Mise en avant (ex. relancer Discord déjà ouvert) : highlight
@@ -141,8 +145,6 @@ func _on_toplevel_request(id: int, action: String, value: bool) -> void:
 		"fullscreen", "maximize":
 			if value:
 				if not _in_focus(id) and _focus_allowed():
-					if _is_hidden(id):
-						win3d.toggle_hide(id)
 					focus.enter_focus(id)
 			elif _in_focus(id):
 				focus.exit_focus()

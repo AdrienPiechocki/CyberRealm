@@ -17,8 +17,9 @@ var winstub: Node3D
 var ui: CanvasLayer
 var player
 
-# MAIN ouvre le focus, puis OTHER (plus grande que l'écran) rejoint la pile.
-func _setup(new_window: bool, fullscreen := false) -> void:
+# MAIN ouvre le focus, puis OTHER (plus grande que l'écran) rejoint la pile,
+# éventuellement maximisée ou réduite avant d'y entrer.
+func _setup(new_window: bool, fullscreen := false, maximized := false, hidden := false) -> void:
 	focus = Node3D.new()
 	focus.set_script(FocusScript)
 	get_tree().root.add_child(focus)
@@ -36,6 +37,8 @@ func _setup(new_window: bool, fullscreen := false) -> void:
 	if fullscreen:
 		comp.request_fullscreen(OTHER, true)
 		focus.focus_fullscreen_id = -1
+	comp.maximized[OTHER] = maximized
+	winstub.quads[OTHER].visible = not hidden
 	focus.enter_focus(OTHER, new_window)
 
 func _teardown() -> void:
@@ -93,5 +96,37 @@ func test_existing_fullscreen_window_gets_its_size_back() -> Variant:
 	_setup(false, true)
 	focus.remove_from_stack(OTHER)
 	var r: Variant = _check_restored()
+	_teardown()
+	return r
+
+func test_maximized_existing_window_stays_maximized() -> Variant:
+	_setup(false, false, true)
+	focus.remove_from_stack(OTHER)
+	var r: Variant = _check_restored()
+	if not r is String:
+		r = Runner.assert_eq(comp.maximized[OTHER], true, "toujours maximisée")
+	_teardown()
+	return r
+
+func test_exit_focus_keeps_window_maximized() -> Variant:
+	_setup(false, false, true)
+	focus.exit_focus()
+	var r: Variant = Runner.assert_eq(comp.maximized[OTHER], true, "toujours maximisée")
+	_teardown()
+	return r
+
+func test_hidden_window_is_shown_then_hidden_again() -> Variant:
+	_setup(false, false, false, true)
+	var r: Variant = Runner.assert_true(winstub.quads[OTHER].visible, "affichée dans la pile")
+	if not r is String:
+		focus.remove_from_stack(OTHER)
+		r = Runner.assert_true(not winstub.quads[OTHER].visible, "de nouveau réduite")
+	_teardown()
+	return r
+
+func test_exit_focus_hides_window_again() -> Variant:
+	_setup(false, false, false, true)
+	focus.exit_focus()
+	var r: Variant = Runner.assert_true(not winstub.quads[OTHER].visible, "de nouveau réduite")
 	_teardown()
 	return r

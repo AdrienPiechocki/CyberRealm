@@ -321,10 +321,7 @@ func _maximize_window(id: int) -> void:
 		return
 	var px := _screen_pixel_size()
 	# État xdg « maximisé » en plus de la taille (coins, bouton restaurer… du client). Celui d'avant le
-	# focus est gardé : une fenêtre déjà maximisée en 3D le reste à la sortie.
-	var st := _state(id)
-	if not st.has("was_maximized"):
-		st["was_maximized"] = compositor.is_window_maximized(id)
+	# focus est mémorisé par enter_focus.
 	compositor.set_window_maximized(id, true)
 	compositor.set_window_size(id, px.x, px.y)
 	focus_maximized[id] = true
@@ -403,8 +400,7 @@ func _restore_window_size(id: int) -> void:
 ## réelle (surface 1x1 ou minuscule) : on la remettrait minuscule. Une taille aberrante est remplacée par une
 ## taille de fenêtre normale (OPENED_DURING_FIT_RATIO de l'écran).
 func _set_original_size(id: int) -> void:
-	if not _state(id).get("was_maximized", false):
-		compositor.set_window_maximized(id, false)
+	compositor.set_window_maximized(id, bool(_state(id).get("was_maximized", false)))
 	var orig: Vector2 = _state(id)["original_size"]
 	if orig.x < MIN_RESTORE_SIZE or orig.y < MIN_RESTORE_SIZE:
 		var px := Vector2(_screen_pixel_size())
@@ -449,6 +445,14 @@ func enter_focus(id: int, new_window := false) -> void:
 	st["original_size"] = info.get("surface_size", Vector2(1, 1))
 	st["keep_place"] = not entering and not new_window
 	st["existing"] = not new_window
+	# État d'avant le focus, rendu quand la fenêtre repart en 3D.
+	st["was_maximized"] = compositor.is_window_maximized(id)
+	# Fenêtre réduite : réaffichée tant qu'elle est dans la pile. Seule une
+	# fenêtre amenée PENDANT le focus sera re-réduite ensuite.
+	var hidden: bool = not windows.quads[id].visible
+	st["was_hidden"] = hidden and bool(st["keep_place"])
+	if hidden:
+		windows.toggle_hide(id)
 
 	# Passer en plein écran côté compositeur : seule la première fenêtre de la
 	# pile l'est ; les suivantes conservent leur taille (leur overlay 2D plein
@@ -803,6 +807,7 @@ func _reset_stack_to(keep: int) -> void:
 # devant le premier, comme à la sortie du focus.
 func _release_window(rid: int, anchor: Array) -> void:
 	var keep_place := bool(focus_states.get(rid, {}).get("keep_place", false))
+	var was_hidden := bool(focus_states.get(rid, {}).get("was_hidden", false))
 	var resized_back := _needs_original_size(rid)
 	windows.release_focus_frozen(rid, not resized_back)
 	var alive: bool = windows.quads.has(rid) and is_instance_valid(windows.quads[rid])
@@ -822,15 +827,16 @@ func _release_window(rid: int, anchor: Array) -> void:
 	focus_states.erase(rid)
 	focus_stack.erase(rid)
 	if alive:
-		_place_released_quad(rid, anchor, keep_place)
+		_place_released_quad(rid, anchor, keep_place, was_hidden)
 
 # Réaffiche le quad d'une fenêtre qui quitte le focus. Les fenêtres ouvertes
 # PENDANT le focus n'ont pas encore de place à elles : elles s'empilent devant
 # la première (anchor = [premier quad, son id, rang], partagé entre les
 # appels), STACK_Z_OFFSET plus près de la caméra à chaque rang. Celles qui
 # étaient déjà ouvertes et ont été amenées dans la pile (`keep_place` : lien
-# ouvert dans Firefox depuis Obsidian…) retrouvent simplement leur place.
-func _place_released_quad(rid: int, anchor: Array, keep_place: bool) -> void:
+# ouvert dans Firefox depuis Obsidian…) retrouvent simplement leur place, et
+# redeviennent réduites si elles l'étaient (`was_hidden`).
+func _place_released_quad(rid: int, anchor: Array, keep_place: bool, was_hidden: bool) -> void:
 	var quad: Node3D = windows.quads[rid]
 	if not keep_place:
 		var first_quad: Node3D = anchor[0]
@@ -846,6 +852,8 @@ func _place_released_quad(rid: int, anchor: Array, keep_place: bool) -> void:
 			anchor[1] = rid
 		anchor[2] = int(anchor[2]) + 1
 	windows.set_quad_visible(rid, true)
+	if was_hidden:
+		windows.toggle_hide(rid)
 
 # Overlay d'une fenêtre plein écran/maximisée : le buffer de capture est
 # arrondi au multiple de 64 (1920x1088 pour un contenu 1920x1080) ; en
@@ -963,7 +971,8 @@ func exit_focus() -> void:
 	var anchor := [null, -1, 0]
 	for id in focus_stack:
 		if windows.quads.has(id) and is_instance_valid(windows.quads[id]):
-			_place_released_quad(id, anchor, bool(_state(id).get("keep_place", false)))
+			_place_released_quad(id, anchor, bool(_state(id).get("keep_place", false)),
+				bool(_state(id).get("was_hidden", false)))
 
 	_reset_focus_ui()
 
