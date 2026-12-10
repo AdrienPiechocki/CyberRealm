@@ -13,7 +13,8 @@ extends RefCounted
 ## Résolution : "mode": "1920x1080@60.00" (ou "1920x1080" ; absent = la plus grande),
 ## transmise au driver par CYBERREALM_KMS_SCREEN_MODES (modes_env).
 ## Une fenêtre est retrouvée par son app_id (et son titre s'il correspond
-## encore) : elle revient d'elle-même quand l'app est relancée.
+## encore) : elle revient d'elle-même quand l'app est relancée. Une fois trouvée,
+## elle garde sa case tant qu'elle est ouverte, même si son titre change (rematch).
 
 const SETTINGS_KEY := "secondary_screens"
 const MARGIN := 4.0
@@ -458,14 +459,16 @@ static func _split(area: Rect2, cols: int, rows: int, margin: float) -> Array:
 	return out
 
 ## Fenêtre ouverte de chaque case : id, -1 si aucune. `open` : [{id, app_id, title}],
-## dans l'ordre d'ouverture. D'abord les correspondances exactes (app_id + titre),
-## puis par app_id seul ; une fenêtre ne sert qu'une fois.
-static func match_windows(slots: Array, open: Array) -> Array:
+## dans l'ordre d'ouverture. Par priorité : la fenêtre verrouillée sur la case
+## (`locked`, un id par case), les correspondances exactes (app_id + titre), la
+## fenêtre qui y était déjà (`previous`), puis app_id seul ; une fenêtre ne sert
+## qu'une fois.
+static func match_windows(slots: Array, open: Array, locked: Array = [], previous: Array = []) -> Array:
 	var result := []
 	result.resize(slots.size())
 	result.fill(-1)
 	var used := {}
-	for exact in [true, false]:
+	for step in ["locked", "exact", "previous", "app_id"]:
 		for i in slots.size():
 			var s = slots[i]
 			if result[i] != -1 or not s is Dictionary or String(s.get("app_id", "")) == "":
@@ -473,12 +476,45 @@ static func match_windows(slots: Array, open: Array) -> Array:
 			for w in open:
 				if used.has(w["id"]) or w["app_id"] != s["app_id"]:
 					continue
-				if exact and w["title"] != s.get("title", ""):
+				if step == "exact" and w["title"] != s.get("title", ""):
+					continue
+				if step == "locked" and (i >= locked.size() or locked[i] != w["id"]):
+					continue
+				if step == "previous" and (i >= previous.size() or previous[i] != w["id"]):
 					continue
 				result[i] = w["id"]
 				used[w["id"]] = true
 				break
 	return result
+
+## Nouvelle correspondance d'un écran, à partir de la précédente (`state`, {} au
+## départ). Renvoie {slots, ids (comme match_windows), locked}. Une case est
+## verrouillée sur sa fenêtre dès que le titre a correspondu : changer d'onglet,
+## dans elle ou dans une autre fenêtre de la même app, ne change plus rien. Une
+## fenêtre prise faute de mieux (même app, autre titre) laisse la place quand la
+## bonne apparaît. Une case dont le réglage a changé repart de zéro.
+static func rematch(state: Dictionary, slots: Array, open: Array) -> Dictionary:
+	var old_slots: Array = state.get("slots", [])
+	var locked := _unchanged_slots(state.get("locked", []), old_slots, slots)
+	var ids := match_windows(slots, open, locked,
+		_unchanged_slots(state.get("ids", []), old_slots, slots))
+	var titles := {}
+	for w in open:
+		titles[w["id"]] = w["title"]
+	var new_locked := []
+	for i in slots.size():
+		var id: int = ids[i]
+		var keep: bool = id != -1 and (locked[i] == id or titles[id] == slots[i].get("title", ""))
+		new_locked.append(id if keep else -1)
+	return {"slots": slots.duplicate(true), "ids": ids, "locked": new_locked}
+
+# Les ids des cases dont le réglage n'a pas changé, -1 pour les autres.
+static func _unchanged_slots(ids: Array, old_slots: Array, slots: Array) -> Array:
+	var out := []
+	for i in slots.size():
+		var same: bool = i < ids.size() and i < old_slots.size() and old_slots[i] == slots[i]
+		out.append(ids[i] if same else -1)
+	return out
 
 ## Réglages après « mettre cette fenêtre sur un écran secondaire » (bind
 ## send_to_screen) : `win` ({app_id, title}) dans la case `slot` de `screen`.

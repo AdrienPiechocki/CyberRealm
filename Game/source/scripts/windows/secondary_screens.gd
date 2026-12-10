@@ -494,7 +494,8 @@ func _refresh() -> void:
 		if setting != scr["setting"]:
 			scr["setting"] = setting
 			_rebuild_slots(scr)
-		scr["ids"] = Config.match_windows(setting["windows"], open)
+		scr["match"] = Config.rematch(scr.get("match", {}), setting["windows"], open)
+		scr["ids"] = scr["match"]["ids"]
 		var cells := Config.setting_cells(setting, Vector2(_logical_size(scr)))
 		for i in scr["rects"].size():
 			var id: int = scr["ids"][i]
@@ -607,7 +608,7 @@ func get_picker_screens() -> Array:
 		if not scr.get("connected", true):
 			continue
 		var setting := Config.screen_setting(_settings, scr["name"])
-		var ids := Config.match_windows(setting["windows"], _open_windows())
+		var ids: Array = Config.rematch(scr.get("match", {}), setting["windows"], _open_windows())["ids"]
 		var slots := []
 		for id in ids:
 			slots.append(_open[id].duplicate() if _open.has(id) else {})

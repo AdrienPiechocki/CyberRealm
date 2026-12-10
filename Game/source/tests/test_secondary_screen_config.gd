@@ -52,6 +52,40 @@ func test_match_windows() -> Variant:
 	slots = [{"app_id": "kitty", "title": "x"}, {"app_id": "kitty", "title": "y"}, {"app_id": "kitty", "title": "z"}]
 	return Runner.assert_eq(Config.match_windows(slots, open), [1, 2, -1], "plus de cases que de fenêtres")
 
+func test_changer_d_onglet_garde_la_fenetre() -> Variant:
+	var slots := [{"app_id": "firefox", "title": "B"}]
+	var open := [{"id": 1, "app_id": "firefox", "title": "A"}, {"id": 2, "app_id": "firefox", "title": "B"}]
+	var state := Config.rematch({}, slots, open)
+	var r = Runner.assert_eq(state["ids"], [2], "la fenêtre choisie")
+	if r is String: return r
+	open[1]["title"] = "C"
+	state = Config.rematch(state, slots, open)
+	r = Runner.assert_eq(state["ids"], [2], "son titre change : elle reste")
+	if r is String: return r
+	open[0]["title"] = "B"
+	state = Config.rematch(state, slots, open)
+	r = Runner.assert_eq(state["ids"], [2], "l'autre prend l'ancien titre : elle reste")
+	if r is String: return r
+	state = Config.rematch(state, [{"app_id": "firefox", "title": "B"}, {}], open)
+	r = Runner.assert_eq(state["ids"], [2, -1], "une case ajoutée ne déplace pas les autres")
+	if r is String: return r
+	state = Config.rematch(state, [{"app_id": "firefox", "title": "autre"}], open)
+	r = Runner.assert_eq(state["ids"], [1], "réglage de la case changé : nouvelle recherche")
+	if r is String: return r
+	state = Config.rematch(state, slots, [open[1]])
+	return Runner.assert_eq(state["ids"], [2], "fenêtre fermée : une autre de la même app")
+
+func test_la_bonne_fenetre_remplace_la_remplacante() -> Variant:
+	## Relance de l'app : ses fenêtres apparaissent une à une.
+	var slots := [{"app_id": "firefox", "title": "B"}]
+	var open := [{"id": 1, "app_id": "firefox", "title": "A"}]
+	var state := Config.rematch({}, slots, open)
+	var r = Runner.assert_eq(state["ids"], [1], "faute de mieux")
+	if r is String: return r
+	open.append({"id": 2, "app_id": "firefox", "title": "B"})
+	state = Config.rematch(state, slots, open)
+	return Runner.assert_eq(state["ids"], [2], "le titre exact l'emporte")
+
 func test_request_size() -> Variant:
 	var r = Runner.assert_eq(Config.request_size(Vector2i(636, 534), Vector2i.ZERO), Vector2i(636, 534), "sans minimum : la case")
 	if r is String: return r
