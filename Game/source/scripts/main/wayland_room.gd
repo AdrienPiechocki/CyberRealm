@@ -1814,6 +1814,12 @@ func _input(event: InputEvent) -> void:
 			if event is InputEventMouseButton:
 				get_viewport().set_input_as_handled()
 			return
+		# Custom binds avec Super : ils passent avant la fenêtre, qui reçoit sinon tout le clavier. Les
+		# autres restent à l'application, comme toute la frappe quand elle capture les raccourcis (VM…).
+		if event is InputEventKey and (event as InputEventKey).meta_pressed and not window_menu.visible \
+				and not toplevel_bridge.shortcuts_inhibited() and _try_custom_bind(event):
+			get_viewport().set_input_as_handled()
+			return
 		if focus.handle_input_event(event):
 			return
 
