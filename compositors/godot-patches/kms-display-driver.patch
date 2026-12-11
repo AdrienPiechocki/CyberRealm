@@ -1984,10 +1984,10 @@ index 0000000..2f679cb
 +#endif // KMS_ENABLED
 diff --git a/platform/linuxbsd/kms/kms_input.cpp b/platform/linuxbsd/kms/kms_input.cpp
 new file mode 100644
-index 0000000..4176b9e
+index 0000000..b9322c3
 --- /dev/null
 +++ b/platform/linuxbsd/kms/kms_input.cpp
-@@ -0,0 +1,532 @@
+@@ -0,0 +1,544 @@
 +#ifdef KMS_ENABLED
 +
 +#include "kms_input.h"
@@ -2465,6 +2465,18 @@ index 0000000..4176b9e
 +			case LIBINPUT_EVENT_POINTER_MOTION: {
 +				libinput_event_pointer *p = libinput_event_get_pointer_event(ev);
 +				_handle_motion(Vector2(libinput_event_pointer_get_dx(p), libinput_event_pointer_get_dy(p)));
++			} break;
++			// Pointeurs absolus (pavé en mode tactile, tablette en mode souris,
++			// souris de VM) : la position couvre tout l'écran principal.
++			case LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE: {
++				// En mode capturé le pointeur est figé, et un saut de position
++				// ferait faire une embardée à la caméra : on ignore.
++				if (pointer_mode == POINTER_VISIBLE) {
++					libinput_event_pointer *p = libinput_event_get_pointer_event(ev);
++					const Vector2 target(libinput_event_pointer_get_absolute_x_transformed(p, bounds.x),
++							libinput_event_pointer_get_absolute_y_transformed(p, bounds.y));
++					_handle_motion(target - pointer_pos);
++				}
 +			} break;
 +			case LIBINPUT_EVENT_POINTER_BUTTON: {
 +				libinput_event_pointer *p = libinput_event_get_pointer_event(ev);
