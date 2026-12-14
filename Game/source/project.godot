@@ -14,6 +14,9 @@ config/name="CyberRealm"
 run/main_scene="uid://drgt1wfckhxn1"
 config/features=PackedStringArray("4.7", "Forward Plus")
 run/max_fps=60
+; Le lissage de Godot accumule une dette quand les frames sont un peu plus courtes
+; qu'un vsync, puis n'avance que d'un vsync par frame quand le rythme baisse (ralenti).
+run/delta_smoothing=false
 
 [autoload]
 
