@@ -13,9 +13,14 @@ var _cam_rest_y := 0.0
 var _cam_rest_default := 0.0
 var _head_follow := Vector3.ZERO     # écart caméra voulu (suivi de la tête de l'avatar)
 var _head_applied := Vector3.ZERO    # part déjà ajoutée à Camera3D.position
-# Décalage (repère local) entre la position interpolée du joueur et celle du dernier tick, ajouté à Camera3D.position :
-# la caméra n'est pas interpolée (la rotation de la vue, posée dans _input, doit s'afficher tout de suite).
-var _interp_applied := Vector3.ZERO
+# Curseur libre (souris non capturée) : le joueur ne marche pas, mais la vue peut encore bouger. La caméra sort alors de
+# l'interpolation physique : la rotation, posée dans _input, s'affiche tout de suite au lieu d'être lissée sur un tick
+# de plus (viseur en retard). Capturée, on garde l'interpolation de Godot (marche fluide, corps de l'avatar synchrone).
+var _cam_free := false
+var _head_follow_prev := Vector3.ZERO # écart de tête du tick précédent (interpolé à la main en mode _cam_free)
+var _interp_applied := Vector3.ZERO   # décalage position interpolée / dernier tick ajouté à Camera3D.position
+var _tick_prev_pos := Vector3.ZERO    # position au début du dernier tick (get_global_transform_interpolated() est périmée dans _process)
+var _tick_prev_valid := false
 var _body_radius := 0.3
 var _floor_grace := 0.0
 
@@ -96,7 +101,6 @@ var spawn_rotation: Vector3 = Vector3.ZERO
 var spawn_scale: Vector3 = Vector3.ONE
 
 func _ready():
-	$Camera3D.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	set_meta(LEVEL_DEPTH_META, MaxDepth)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	# Objets de décor physiques : collision (pour les pousser) mais jamais « plateforme » — leur mouvement ne
@@ -155,6 +159,8 @@ func _keyboard_busy() -> bool:
 	return comp != null and comp.get_keyboard_focus_layer_id() >= 0
 
 func _physics_process(delta):
+	_tick_prev_pos = global_position
+	_tick_prev_valid = true
 	if freecam_active:
 		return
 	if position.y <= -MaxDepth:
@@ -286,10 +292,25 @@ func _apply_gyro_aim(gyro: Vector3, sens: float, delta: float) -> void:
 func _process(delta: float) -> void:
 	# Le suivi de la tête de l'avatar (full body awareness) s'ajoute APRÈS le lissage des marches : on retire celui
 	# de la frame précédente avant de lisser, sinon il serait lissé (retard) puis accumulé.
+	var free := Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	if free != _cam_free:
+		_cam_free = free
+		$Camera3D.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF if free \
+				else Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+		$Camera3D.reset_physics_interpolation()
 	$Camera3D.position -= _head_applied + _interp_applied
 	$Camera3D.position.y = lerpf($Camera3D.position.y, _cam_rest_y, 1.0 - exp(-StepSmoothSpeed * delta))
-	_head_applied = _head_follow
-	_interp_applied = global_transform.basis.inverse() * (get_global_transform_interpolated().origin - global_position)
+	if _cam_free:
+		var f := Engine.get_physics_interpolation_fraction()
+		_head_applied = _head_follow_prev.lerp(_head_follow, f)
+		var interp_pos := global_position
+		# Au-delà de 3 m d'écart (téléportation) : pas d'interpolation.
+		if _tick_prev_valid and _tick_prev_pos.distance_squared_to(global_position) < 9.0:
+			interp_pos = _tick_prev_pos.lerp(global_position, f)
+		_interp_applied = global_transform.basis.inverse() * (interp_pos - global_position)
+	else:
+		_head_applied = _head_follow
+		_interp_applied = Vector3.ZERO
 	$Camera3D.position += _head_applied + _interp_applied
 	if tps_active:
 		_update_tps_camera(delta)
@@ -365,11 +386,13 @@ func is_airborne() -> bool:
 
 ## Écart (repère du joueur) à ajouter à la caméra pour qu'elle suive la tête animée de l'avatar.
 func set_head_follow(offset: Vector3) -> void:
+	_head_follow_prev = _head_follow
 	_head_follow = offset
-	# Appliqué tout de suite (l'avatar l'appelle après la mise à jour de son animation, dans la même frame) :
-	# la caméra suit la tête sans retard d'une frame.
-	$Camera3D.position += offset - _head_applied
-	_head_applied = offset
+	# Caméra interpolée par Godot : appliqué tout de suite (l'avatar l'appelle après la mise à jour de son animation,
+	# dans la même frame), la caméra suit la tête sans retard d'une frame. En mode _cam_free, _process interpole.
+	if not _cam_free:
+		$Camera3D.position += offset - _head_applied
+		_head_applied = offset
 
 ## Hauteur de la caméra « tête » (1ère personne) : celle de la tête de l'avatar. NAN = hauteur par défaut de la scène.
 func set_eye_height(y: float) -> void:
@@ -431,7 +454,7 @@ func _update_tps_camera(delta: float) -> void:
 	var head := $Camera3D as Camera3D
 	# Position de la tête telle qu'elle est RENDUE (interpolée entre deux ticks), orientation de la vue : lacet du
 	# corps + orbite, constant quand le corps pivote (l'orbite compense) ; base sans l'échelle du joueur.
-	var hp := head.get_global_transform_interpolated().origin
+	var hp := head.global_position if _cam_free else head.get_global_transform_interpolated().origin
 	var cam_basis := Basis(Vector3.UP, tps_orbit_yaw) * head.global_basis.orthonormalized()
 	var back := cam_basis.z * head.global_basis.get_scale().z    # distance à l'échelle du joueur, comme avant
 	var want := tps_distance
