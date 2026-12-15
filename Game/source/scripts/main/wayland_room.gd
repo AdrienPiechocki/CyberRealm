@@ -542,6 +542,14 @@ func _ready() -> void:
 		Engine.max_fps = int(max_fps_env)
 		print("[render] max_fps = ", Engine.max_fps)
 
+	# Diagnostic : la rotation de la vue est posée dans _input, hors tick physique ; avec
+	# l'interpolation physique elle n'apparaît qu'au tick suivant puis est lissée sur un tick
+	# de plus, d'où un viseur en retard. CYBERREALM_PHYS_INTERP=0 la coupe pour comparer
+	# (le déplacement du joueur saccade alors au rythme des ticks).
+	if OS.get_environment("CYBERREALM_PHYS_INTERP") == "0":
+		get_tree().root.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		print("[render] physics_interpolation désactivée")
+
 	# Capturé avant launch_portals() qui remplace DBUS_SESSION_BUS_ADDRESS par
 	# le bus privé du jeu (sinon systemctl --user viserait le mauvais bus).
 	_host_session_bus = OS.get_environment("DBUS_SESSION_BUS_ADDRESS")

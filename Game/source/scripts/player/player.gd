@@ -13,6 +13,9 @@ var _cam_rest_y := 0.0
 var _cam_rest_default := 0.0
 var _head_follow := Vector3.ZERO     # écart caméra voulu (suivi de la tête de l'avatar)
 var _head_applied := Vector3.ZERO    # part déjà ajoutée à Camera3D.position
+# Décalage (repère local) entre la position interpolée du joueur et celle du dernier tick, ajouté à Camera3D.position :
+# la caméra n'est pas interpolée (la rotation de la vue, posée dans _input, doit s'afficher tout de suite).
+var _interp_applied := Vector3.ZERO
 var _body_radius := 0.3
 var _floor_grace := 0.0
 
@@ -93,6 +96,7 @@ var spawn_rotation: Vector3 = Vector3.ZERO
 var spawn_scale: Vector3 = Vector3.ONE
 
 func _ready():
+	$Camera3D.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	set_meta(LEVEL_DEPTH_META, MaxDepth)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	# Objets de décor physiques : collision (pour les pousser) mais jamais « plateforme » — leur mouvement ne
@@ -282,10 +286,11 @@ func _apply_gyro_aim(gyro: Vector3, sens: float, delta: float) -> void:
 func _process(delta: float) -> void:
 	# Le suivi de la tête de l'avatar (full body awareness) s'ajoute APRÈS le lissage des marches : on retire celui
 	# de la frame précédente avant de lisser, sinon il serait lissé (retard) puis accumulé.
-	$Camera3D.position -= _head_applied
+	$Camera3D.position -= _head_applied + _interp_applied
 	$Camera3D.position.y = lerpf($Camera3D.position.y, _cam_rest_y, 1.0 - exp(-StepSmoothSpeed * delta))
 	_head_applied = _head_follow
-	$Camera3D.position += _head_applied
+	_interp_applied = global_transform.basis.inverse() * (get_global_transform_interpolated().origin - global_position)
+	$Camera3D.position += _head_applied + _interp_applied
 	if tps_active:
 		_update_tps_camera(delta)
 
