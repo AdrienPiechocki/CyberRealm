@@ -225,6 +225,10 @@ ensure_wlroots() {
                 || gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "$k" 2>/dev/null \
                 || echo "install: warning — could not import GPG key $k; makepkg may fail its signature check." >&2
         done
+        # wlroots builds with -Werror; a libinput newer than 0.19 knows
+        # (LIBINPUT_SWITCH_CAMERA_LENS_COVER) trips -Wswitch and breaks the
+        # build. Warnings must not be fatal for a pinned, third-party build.
+        sed -i 's/arch-meson /arch-meson -Dwerror=false /' "$aur/wlroots0.19/PKGBUILD"
         (cd "$aur/wlroots0.19" && makepkg -s --noconfirm)
         as_root pacman -U --noconfirm "$aur"/wlroots0.19/wlroots0.19-*.pkg.tar.zst
         rm -rf "$aur"
@@ -237,9 +241,9 @@ ensure_wlroots() {
             git clone --depth 1 --branch 0.19.3 https://gitlab.freedesktop.org/wlroots/wlroots.git "$src"
         fi
         if [[ ! -f "$build/build.ninja" ]]; then
-            meson setup "$build" "$src" --buildtype release --prefix "$prefix"
+            meson setup "$build" "$src" --buildtype release -Dwerror=false --prefix "$prefix"
         else
-            meson setup --reconfigure "$build" "$src" --buildtype release --prefix "$prefix"
+            meson setup --reconfigure "$build" "$src" --buildtype release -Dwerror=false --prefix "$prefix"
         fi
         ninja -C "$build"
         meson install -C "$build"
