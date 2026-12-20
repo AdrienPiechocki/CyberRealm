@@ -19,6 +19,7 @@ godot --headless --script tests/runner.gd
 | `test_video_encode_decode.gd` | JPEG/PNG encode/decode round-trip, quality/size tradeoff |
 | `test_audio_encode_decode.gd` | PCM buffer handling, sine wave generation, stereo interleave |
 | `test_level_tcp_limits.gd` | LevelTcp : quota de connexions et bannissement par IP |
+| `test_key_inject.gd` | `cyberrealm-exec key/type` : planification des touches selon le layout actif |
 
 ## Writing Tests
 

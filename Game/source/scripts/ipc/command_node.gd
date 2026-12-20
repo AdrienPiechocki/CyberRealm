@@ -21,6 +21,8 @@ extends Node
 ##   focus-mode              État du focus
 ##   layer-interact          Toggle mode interaction layer
 ##   keyboard-layout [l] [v] Get/set layout clavier
+##   key <combo>             Envoyer une touche/combinaison à la fenêtre qui a le clavier (ctrl+k, F5…)
+##   type <texte>            Taper du texte (layout actif ; pas d'AltGr)
 ##   mem [n]                 Mémoire GPU : textures/buffers + n plus grosses textures
 ##   quit                    Quitter le jeu
 
@@ -114,6 +116,10 @@ func _dispatch(cmd: String, args: String) -> Dictionary:
 			return _cmd_layer_interact()
 		"keyboard-layout":
 			return _cmd_keyboard_layout(args)
+		"key":
+			return _cmd_inject(KeyInject.plan_key(args, _active_layout()))
+		"type":
+			return _cmd_inject(KeyInject.plan_type(args, _active_layout()))
 		"overlay-bind":
 			return _cmd_overlay_bind(args)
 		"mem":
@@ -398,6 +404,21 @@ func _cmd_keyboard_layout(args: String) -> Dictionary:
 	else:
 		var cl := compositor.get_keyboard_layout() if compositor.has_method("get_keyboard_layout") else ""
 		return {"ok": true, "output": cl}
+
+func _active_layout() -> Dictionary:
+	var id := "us"
+	if compositor.has_method("get_keyboard_layout"):
+		id = String(compositor.get_keyboard_layout()).get_slice(":", 0)
+	return VirtualKeyboard.LAYOUTS.get(id, VirtualKeyboard.LAYOUTS.get("us", {}))
+
+## Envoie un plan de KeyInject via forward_keyboard_key (même chemin que le clavier à l'écran).
+## Les touches partent vers la surface qui a le focus clavier du seat.
+func _cmd_inject(plan: Dictionary) -> Dictionary:
+	if not plan.ok:
+		return {"ok": false, "error": plan.error}
+	for ev in plan.events:
+		compositor.forward_keyboard_key(ev[0], 0, ev[1])
+	return {"ok": true, "output": "%d événements" % plan.events.size()}
 
 func _cmd_quit() -> Dictionary:
 	if win3d != null:
