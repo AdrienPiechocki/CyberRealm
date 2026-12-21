@@ -18,6 +18,8 @@ extends Node
 ##   pin <id>                Toggle PiP
 ##   hide <id>               Toggle masquer
 ##   share <id>              Toggle partage screenshare
+##   grab                    Saisir la fenêtre visée (SUPER+G)
+##   release                 Reposer la fenêtre tenue
 ##   focus-mode              État du focus
 ##   layer-interact          Toggle mode interaction layer
 ##   keyboard-layout [l] [v] Get/set layout clavier
@@ -112,6 +114,10 @@ func _dispatch(cmd: String, args: String) -> Dictionary:
 			return _cmd_hide(args)
 		"share":
 			return _cmd_share(args)
+		"grab":
+			return get_parent().ipc_grab(true)
+		"release":
+			return get_parent().ipc_grab(false)
 		"focus-mode":
 			return _cmd_focus_mode()
 		"layer-interact":

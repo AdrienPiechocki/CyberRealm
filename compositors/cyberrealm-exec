@@ -18,6 +18,8 @@
 #   pin <id>                      Épingler/désépingler une fenêtre (PiP)
 #   hide <id>                     Masquer/afficher une fenêtre
 #   share <id>                    Activer/désactiver le partage d'une fenêtre
+#   grab                          Saisir la fenêtre visée
+#   release                       Reposer la fenêtre tenue
 #   focus-mode                    Afficher l'état du mode focus
 #   layer-interact                Basculer le mode interaction layer
 #   keyboard-layout [layout] [variant]
@@ -51,6 +53,8 @@ Commandes:
   pin <id>                      Épingler/désépingler une fenêtre (PiP)
   hide <id>                     Masquer/afficher une fenêtre
   share <id>                    Activer/désactiver le partage d'une fenêtre
+  grab                          Saisir la fenêtre visée
+  release                       Reposer la fenêtre tenue
   focus-mode                    Afficher l'état du mode focus
   layer-interact                Basculer le mode interaction layer
   keyboard-layout [layout] [variant]

@@ -1913,6 +1913,30 @@ func _open_window_menu() -> void:
 		player.interact_mode_active = false
 	window_menu.show_menu()
 
+## `cyberrealm-exec grab|release` : saisit la fenêtre visée (comme SUPER+G), ou la repose.
+## Deux commandes et non une bascule : « attrape » ne doit jamais lâcher ce qu'on tient.
+func ipc_grab(on: bool) -> Dictionary:
+	if focus.is_active():
+		return {"ok": false, "error": "focus mode"}
+	var held: int = win3d.get_grabbed_window_id()
+	if not on:
+		if held == -1:
+			return {"ok": false, "error": "nothing held"}
+		if win3d.is_group_grabbed(held):
+			win3d.toggle_group_grab(held)
+		else:
+			win3d.toggle_grab_window(held)
+		_action_message("Window released")
+		return {"ok": true, "output": held}
+	if held != -1:
+		return {"ok": true, "output": held}
+	var target := _raycast_window_target(_aim_pos())
+	if not target.has("local"):
+		return {"ok": false, "error": "no window aimed"}
+	win3d.toggle_grab_window(target["local"])
+	_action_message("Window grabbed")
+	return {"ok": true, "output": target["local"]}
+
 func _on_window_menu_grab(wid: int) -> void:
 	# Toggle ON/OFF : grab ON → fermer le menu et amener la fenêtre à la
 	# distance de spawn (elle peut être loin ou hors de vue) ; grab OFF →
