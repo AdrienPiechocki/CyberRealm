@@ -187,7 +187,8 @@ struct xdpw_screencast_target {
 
 struct xdpw_screencast_restore_data {
 	uint32_t version;
-	const char *output_name;
+	const char *output_name; // écran partagé, NULL pour une fenêtre
+	const char *toplevel_id; // fenêtre partagée (ext-foreign-toplevel), NULL pour un écran
 };
 
 struct xdpw_format_modifier_pair {

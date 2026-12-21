@@ -185,6 +185,11 @@ bool setup_target(struct xdpw_screencast_context *ctx, struct xdpw_session *sess
 				sess->screencast_data.persist_mode = PERSIST_NONE;
 			}
 
+		} else if (ctx->state->config->screencast_conf.chooser_type == XDPW_CHOOSER_NONE) {
+			// Choix fait dans le jeu : mémorisé pour la durée de l'application. Sans ce
+			// jeton, Vesktop (aperçu puis diffusion, deux sessions) le redemande.
+			sess->screencast_data.persist_mode = sess->screencast_data.persist_mode > PERSIST_TRANSIENT
+				? PERSIST_TRANSIENT : sess->screencast_data.persist_mode;
 		} else {
 			sess->screencast_data.persist_mode = PERSIST_NONE;
 		}
@@ -455,6 +460,9 @@ static int method_screencast_select_sources(sd_bus_message *msg, void *data,
 					if (strcmp(rdKey, "output_name") == 0) {
 						sd_bus_message_read(msg, "v", "s", &restore_data.output_name);
 						logprint(INFO, "dbus: option restore_data.output_name: %s", restore_data.output_name);
+					} else if (strcmp(rdKey, "toplevel_id") == 0) {
+						sd_bus_message_read(msg, "v", "s", &restore_data.toplevel_id);
+						logprint(INFO, "dbus: option restore_data.toplevel_id: %s", restore_data.toplevel_id);
 					} else {
 						logprint(WARN, "dbus: unknown option %s", rdKey);
 						sd_bus_message_skip(msg, "v");
@@ -710,13 +718,13 @@ static int method_screencast_start(sd_bus_message *msg, void *data,
 	if (ret < 0) {
 		return ret;
 	}
-	if (sess->screencast_data.persist_mode != PERSIST_NONE && cast->target->output) {
-		struct xdpw_screencast_restore_data restore_data;
-		restore_data.output_name = cast->target->output->name;
+	if (sess->screencast_data.persist_mode != PERSIST_NONE) {
+		bool window = cast->target->type == WINDOW;
 		ret = sd_bus_message_append(reply, "{sv}",
 			"restore_data", "(suv)",
 			"wlroots", XDP_CAST_DATA_VER,
-			"a{sv}", 1, "output_name", "s", restore_data.output_name);
+			"a{sv}", 1, window ? "toplevel_id" : "output_name", "s",
+			window ? cast->target->toplevel->identifier : cast->target->output->name);
 		if (ret < 0) {
 			return ret;
 		}

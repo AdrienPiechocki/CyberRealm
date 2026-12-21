@@ -187,6 +187,20 @@ static struct xdpw_wlr_output *xdpw_wlr_output_find(struct xdpw_screencast_conte
 
 bool xdpw_wlr_target_from_data(struct xdpw_screencast_context *ctx, struct xdpw_screencast_target *target,
 		struct xdpw_screencast_restore_data *data) {
+	if (data->toplevel_id) {
+		struct xdpw_toplevel *toplevel;
+		wl_list_for_each(toplevel, &ctx->toplevels, link) {
+			if (toplevel->identifier && strcmp(toplevel->identifier, data->toplevel_id) == 0) {
+				target->type = WINDOW;
+				target->toplevel = toplevel;
+				return true;
+			}
+		}
+		return false;
+	}
+	if (!data->output_name) {
+		return false;
+	}
 	struct xdpw_wlr_output *out = NULL;
 	out = xdpw_wlr_output_find_by_name(&ctx->output_list, data->output_name);
 
