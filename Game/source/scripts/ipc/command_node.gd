@@ -23,6 +23,8 @@ extends Node
 ##   keyboard-layout [l] [v] Get/set layout clavier
 ##   key <combo>             Envoyer une touche/combinaison à la fenêtre qui a le clavier (ctrl+k, F5…)
 ##   type <texte>            Taper du texte (layout actif ; pas d'AltGr)
+##   click <id> <x> <y> [left|right|middle]
+##                           Cliquer dans une fenêtre, en coordonnées logiques depuis son coin haut gauche
 ##   mem [n]                 Mémoire GPU : textures/buffers + n plus grosses textures
 ##   quit                    Quitter le jeu
 
@@ -120,6 +122,8 @@ func _dispatch(cmd: String, args: String) -> Dictionary:
 			return _cmd_inject(KeyInject.plan_key(args, _active_layout()))
 		"type":
 			return _cmd_inject(KeyInject.plan_type(args, _active_layout()))
+		"click":
+			return _cmd_click(args)
 		"overlay-bind":
 			return _cmd_overlay_bind(args)
 		"mem":
@@ -419,6 +423,26 @@ func _cmd_inject(plan: Dictionary) -> Dictionary:
 	for ev in plan.events:
 		compositor.forward_keyboard_key(ev[0], 0, ev[1])
 	return {"ok": true, "output": "%d événements" % plan.events.size()}
+
+# Vrai clic (le même chemin que la souris d'un invité) : déplacement du pointeur puis bouton.
+func _cmd_click(args: String) -> Dictionary:
+	var parts := args.split(" ", false)
+	var buttons := {"left": 0x110, "right": 0x111, "middle": 0x112}
+	var button: String = parts[3] if parts.size() > 3 else "left"
+	if parts.size() < 3 or not parts[0].is_valid_int() or not parts[1].is_valid_float() \
+			or not parts[2].is_valid_float() or not buttons.has(button):
+		return {"ok": false, "error": "usage: click <id> <x> <y> [left|right|middle]"}
+	var wid := parts[0].to_int()
+	if win3d == null or not win3d.quads.has(wid) or win3d.quads[wid].get_child_count() == 0:
+		return {"ok": false, "error": "fenêtre inconnue: " + parts[0]}
+	var body: Node = win3d.quads[wid].get_child(0)
+	var at: Vector2 = Vector2(parts[1].to_float(), parts[2].to_float()) * compositor.get_window_scale(wid) \
+			+ body.get_meta("content_offset", Vector2.ZERO)
+	compositor.set_window_keyboard_focus(wid)
+	compositor.forward_pointer_motion(wid, at.x, at.y)
+	compositor.forward_pointer_button(wid, buttons[button], true)
+	compositor.forward_pointer_button(wid, buttons[button], false)
+	return {"ok": true, "output": button}
 
 func _cmd_quit() -> Dictionary:
 	if win3d != null:

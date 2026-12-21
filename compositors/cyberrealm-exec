@@ -22,6 +22,7 @@
 #   layer-interact                Basculer le mode interaction layer
 #   keyboard-layout [layout] [variant]
 #                                 Afficher ou changer le layout clavier
+#   click <id> <x> <y> [bouton]   Cliquer dans une fenêtre (left, right, middle)
 #   key <combo>                   Envoyer une touche à la fenêtre qui a le clavier (ctrl+k, F5)
 #   type <texte>                  Taper du texte dans cette fenêtre
 #   quit                          Quitter le jeu
@@ -54,6 +55,7 @@ Commandes:
   layer-interact                Basculer le mode interaction layer
   keyboard-layout [layout] [variant]
                                 Afficher ou changer le layout clavier
+  click <id> <x> <y> [bouton]   Cliquer dans une fenêtre (left, right, middle)
   key <combo>                   Envoyer une touche à la fenêtre qui a le clavier (ctrl+k, F5)
   type <texte>                  Taper du texte dans cette fenêtre
   quit                          Quitter le jeu
